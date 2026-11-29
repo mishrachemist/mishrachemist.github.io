@@ -1212,19 +1212,20 @@ async function accessWho(acc) {   // "owner" | "viewer" | "user" | "none"; throw
   return role;
 }
 async function accessCheck(email) { return (await accessWho(account)) !== "none"; }   // true / false; throws when the server can't be reached
-const _accessAsked = new Set();
+const _accessAsked = new Set(), _accessPending = new Set();
 function accessAsk(acc) {
   const email = accountEmail(acc);
-  _accessAsked.add(email);
+  _accessAsked.add(email); _accessPending.add(email);
   const msg = document.getElementById("signedOutMsg");
   if (msg) { msg.classList.remove("hidden"); msg.textContent = "Checking access for " + email + " ..."; }
   ["app", "signInBtn"].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add("hidden"); });
   accessWho(acc).then(role => {
+    _accessPending.delete(email);
     account = acc;
     if (role === "none") { blockAccount("denied"); return; }
     showSignedIn();
     logLoginEvent("Sign-in");
-  }).catch(() => { account = acc; blockAccount("nocheck"); });
+  }).catch(() => { _accessPending.delete(email); account = acc; blockAccount("nocheck"); });
 }
 function isAllowedAccount(acc) { return accountRole(acc) !== ""; }
 function isViewer() { try { return !!account && accountRole(account) === "viewer"; } catch (e) { return false; } }
@@ -1516,6 +1517,9 @@ async function teamAfterNewFile(path, id, token) {
 }
 function blockAccount(reason) {
   const acc = account;
+  // 29-Nov-2026: no role remembered yet and the access server is being asked right now - wait for its answer instead of
+  // showing "not allowed" (a second sign-in path came here while the first check was still running)
+  if (!reason && acc && _accessPending.has(accountEmail(acc))) return;
   if (!reason && acc && accountRole(acc) === "" && accessUrl() && !_accessAsked.has(accountEmail(acc))) { accessAsk(acc); return; }
   if (reason === "revoked") { try { localStorage.removeItem("roleCache:" + accountEmail(acc)); delete _roleMem[accountEmail(acc)]; } catch (e) {} }
   try { logLoginEvent("Blocked", acc); } catch (e) {}
