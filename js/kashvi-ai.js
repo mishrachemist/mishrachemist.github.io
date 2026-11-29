@@ -194,7 +194,7 @@
           const real = v.slice(i, i + n).filter(realHeat);
           real.forEach(r => heats.push({ date: date, sheet: sheet, heat: String(r[1]).trim(), c: num(r[2]), mn: num(r[3]), si: num(r[4]), s: num(r[5]), p: num(r[6]) }));
           const maxRow = v[i + n + 1] || [], tot = v[i + n + 2] || [], z = x => typeof x === "number" ? x : 0;
-          days.push({ date: date, sheet: sheet, heats: real.length, total_prod_mt: r3(z(tot[27])), hot_charging_mt: r3(z(tot[20])), bypass_mt: r3(z(tot[26])),
+          days.push({ date: date, sheet: sheet, heats: real.length, heat_rows: n, total_prod_mt: r3(z(tot[27])), hot_charging_mt: r3(z(tot[20])), bypass_mt: r3(z(tot[26])),
                       rhf_mt: r3(z(maxRow[14]) + z(tot[14])), hot_out_mt: r3(z(tot[33])) });
         }
       }
@@ -210,6 +210,10 @@
       ["heats", "total_prod_mt", "hot_charging_mt", "bypass_mt", "rhf_mt", "hot_out_mt"].forEach(k => { t[k] = r3(t[k] + d[k]); });
     });
     const list = Object.values(byDate).sort((a, b) => a.date < b.date ? -1 : 1);
+    const rows = {}; days.forEach(d => { rows[d.date] = (rows[d.date] || 0) + d.heat_rows; });
+    list.forEach(d => {   // fewer filled heats than the day's heat rows: the day's data is not all in the Excel yet
+      if (d.heats < rows[d.date]) d.note = d.heats ? "only " + d.heats + " of " + rows[d.date] + " heats filled so far - figures so far, the rest not entered yet" : "no heat filled yet";
+    });
     return { basis: "Dashboard Daily Summary (Total row)", days: list, total_prod_mt: r3(list.reduce((a, d) => a + d.total_prod_mt, 0)),
              total_heats: list.reduce((a, d) => a + d.heats, 0), files_not_found: missing };
   }
