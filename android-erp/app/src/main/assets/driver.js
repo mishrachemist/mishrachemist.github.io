@@ -132,6 +132,23 @@
     var f = fieldAfter(/^Division$/i, /^Select Role$/i);
     if (!f) return "";                                        // no Division field seen - just press OK
     if (DIV_RE.test(fieldText(f).replace(/^\s+/, ""))) return "";
+    // 29-Nov-2026: the box itself can show "SM-(STEEL MELTING SHOP (SMS))" while f is only its arrow / an inner part
+    // (empty text) - then it kept opening the list ("opened 5"). Division counts as set when its box shows SM (text
+    // between the Division label and the next field, not inside the open list); an open list is closed by picking SM.
+    var inList = function (e) { return !!e.closest("[role=listbox], [role=option], .ng-dropdown-panel, .mat-mdc-select-panel, .mat-select-panel, .cdk-overlay-pane, ion-popover, ion-alert, ion-select-popover, .dropdown-menu, ul, li, mat-option, .ng-option"); };
+    var lab = leaves().filter(function (e) { return /^Division$/i.test(txt(e)); })[0];
+    var shows = lab && leaves().some(function (e) {
+      if (!(lab.compareDocumentPosition(e) & 4) || inList(e) || !DIV_RE.test(txt(e))) return false;
+      var lr = lab.getBoundingClientRect(), er = e.getBoundingClientRect();
+      return er.top >= lr.top - 2 && er.top - lr.bottom < 40;            // right under the label = the box's own text
+    });
+    if (shows) {
+      if (divListOpen()) {                                     // the list is still open over the page - pick SM to close it
+        var o2 = leaves().filter(function (e) { return DIV_RE.test(txt(e)) && inList(e); })[0];
+        if (o2) { click(o2.closest("li, [role=option], mat-option, .ng-option, ion-item, button") || o2); return "closed the list"; }
+      }
+      return "";
+    }
     if (f.tagName === "SELECT") {
       var o = Array.prototype.slice.call(f.options).filter(function (x) { return DIV_RE.test(x.text.trim()); })[0];
       if (o) { f.value = o.value; f.dispatchEvent(new Event("change", { bubbles: true })); return "select"; }
