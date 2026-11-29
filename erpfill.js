@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.11.29.10";
+  const VERSION = "2026.11.29.11";
   const APP_ORIGIN = "https://mishrachemist.github.io";
   const APP_URL = APP_ORIGIN + "/?erpbridge=1";
   const DONE_KEY = "moltrixErpDone";   // date|heat -> voucher no (this browser only)
@@ -731,12 +731,16 @@
       return null;
     };
     const box = () => [...document.querySelectorAll("input")].find(i => vis(i) && !i.closest("#mzfPanel") && /^(text|search)?$/i.test(i.type || "") && !/where to search/i.test(i.placeholder || "") && i.getBoundingClientRect().top < 300);
+    // 29-Nov-2026: in the PC layout the Quick Search box ("What to search") sits lower than 300 px - it was not found, and
+    // M2M stopped with "not on the Material to Material Transfer screen"; the driver of the Moltrix ERP app already looks for it this way
+    const box0 = box;
+    const boxQ = () => [...document.querySelectorAll("input")].find(i => vis(i) && !i.closest("#mzfPanel") && /what to search/i.test(i.placeholder || "")) || box0();
     const icon = () => { const c = [...document.querySelectorAll("ion-icon, ion-button, button, a, svg, img, i, span")].find(e => vis(e) && !e.closest("#mzfPanel") && e.getBoundingClientRect().top < 140 &&
         /search|magnif/i.test([e.getAttribute("name"), e.getAttribute("icon"), e.getAttribute("class"), e.getAttribute("aria-label"), e.getAttribute("title")].join(" ")));
       return c ? c.closest("ion-button, button, a, [role=button]") || c : null; };
     try {
-      if (!btn(/^Search menu$/i)) { const ic = icon(); if (!ic) return false; click(ic); await waitFor(() => btn(/^Search menu$/i) && box(), 10000, "Quick Search"); }
-      const b = box(); await typeInto(b, t.search); keyEv(b, "Enter"); await sleep(1500);
+      if (!btn(/^Search menu$/i)) { const ic = icon(); if (!ic) return false; click(ic); await waitFor(() => btn(/^Search menu$/i) && boxQ(), 10000, "Quick Search"); }
+      const b = boxQ(); if (!b) return false; await typeInto(b, t.search); keyEv(b, "Enter"); await sleep(1500);
       if (!openBtn()) { click(btn(/^Search menu$/i)); }
       const ob = await waitFor(openBtn, 15000, `${t.name} in Quick Search`);
       click(ob);
