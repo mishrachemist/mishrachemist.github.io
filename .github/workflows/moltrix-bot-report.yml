@@ -1,7 +1,8 @@
-# Moltrix Bot - one app report as PDF, made in the cloud for the Telegram bot.
+# Moltrix Bot - the app's own reports as PDF, made in the cloud for the Telegram bot.
 # Started by the bot (Google Apps Script, workflow_dispatch). The app itself runs in a headless Chrome and makes the
-# report with its own code (tools/bot-report.mjs), so the PDF is the same as in the app. The PDF goes to the OneDrive
-# app folder (bot/<job>.pdf); the bot sends it to Telegram and deletes it. Nothing from the report goes into this log.
+# report with its own code (tools/bot-report.mjs), so the PDF is the same as in the app. PDFs go to the OneDrive app
+# folder (bot/); the bot sends them to Telegram. req = "report|from|to" (one report) or "batch" (the ready set the
+# bot sends at once: yesterday's reports, Today's Summary, this month's MIS). Nothing from the reports goes into this log.
 # Uses the secret MS_REFRESH_TOKEN of the cloud WhatsApp sync (only read; the sync keeps it fresh).
 name: Moltrix bot report
 
@@ -12,20 +13,24 @@ on:
         description: "Job id (from the bot)"
         required: true
       req:
-        description: "report|from|to"
+        description: "report|from|to  or  batch"
         required: true
+      ping:
+        description: "Bot web app URL to call when done (optional)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: moltrix-bot-report-${{ inputs.job }}
+  group: moltrix-bot-report-${{ inputs.req == 'batch' && 'batch' || inputs.job }}
   cancel-in-progress: false
 
 jobs:
   report:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     env:
       TZ: Asia/Kolkata
     steps:
@@ -37,12 +42,17 @@ jobs:
           sparse-checkout: tools/bot-report.mjs
           sparse-checkout-cone-mode: false
           fetch-depth: 1
-      - name: Make the report
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/mx
+          key: moltrix-bot-playwright-core-1
+      - name: Make the report(s)
         env:
           MS_REFRESH_TOKEN: ${{ secrets.MS_REFRESH_TOKEN }}
           JOB: ${{ inputs.job }}
           REQ: ${{ inputs.req }}
+          PING: ${{ inputs.ping }}
           PW_DIR: /tmp/mx
         run: |
-          npm install --prefix /tmp/mx --no-audit --no-fund --silent playwright-core@1
+          [ -d /tmp/mx/node_modules/playwright-core ] || npm install --prefix /tmp/mx --no-audit --no-fund --silent playwright-core@1
           node tools/bot-report.mjs

@@ -1,9 +1,12 @@
-// Moltrix Bot - makes one of the app's own PDF reports in the cloud (headless Chrome running the app itself,
-// so the PDF is exactly what the app makes) and puts it in the OneDrive app folder: bot/<job>.pdf + bot/<job>.json.
-// The Telegram bot (Google Apps Script) picks it up from there and sends it. Started by .github/workflows/moltrix-bot-report.yml.
-// Env: JOB (id), REQ ("report|YYYY-MM-DD|YYYY-MM-DD"), MS_REFRESH_TOKEN (or MS_ACCESS_TOKEN for a test), PW_DIR (playwright-core),
-//      APP_URL (default the live app), CHROME (path, optional).
-// The repo is public: nothing from the report is written to the log - only the report name, OK / error and the size.
+// Moltrix Bot - makes the app's own PDF reports in the cloud (headless Chrome running the app itself, so each PDF is
+// exactly what the app makes) and puts them in the OneDrive app folder for the Telegram bot (Google Apps Script):
+//   one report  (REQ "report|YYYY-MM-DD|YYYY-MM-DD") -> bot/<job>.pdf + bot/<job>.json
+//   ready set   (REQ "batch")                         -> bot/ready/<report>.pdf + bot/ready/index.json  (yesterday's
+//                reports, Today's Summary, this month's MIS - the bot sends these at once when asked)
+// PING (optional): the bot's web app URL - called when done, so the bot sends the PDF at once (no secret is sent).
+// Started by .github/workflows/moltrix-bot-report.yml. Env: JOB, REQ, MS_REFRESH_TOKEN (or MS_ACCESS_TOKEN for a test),
+// PW_DIR (playwright-core), APP_URL (default the live app), CHROME (optional).
+// The repo is public: nothing from the reports is written to the log - only report names, OK / error and sizes.
 import fs from "node:fs";
 import { createRequire } from "node:module";
 
@@ -12,8 +15,18 @@ const SCOPE = "offline_access https://graph.microsoft.com/Files.ReadWrite https:
 const APP_URL = process.env.APP_URL || "https://mishrachemist.github.io/";
 const GRAPH = process.env.GRAPH_BASE || "https://graph.microsoft.com";
 const job = String(process.env.JOB || "").replace(/[^a-zA-Z0-9-]/g, "").slice(0, 40);
-const [rep, from, to] = String(process.env.REQ || "").split("|");
+const REQ = String(process.env.REQ || "");
+const PING = String(process.env.PING || "");
 const out = t => { console.log(t); if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, t + "\n\n"); };
+
+// India dates
+const isoIST = (d = new Date()) => new Date(d.getTime() + 5.5 * 3600e3).toISOString().slice(0, 10);
+const addDays = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+function batchList() {   // the ready set: what the bot's "Yesterday" buttons (and Today's Summary / this month's MIS) ask for
+  const t = isoIST(), y = addDays(t, -1);
+  const range = ["logsheet", "billetstock", "stripmill", "bisdoc", "tc", "rmscrap", "slag", "offspec", "rmstock", "rmdesc", "erpprod", "debitnote"];
+  return [["today", t, t], ["mis", t.slice(0, 8) + "01", t]].concat(range.map(k => [k, y, y]));
+}
 
 // ---------- Microsoft token (the cloud sync's sign-in; only read here, the sync keeps it fresh) ----------
 async function msToken() {
@@ -45,8 +58,30 @@ async function put(token, name, body, type) {   // OneDrive app folder: bot/<nam
   }
 }
 
-// ---------- inside the app page: set the report's inputs, run the app's own report, catch the PDF ----------
-function pageStart({ email, token, exp, rep, from, to }) {
+async function ping(what) {   // tell the bot to look now (its web app); harmless if anyone else calls it
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(PING)) return;
+  try { await fetch(PING + "?ping=" + what, { method: "POST", body: "{}", redirect: "manual" }); } catch (e) {}
+}
+
+// ---------- inside the app page ----------
+// once: the app signed in as the main account, its shared settings and logo loaded, every PDF caught
+function pageInit({ email, token, exp }) {
+  return (async () => {
+    await msalReady;
+    account = { username: email, homeAccountId: "cloud-runner", localAccountId: "cloud-runner", idTokenClaims: { preferred_username: email } };
+    cachedAccessToken = token; cachedTokenExpiry = exp;
+    getToken = async () => token;
+    try { await waCloudPull(); } catch (e) {}        // the app's shared settings (layout etc.)
+    try { await companyLoadCloud(); } catch (e) {}   // the logo uploaded in the app
+    window.showPdfPreview = function (doc, filename, title) {   // the app's one place where every PDF ends up
+      try { addVerificationStamp(doc); } catch (e) {}
+      window.__pdf = { b64: String(doc.output("datauristring")).split(",").pop(), filename: filename, title: title };
+    };
+    return true;
+  })();
+}
+// per report: set its inputs and start the app's own report
+function pageRun({ rep, from, to }) {
   const REPORTS = {
     today:      { run: () => printTodaySummary() },
     logsheet:   { ids: ["logFromDate", "logToDate"], run: () => downloadLogsheetPDF() },
@@ -66,41 +101,49 @@ function pageStart({ email, token, exp, rep, from, to }) {
   };
   const R = REPORTS[rep];
   if (!R) return { err: "unknown report " + rep };
-  return (async () => {
-    await msalReady;
-    account = { username: email, homeAccountId: "cloud-runner", localAccountId: "cloud-runner", idTokenClaims: { preferred_username: email } };
-    cachedAccessToken = token; cachedTokenExpiry = exp;
-    getToken = async () => token;
-    try { await waCloudPull(); } catch (e) {}        // the app's shared settings (layout etc.)
-    try { await companyLoadCloud(); } catch (e) {}   // the logo uploaded in the app
-    window.__pdf = null; window.__runErr = "";
-    window.showPdfPreview = function (doc, filename, title) {   // the app's one place where every PDF ends up
-      try { addVerificationStamp(doc); } catch (e) {}
-      window.__pdf = { b64: String(doc.output("datauristring")).split(",").pop(), filename: filename, title: title };
-    };
-    const set = (id, v) => { const el = document.getElementById(id); if (!el) throw new Error("input " + id + " missing"); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); };
+  window.__pdf = null; window.__runErr = "";
+  const set = (id, v) => { const el = document.getElementById(id); if (!el) throw new Error("input " + id + " missing"); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); };
+  try {
     if (R.ids) { set(R.ids[0], from); set(R.ids[1], to); }
     if (R.month) set(R.month, from.slice(0, 7));
-    ["status", "bcStatus"].forEach(id => { const el = document.getElementById(id); if (el) { el.className = ""; el.textContent = ""; } });
-    Promise.resolve().then(R.run).catch(e => { window.__runErr = String(e && e.message || e); });
-    return { started: true };
-  })();
+  } catch (e) { return { err: String(e.message || e) }; }
+  ["status", "bcStatus"].forEach(id => { const el = document.getElementById(id); if (el) { el.className = ""; el.textContent = ""; } });
+  Promise.resolve().then(R.run).catch(e => { window.__runErr = String(e && e.message || e); });
+  return { started: true };
 }
-
 function pageState() {
   const st = id => { const el = document.getElementById(id); return el ? { c: el.className, t: String(el.textContent || "").slice(0, 300) } : { c: "", t: "" }; };
   return { pdf: window.__pdf, err: window.__runErr, s: st("status"), b: st("bcStatus") };
 }
 
+// one report in the open page -> { ok, buf, file, title } or { ok:false, error }
+async function makeOne(page, dialogs, rep, from, to, maxMs) {
+  dialogs.length = 0;
+  const s = await page.evaluate(pageRun, { rep, from, to });
+  if (s.err) return { ok: false, error: s.err };
+  const until = Date.now() + maxMs;
+  let st = null, okSince = 0;
+  while (Date.now() < until) {
+    await page.waitForTimeout(300);
+    st = await page.evaluate(pageState);
+    if (st.pdf) break;
+    if (st.err || st.s.c === "err" || st.b.c === "err" || dialogs.length) break;
+    // finished without a PDF (e.g. "No out-of-spec heats found ...") - the app's own message is the answer
+    if (st.s.c === "ok" || st.b.c === "ok") { okSince = okSince || Date.now(); if (Date.now() - okSince > 2500) return { ok: false, info: true, error: (st.s.c === "ok" ? st.s.t : st.b.t).slice(0, 400) }; }
+  }
+  if (st && st.pdf) return { ok: true, buf: Buffer.from(st.pdf.b64, "base64"), file: st.pdf.filename, title: st.pdf.title };
+  const why = (st && (st.err || (st.s.c === "err" && st.s.t) || (st.b.c === "err" && st.b.t))) || dialogs[0] || "no PDF in time" + (st && st.s.t ? " (" + st.s.t + ")" : "");
+  return { ok: false, error: String(why).slice(0, 400) };
+}
+
 async function main() {
-  if (!job || !rep) throw new Error("JOB / REQ missing");
+  if (!job || !REQ) throw new Error("JOB / REQ missing");
   const { token, exp } = await msToken();
   const me = await (await fetch(`${GRAPH}/v1.0/me?$select=userPrincipalName,mail`, { headers: { Authorization: "Bearer " + token } })).json().catch(() => ({}));
   const email = String(me.userPrincipalName || me.mail || "").toLowerCase();
   if (!email) throw new Error("Could not read the signed-in Microsoft account.");
   console.log("::add-mask::" + email);
 
-  let result;
   const { chromium } = createRequire((process.env.PW_DIR || "/tmp/mx") + "/")("playwright-core");
   const exe = [process.env.CHROME, "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find(p => p && fs.existsSync(p));
   const browser = await chromium.launch({ executablePath: exe, headless: true });
@@ -119,32 +162,33 @@ async function main() {
     page.on("dialog", d => { dialogs.push(d.message()); d.dismiss().catch(() => {}); });
     await page.goto(APP_URL, { waitUntil: "load", timeout: 120000 });
     await page.waitForFunction(() => typeof msalReady !== "undefined" && typeof showPdfPreview === "function" && typeof companyLoadCloud === "function", null, { timeout: 120000 });
-    const s = await page.evaluate(pageStart, { email, token, exp, rep, from, to });
-    if (s.err) throw new Error(s.err);
-    const until = Date.now() + 240000;
-    let st = null;
-    while (Date.now() < until) {
-      await page.waitForTimeout(1000);
-      st = await page.evaluate(pageState);
-      if (st.pdf) break;
-      if (st.err || st.s.c === "err" || st.b.c === "err" || dialogs.length) break;
-    }
-    if (st && st.pdf) {
-      const buf = Buffer.from(st.pdf.b64, "base64");
-      await put(token, job + ".pdf", buf, "application/pdf");
-      result = { ok: true, file: st.pdf.filename, title: st.pdf.title, size: buf.length };
-      out(`✅ ${rep}: PDF made (${Math.round(buf.length / 1024)} KB).`);
+    await page.evaluate(pageInit, { email, token, exp });
+
+    if (REQ === "batch") {
+      const index = { at: Date.now(), reports: {} };
+      for (const [rep, from, to] of batchList()) {
+        const r = await makeOne(page, dialogs, rep, from, to, 90000);
+        if (r.ok) await put(token, "ready/" + rep + ".pdf", r.buf, "application/pdf");
+        index.reports[rep] = r.ok ? { ok: true, from, to, file: r.file, title: r.title, at: Date.now() } : { ok: false, info: !!r.info, from, to, error: r.error, at: Date.now() };
+        out(`${r.ok ? "✅" : "⚠️"} ${rep}${r.ok ? " (" + Math.round(r.buf.length / 1024) + " KB)" : ""}`);
+      }
+      await put(token, "ready/index.json", Buffer.from(JSON.stringify(index)), "application/json");
     } else {
-      const why = (st && (st.err || (st.s.c === "err" && st.s.t) || (st.b.c === "err" && st.b.t))) || dialogs[0] || "no PDF within 4 minutes" + (st && st.s.t ? " (" + st.s.t + ")" : "");
-      result = { ok: false, error: String(why).slice(0, 400) };
-      out(`⚠️ ${rep}: no PDF.`);
+      const [rep, from, to] = REQ.split("|");
+      const r = await makeOne(page, dialogs, rep, from, to, 240000);
+      if (r.ok) await put(token, job + ".pdf", r.buf, "application/pdf");
+      await put(token, job + ".json", Buffer.from(JSON.stringify(r.ok ? { ok: true, file: r.file, title: r.title, size: r.buf.length } : { ok: false, info: !!r.info, error: r.error })), "application/json");
+      out(r.ok ? `✅ ${rep}: PDF made (${Math.round(r.buf.length / 1024)} KB).` : `⚠️ ${rep}: no PDF.`);
+      await ping("job");
     }
   } finally { await browser.close(); }
-  await put(token, job + ".json", Buffer.from(JSON.stringify(result)), "application/json");
 }
 
 main().catch(async e => {
   out("❌ " + (e && e.message || e));
-  try { const { token } = await msToken(); await put(token, job + ".json", Buffer.from(JSON.stringify({ ok: false, error: String(e && e.message || e).slice(0, 400) })), "application/json"); } catch (x) {}
+  if (REQ !== "batch") {
+    try { const { token } = await msToken(); await put(token, job + ".json", Buffer.from(JSON.stringify({ ok: false, error: String(e && e.message || e).slice(0, 400) })), "application/json"); } catch (x) {}
+    await ping("job");
+  }
   process.exit(1);
 });
