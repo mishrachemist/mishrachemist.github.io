@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.11.29.5";
+  const VERSION = "2026.11.29.6";
   const APP_ORIGIN = "https://mishrachemist.github.io";
   const APP_URL = APP_ORIGIN + "/?erpbridge=1";
   const DONE_KEY = "moltrixErpDone";   // date|heat -> voucher no (this browser only)
@@ -71,7 +71,7 @@
       chk(); let v; try { v = fn(); } catch (e) { if (/^ERP said/.test(e.message)) throw e; v = null; } if (v) return v;
       await sleep(150);
       const now = Date.now(), gap = now - last; last = now;
-      if (gap > 4000) { FROZEN += gap; try { log(`   (page was paused ${Math.round(gap / 1000)} s - screen off / phone locked; carrying on)`, "h"); } catch (e) {} } else used += gap;
+      if (gap > 4000) { FROZEN += gap; try { log(`   (page was paused ${Math.round(gap / 1000)} s - the ERP busy, or the screen off; carrying on)`, "h"); } catch (e) {} } else used += gap;
     }
     const a = alertBox();
     if (a && /TypeError|Cannot read propert|of (null|undefined)/i.test(a.text))   // the ERP's own script broke - its login session is half restored
@@ -367,8 +367,10 @@
       try { tr.scrollIntoView({ block: "center" }); } catch (e2) {}
       const host = inp.closest("ion-input") || inp, td = inp.closest("td") || tr.firstElementChild;
       const name = cell(tr, "ITEM_NAME"), targets = [td, host, inp, tr, name && (name.closest("td") || name)].filter(Boolean);
-      for (let round = 0; round < 2 && !on(); round++) {   // a second round after a pause: the phone app can be slow to move the active row
-        if (round) await sleep(1500);
+      // 29-Nov-2026: with 30-40 rows the ERP on a phone stalls for seconds at a time ("page was paused 4-6 s" with the
+      // screen ON) - up to 5 rounds of taps, with longer pauses in between (1.5 / 3 / 5 / 8 s, real time)
+      for (let round = 0; round < 5 && !on(); round++) {
+        if (round) await later([0, 1500, 3000, 5000, 8000][round]);
         for (const el of targets) {
           if (on()) break;
           fingerTap(el); try { el.focus && el.focus(); } catch (e2) {}
