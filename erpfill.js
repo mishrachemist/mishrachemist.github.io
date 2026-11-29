@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.11.29.9";
+  const VERSION = "2026.11.29.10";
   const APP_ORIGIN = "https://mishrachemist.github.io";
   const APP_URL = APP_ORIGIN + "/?erpbridge=1";
   const DONE_KEY = "moltrixErpDone";   // date|heat -> voucher no (this browser only)
@@ -1122,7 +1122,13 @@
       return r.length ? r.sort((a, b) => +txt(a.children[cS]) - +txt(b.children[cS])) : null; };
     let rows;
     try { rows = await waitFor(match, 15000, `batch ${h.qc.batch}`); }
-    catch (e) { await closeLov(); throw new Error(`batch ${h.qc.batch} (${codes.join("/")}) is not in the ERP's Batch No. list - is the heat's production voucher approved?`); }
+    catch (e) {   // 29-Nov-2026: say what the list did show for this batch (other item codes? nothing at all?)
+      const seen = lovRows(L).filter(r => txt(r.children[cB]).replace(/\s/g, "") === h.qc.batch.replace(/\s/g, "") || txt(r.children[cB]).indexOf(h.qc.batch) === 0)
+        .slice(0, 8).map(r => `${txt(r.children[cB])} ${txt(r.children[cI])} ${txt(r.children[cV])}`);
+      const n = lovRows(L).length; await closeLov();
+      throw new Error(`batch ${h.qc.batch} (${codes.join("/")}) is not in the ERP's Batch No. list - ` + (seen.length
+        ? `the list has it only with other item codes: ${seen.join("; ")} - send me a screenshot`
+        : `the list shows ${n} row(s), none of this batch${f ? "" : " (no filter box)"} - is the voucher's billet line there / approved?`)); }
     const row = rows[0], vr = txt(row.children[cV]), code = txt(row.children[cI]), sl = txt(row.children[cS]);
     const td = [...row.children].find(t => getComputedStyle(t).display !== "none") || row.firstElementChild;
     mouse(td, "click"); mouse(td, "dblclick");
