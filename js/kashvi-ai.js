@@ -170,42 +170,52 @@
   function monthsIn(from, to) { const out = []; let y = +from.slice(0, 4), m = +from.slice(5, 7) - 1; const ey = +to.slice(0, 4), em = +to.slice(5, 7) - 1; while (y < ey || (y === ey && m <= em)) { out.push([y, m]); if (++m > 11) { m = 0; y++; } } return out; }
   const serialIso = v => { const d = new Date(Math.round((v - 25569) * 86400000)); return d.toISOString().slice(0, 10); };
   const num = v => typeof v === "number" ? v : null;
-  // every heat row of the Prod. sheet(s) in [from, to] - same rule as the Dashboard (block date in A, heat in B, ends at MIN, MT in AB)
+  // the Prod. sheet(s) in [from, to], read exactly as the Dashboard's Daily Summary does (getDaySummary):
+  // a day block starts at the date in A; its heat rows count only when really filled (isRealHeatRow);
+  // the day's figures come from the block's Total row (AB = Total Prod, U = Hot Charging, AA = Bypass, AH = Hot Out,
+  // O of the MAX + Total rows = RHF) - not from adding up the heat rows.
+  const realHeat = r => typeof isRealHeatRow === "function" ? isRealHeatRow(r) :
+    !!(r && r[1] != null && String(r[1]).trim() !== "" && [27, 2, 3, 4, 5, 6].some(i => typeof r[i] === "number" && r[i] > 0));
   async function heatsIn(from, to) {
     if (from > to) [from, to] = [to, from];
-    const heats = [], missing = [];
+    const heats = [], days = [], missing = [];
     for (const [y, m0] of monthsIn(from, to).slice(0, 13)) {
       const w = await workbook(y, m0);
       if (!w) { missing.push(MONTH_ABBR[m0] + " " + y); continue; }
       const names = (await sheetNames(w.wb)).filter(n => /^Prod\.( [A-J])?$/.test(n));
       for (const sheet of (names.length ? names : ["Prod."])) {
-        const v = await rangeValues(w.wb, sheet, "A1:AB2000");
+        const v = await rangeValues(w.wb, sheet, "A1:AH2000");
+        const first = v.findIndex(x => typeof x[0] === "number" && x[0] > 40000);
+        const n = first < 0 ? 12 : (typeof heatsAt === "function" ? heatsAt(v, first) : 12);   // heats per day, as prodHeatsFor
         for (let i = 0; i < v.length; i++) {
           if (typeof v[i][0] !== "number" || v[i][0] < 40000) continue;
-          const date = serialIso(v[i][0]); let n = 12;
-          for (let k = 1; k <= 40 && i + k < v.length; k++) if (String(v[i + k][1] == null ? "" : v[i + k][1]).trim().toUpperCase() === "MIN") { n = k; break; }
+          const date = serialIso(v[i][0]);
           if (date < from || date > to) continue;
-          v.slice(i, i + n).forEach(r => {
-            const h = String(r[1] == null ? "" : r[1]).trim();
-            if (!h || h.toUpperCase() === "MIN") return;
-            heats.push({ date: date, sheet: sheet, heat: h, c: num(r[2]), mn: num(r[3]), si: num(r[4]), s: num(r[5]), p: num(r[6]), mt: num(r[27]) });
-          });
+          const real = v.slice(i, i + n).filter(realHeat);
+          real.forEach(r => heats.push({ date: date, sheet: sheet, heat: String(r[1]).trim(), c: num(r[2]), mn: num(r[3]), si: num(r[4]), s: num(r[5]), p: num(r[6]) }));
+          const maxRow = v[i + n + 1] || [], tot = v[i + n + 2] || [], z = x => typeof x === "number" ? x : 0;
+          days.push({ date: date, sheet: sheet, heats: real.length, total_prod_mt: r3(z(tot[27])), hot_charging_mt: r3(z(tot[20])), bypass_mt: r3(z(tot[26])),
+                      rhf_mt: r3(z(maxRow[14]) + z(tot[14])), hot_out_mt: r3(z(tot[33])) });
         }
       }
     }
-    return { heats, missing };
+    return { heats, days, missing };
   }
   const SPEC = [["C", "c", 0.12], ["S", "s", 0.05], ["P", "p", 0.1]];
   const offOf = h => SPEC.filter(([, k, max]) => typeof h[k] === "number" && Math.round(h[k] * 1000) / 1000 > max).map(([K, k, max]) => K + "=" + (Math.round(h[k] * 1000) / 1000) + " (max " + max + ")").join(", ");
   async function getProduction(from, to) {
-    const { heats, missing } = await heatsIn(from, to), days = {};
-    heats.forEach(h => { const d = days[h.date] || (days[h.date] = { date: h.date, heats: 0, mt: 0 }); d.heats++; if (typeof h.mt === "number") d.mt += h.mt; });
-    const list = Object.values(days).sort((a, b) => a.date < b.date ? -1 : 1).map(d => ({ date: d.date, heats: d.heats, mt: r3(d.mt) }));
-    return { days: list, total_mt: r3(list.reduce((a, d) => a + d.mt, 0)), total_heats: list.reduce((a, d) => a + d.heats, 0), files_not_found: missing };
+    const { days, missing } = await heatsIn(from, to), byDate = {};
+    days.forEach(d => {   // two-furnace / crucible sheets: add the sheets of the same date
+      const t = byDate[d.date] || (byDate[d.date] = { date: d.date, heats: 0, total_prod_mt: 0, hot_charging_mt: 0, bypass_mt: 0, rhf_mt: 0, hot_out_mt: 0 });
+      ["heats", "total_prod_mt", "hot_charging_mt", "bypass_mt", "rhf_mt", "hot_out_mt"].forEach(k => { t[k] = r3(t[k] + d[k]); });
+    });
+    const list = Object.values(byDate).sort((a, b) => a.date < b.date ? -1 : 1);
+    return { basis: "Dashboard Daily Summary (Total row)", days: list, total_prod_mt: r3(list.reduce((a, d) => a + d.total_prod_mt, 0)),
+             total_heats: list.reduce((a, d) => a + d.heats, 0), files_not_found: missing };
   }
   async function getOffspec(from, to) {
     const { heats, missing } = await heatsIn(from, to);
-    const bad = heats.map(h => Object.assign({ issues: offOf(h) }, h)).filter(h => h.issues).map(({ sheet, ...h }) => h);
+    const bad = heats.map(h => Object.assign({ issues: offOf(h) }, h)).filter(h => h.issues).map(({ sheet, ...h }) => h);   // real heats only
     return { heats_scanned: heats.length, offspec_count: bad.length, offspec: bad.slice(0, 40), files_not_found: missing };
   }
   async function getHeat(no) {
