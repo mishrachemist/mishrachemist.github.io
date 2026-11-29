@@ -1481,7 +1481,7 @@ function openKashvi() {
   if (!chat.dataset.greeted) {
     chat.dataset.greeted = "1";
     _askChatTarget = "kashviChat";
-    askDataAppendMessage("Hi, I am Kashvi, how may I help you?\nAsk for any report with a date, e.g. \"logsheet 1 to 15 october\", \"MIS august\", \"today's summary\".", false);
+    askDataAppendMessage("Hi, I am Kashvi, how may I help you?\nAsk me anything about Moltrix - figures, any report, or an entry to fill (I ask before saving).", false);
     if (!account) askDataAppendMessage("You can ask me about Indian Standards and SOPs without signing in. Plant figures need sign-in.", false);
   }
   setTimeout(() => document.getElementById("kashviInput").focus(), 200);
@@ -1498,7 +1498,8 @@ document.getElementById("kashviSend").addEventListener("click", async () => {
   if (!q) return;
   input.value = "";
   _askChatTarget = "kashviChat";
-  await answerAnyQuery(q);
+  if (typeof kashviAI === "function") await kashviAI(q);   // Kashvi AI (js/kashvi-ai.js); falls back to the rules below by itself
+  else await answerAnyQuery(q);
 });
 document.getElementById("kashviInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter") document.getElementById("kashviSend").click();
