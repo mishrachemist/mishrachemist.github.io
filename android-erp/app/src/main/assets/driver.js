@@ -329,7 +329,7 @@
     if (did === "no-icon") {
       if (!S.noIconT) S.noIconT = now;
       var last = 0; try { last = +sessionStorage.getItem("mzDrvReload") || 0; } catch (e) {}
-      if (now - S.noIconT > 12000 && now - last > 120000) {
+      if (now - S.noIconT > 12000 && now - last > 1800000) {   // once - not again within 30 min (no reload loop)
         try { sessionStorage.setItem("mzDrvReload", String(now)); } catch (e) {}
         setTimeout(function () { location.reload(); }, 50);
         return { s: "nav", msg: t.name + ": no Quick Search icon - reloading the ERP once…" };
