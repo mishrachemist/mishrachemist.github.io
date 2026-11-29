@@ -79,6 +79,11 @@ function pageInit({ email, token, exp }) {
       try { addVerificationStamp(doc); } catch (e) {}
       window.__pdf = { b64: String(doc.output("datauristring")).split(",").pop(), filename: filename, title: title, ext: "pdf" };
     };
+    // the Dashboard counts its numbers up (0.7 s animation); in the cloud the JPG is made at once, so show final values directly
+    window.animateNumber = function (id, v, decimals, suffix) {
+      const el = document.getElementById(id); if (!el) return;
+      const n = parseFloat(v); el.textContent = isNaN(n) ? v : n.toFixed(decimals || 0) + (suffix || "");
+    };
     window.showStickyJpgs = function (imgs, title) {   // the app's one place where every sticky-note JPG ends up
       const im = imgs && imgs[0]; if (!im) return;
       const fr = new FileReader();
@@ -106,12 +111,18 @@ function pageRun({ rep, from, to }) {
     erpprod:    { ids: ["erpProdFromDate", "erpProdToDate"], run: async () => { await loadErpProduction(); document.getElementById("erpProdPdfBtn").click(); } },
     debitnote:  { ids: ["debitFromDate", "debitToDate"], run: async () => { await loadDebitNoteData(); document.getElementById("debitPdfBtn").click(); } },
     billetcum:  { run: () => document.getElementById("bcPdfBtn").click() },
-    // the Dashboard, as the app's own "JPG (sticky note)"
-    dash_daily: { one: "dashDate", run: async () => { await loadDashboard(); document.getElementById("dashDailyJpgBtn").click(); } },
-    dash_period:{ ids: ["dashFromDate", "dashToDate"], run: async () => { await loadMonthlyDashboard(); document.getElementById("dashPeriodJpgBtn").click(); } },
-    dash_mom:   { month: "momMonth", run: async () => { await loadMonthOverMonth(); document.getElementById("momJpgBtn").click(); } },
-    dash_cal:   { run: async () => { await loadContributionCalendar(); document.getElementById("calendarJpgBtn").click(); } }
+    // the Dashboard, as the app's own "JPG (sticky note)" - only when the data really loaded (never a blank picture)
+    dash_daily: { one: "dashDate", run: async () => { await loadDashboard(); loaded(); await insight(); document.getElementById("dashDailyJpgBtn").click(); } },
+    dash_period:{ ids: ["dashFromDate", "dashToDate"], run: async () => { await loadMonthlyDashboard(); loaded(); document.getElementById("dashPeriodJpgBtn").click(); } },
+    dash_mom:   { month: "momMonth", run: async () => { await loadMonthOverMonth(); loaded(); document.getElementById("momJpgBtn").click(); } },
+    dash_cal:   { run: async () => { await loadContributionCalendar(); loaded(); document.getElementById("calendarJpgBtn").click(); } }
   };
+  // the app's own load ended with an error (no file, no data for the date...): stop with its message
+  function loaded() { const st = document.getElementById("status"); if (st && st.className === "err") throw new Error(st.textContent); }
+  // the Daily Summary's month insight line is made in the background - give it up to 8 s so the JPG has it, as in the app
+  async function insight() {
+    for (let i = 0; i < 40; i++) { const b = document.getElementById("insightsNarrative"); if (b && !b.classList.contains("hidden") && b.textContent.trim()) return; await new Promise(r => setTimeout(r, 200)); }
+  }
   const R = REPORTS[rep];
   if (!R) return { err: "unknown report " + rep };
   window.__pdf = null; window.__runErr = "";
