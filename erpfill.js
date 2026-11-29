@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.11.29.3";
+  const VERSION = "2026.11.29.4";
   const APP_ORIGIN = "https://mishrachemist.github.io";
   const APP_URL = APP_ORIGIN + "/?erpbridge=1";
   const DONE_KEY = "moltrixErpDone";   // date|heat -> voucher no (this browser only)
@@ -398,7 +398,13 @@
     catch (e) {
       if (/^ERP said/.test(e.message) || realRows(fr).length > n) throw e;
       const b = add.closest("ion-button") || add; fingerTap(b); click(b);
-      await waitFor(grown, 30000, "new row (+ pressed twice)");
+      try { await waitFor(grown, 30000, "new row (+ pressed twice)"); }
+      catch (e2) {   // 29-Nov-2026: say what the grid looked like, so the next screenshot tells why
+        if (/^ERP said/.test(e2.message)) throw e2;
+        const t = fr.querySelector("table"), all = t ? t.querySelectorAll("tbody tr").length : 0, act = t ? [...t.querySelectorAll("tbody tr")].findIndex(r => r.classList.contains("trow-active")) : -1;
+        const pager = [...fr.querySelectorAll("*")].filter(e => !e.children.length && /Records\s*:|^Page$|Show/i.test(txt(e))).map(e => txt(e)).slice(0, 3).join(" ");
+        throw new Error(`${e2.message} [grid: ${realRows(fr).length} entry rows (${n} before +), ${all} rows in all, active row ${act + 1}, + button ${b.disabled || b.getAttribute("disabled") !== null ? "DISABLED" : "ok"}, page ${document.visibilityState}${pager ? ", pager: " + pager : ""}]`);
+      }
     }
     const empties = realRows(fr).filter(r => !cell(r, "ITEM_CODE").value.trim());
     const nr = empties[empties.length - 1]; if (!nr) throw new Error("new row not found");
