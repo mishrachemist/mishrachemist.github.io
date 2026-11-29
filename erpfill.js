@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.11.29.8";
+  const VERSION = "2026.11.29.9";
   const APP_ORIGIN = "https://mishrachemist.github.io";
   const APP_URL = APP_ORIGIN + "/?erpbridge=1";
   const DONE_KEY = "moltrixErpDone";   // date|heat -> voucher no (this browser only)
@@ -413,6 +413,26 @@
     const nr = empties[empties.length - 1]; if (!nr) throw new Error("new row not found");
     await activate(nr); return nr;
   }
+  // 29-Nov-2026 (the user's idea): a new billet line from the row's own "Copy" button (first column) of the last line
+  // of the same item in the grid. Returns { tr, copied }. If Copy doesn't work once, the rest of the run uses +.
+  let COPY_OFF = false;
+  async function lineRow(fr, code) {
+    if (!COPY_OFF) {
+      const rows = realRows(fr), src = rows.slice().reverse().find(r => cell(r, "ITEM_CODE").value.trim() === code);
+      const cb = src && [...src.querySelectorAll("ion-button, button")].find(b => vis(b) && /^copy$/i.test(txt(b)));
+      if (cb) {
+        const before = new Set(rows), n = rows.length;
+        click(cb);
+        const nr = await waitFor(() => { const r = realRows(fr); return r.length > n ? r.find(x => !before.has(x)) || null : null; }, 15000, "copied row").catch(() => null);
+        if (nr && cell(nr, "ITEM_CODE").value.trim() === code) { await activate(nr); return { tr: nr, copied: true }; }
+        COPY_OFF = true;
+        if (nr) return { tr: nr, copied: false };          // a row came, but not with the item - filled in full
+        if (realRows(fr).length > n) throw new Error("Copy made a row that can't be told apart - check the grid");
+        dbg("Copy didn't make a row - using + from now on");
+      }
+    }
+    return { tr: await addRow(fr), copied: false };
+  }
   // delete works on the last CLICKED row (not the focused one), so focus + click it, then make sure
   // exactly that row went
   async function deleteRow(fr, tr) {
@@ -450,17 +470,23 @@
   }
 
   /* ================= one billet line ================= */
-  async function fillProdLine(tr, l) {
-    dbg("line start " + l.ref);
-    await cellLov(tr, "ITEM_NAME", "Item Code", l.code); dbg("item");
-    if (cell(tr, "ITEM_CODE").value.trim() !== l.code) throw new Error(`item ${l.code} not set`);
-    await cellLov(tr, "GODOWN_NAME", "Godown Code", "SMS2"); dbg("godown");
+  // copied = the row was made with the ERP's own "Copy" from a line of the same item: item, godown, department, unit and
+  // stock type came with it - only Batch / Ref / pcs / C/F are typed (no lists to open: much quicker on a phone)
+  async function fillProdLine(tr, l, copied) {
+    dbg("line start " + l.ref + (copied ? " (copy)" : ""));
+    if (!copied) {
+      await cellLov(tr, "ITEM_NAME", "Item Code", l.code); dbg("item");
+      if (cell(tr, "ITEM_CODE").value.trim() !== l.code) throw new Error(`item ${l.code} not set`);
+      await cellLov(tr, "GODOWN_NAME", "Godown Code", "SMS2"); dbg("godown");
+    } else if (cell(tr, "ITEM_CODE").value.trim() !== l.code) throw new Error(`the copied row has item ${cell(tr, "ITEM_CODE").value.trim()}, not ${l.code}`);
     await editCell(cell(tr, "BATCHNO"), l.batch);
     await editCell(cell(tr, "REF_SLNO"), l.ref);
-    await setStockType(tr, "R");
-    await cellLov(tr, "DEPT_NAME", "Department", "QAD03"); dbg("dept");
-    await cellLov(tr, "AUM", "Tranum", "PCS"); dbg("aum");
-    await sleep(500);
+    if (!copied || (tr.querySelector("ion-select") || {}).value !== "R") await setStockType(tr, "R");
+    if (!copied) {
+      await cellLov(tr, "DEPT_NAME", "Department", "QAD03"); dbg("dept");
+      await cellLov(tr, "AUM", "Tranum", "PCS"); dbg("aum");
+    }
+    await sleep(copied ? 300 : 500);
     await editCell(cell(tr, "AQTYRECD"), String(l.pcs)); await answerOptions();
     for (let k = 0; k < 5; k++) {   // the ERP reloads the master C/F a moment later - keep ours
       await sleep(600);
@@ -648,9 +674,11 @@
     if (hid) throw Object.assign(new Error(hid + " - send me a screenshot of the bottom of the Production Received grid"), { stopAll: true });
     const got = prodRowsNow(), bad = [];
     if (got.length !== lines.length) bad.push(`${got.length} billet lines in the ERP, expected ${lines.length}`);
-    lines.forEach((l, i) => { const g = got[i]; if (!g) return;
-      if (g.code !== l.code || g.godown !== "SMS2" || g.batch !== l.batch || g.ref !== l.ref || g.um !== "PCS" || !near(g.pcs, l.pcs, 1e-9) || !near(g.cf, l.cf, 1e-6) || !near(g.mt, l.mt, 0.0005) || g.st !== "R")
-        bad.push(`line ${i + 1} shows ${g.code} ${g.ref} ${g.pcs} pcs C/F ${g.cf} = ${g.mt}`); });
+    // 29-Nov-2026: matched in any order - a row made with Copy can come right after the row it was copied from
+    const ok = (g, l) => g.code === l.code && g.godown === "SMS2" && g.batch === l.batch && g.ref === l.ref && g.um === "PCS" && near(g.pcs, l.pcs, 1e-9) && near(g.cf, l.cf, 1e-6) && near(g.mt, l.mt, 0.0005) && g.st === "R";
+    const free = got.slice();
+    lines.forEach(l => { const j = free.findIndex(g => ok(g, l)); if (j >= 0) free.splice(j, 1); else bad.push(`no line in the ERP matches ${l.code} ${l.ref} ${l.pcs} pcs C/F ${l.cf} = ${l.mt}`); });
+    free.forEach(g => bad.push(`extra line in the ERP: ${g.code} ${g.ref} ${g.pcs} pcs = ${g.mt}`));
     if (bad.length) throw new Error("check before saving failed - " + bad.join("; "));
   }
   async function checkRm(expect) {        // expect: {code: qty}
@@ -760,15 +788,16 @@
     let partial = null;
     { const parts = (h.members || [h]).map(m => ({ heat: m.heat, n: (m.lines || []).length }));
       if (parts.reduce((x, p) => x + p.n, 0) !== h.lines.length) parts.length = 0;   // can't tell the heats apart - no part-save
-      let filled = 0;
+      let filled = 0; const made = [];
       try {
         for (let i = 0; i < h.lines.length; i++) {
-          const tr = i === 0 ? await firstRow(pf, "Production Received") : await addRow(pf);
-          await fillProdLine(tr, h.lines[i]); log(`   billet ${h.lines[i].ref} ${h.lines[i].len} Mtr ${h.lines[i].pcs} pcs = ${h.lines[i].mt.toFixed(3)} MT ✓`, "ok"); filled++;
+          const nl = i === 0 ? { tr: await firstRow(pf, "Production Received"), copied: false } : await lineRow(pf, h.lines[i].code);
+          made.push(nl.tr);
+          await fillProdLine(nl.tr, h.lines[i], nl.copied); log(`   billet ${h.lines[i].ref} ${h.lines[i].len} Mtr ${h.lines[i].pcs} pcs = ${h.lines[i].mt.toFixed(3)} MT ✓`, "ok"); filled++;
         }
       } catch (e) {
         let kept = null;
-        try { kept = await keepWhole(pf, 0, parts, filled, e, log); } catch (e2) { log(`   (couldn't save the finished heats: ${e2.message})`, "err"); }
+        try { kept = await keepWhole(pf, 0, parts, filled, e, log, made); } catch (e2) { log(`   (couldn't save the finished heats: ${e2.message})`, "err"); }
         if (!kept) throw e;
         partial = { e, kept }; h = Object.assign({}, h, { lines: h.lines.slice(0, kept.k) });   // the voucher is saved with these
       }
@@ -937,14 +966,19 @@
   // 29-Nov-2026: an error part-way through filling a voucher - the heats already entered IN FULL are saved anyway (the
   // rows of the heat in hand are removed first), so the next run has fewer to do. Returns { heats, k } (k = lines kept)
   // or null when no heat is complete / it's a trial / the user stopped / a stop-all error.
-  async function keepWhole(pf, base, parts, filled, err, log) {
+  async function keepWhole(pf, base, parts, filled, err, log, made) {
     let k = 0; const heats = [];
     for (const p of parts) { if (p.n && filled >= k + p.n) { k += p.n; heats.push(p.heat); } else break; }
     if (!heats.length || window.MZF_DRY || err.stopAll || err.message === "Stopped by user" || STOP) return null;
     log(`   saving the ${heats.length} heat(s) entered in full (${heats.join(", ")}); the rest stays for the next run ...`, "h");
     try { const a = alertBox(); if (a) await closeAlert(a); } catch (e) {}
     try { if (lov()) await closeLov(); } catch (e) {}
-    for (let t = 0; t < 30 && realRows(pf).length > base + k; t++) { const rr = realRows(pf); await deleteRow(pf, rr[rr.length - 1]); }
+    // the rows made for the unfinished heat (a copied row can sit in the middle of the grid), then any empty one
+    for (const tr of (made || []).slice(k).reverse()) if (tr.isConnected && realRows(pf).includes(tr)) await deleteRow(pf, tr);
+    for (let t = 0; t < 30 && realRows(pf).length > base + k; t++) {
+      const rr = realRows(pf), empty = rr.filter(r => !cell(r, "ITEM_CODE").value.trim()).pop();
+      await deleteRow(pf, empty || rr[rr.length - 1]);
+    }
     if (realRows(pf).length !== base + k) throw new Error(`the rows of the unfinished heat could not be removed (${realRows(pf).length} rows, ${base + k} wanted)`);
     return { heats, k };
   }
@@ -981,17 +1015,17 @@
       log(`   heat ${m.heat} is already in ${vr} (${have.length} line(s), ${pcsV} pcs) - not entered again` + (pcsV !== pcsM ? ` ⚠ Moltrix has ${pcsM} pcs for it - check that heat in the ERP` : ""), pcsV !== pcsM ? "err" : "h");
     });
     if (!add.length) { await backToListing(); return { vr, missing: [], inVoucher: true }; }
-    let filled = 0;
+    let filled = 0; const made = [];
     const was = before.map(g => ({ code: g.code, batch: g.batch, ref: g.ref, pcs: g.pcs, cf: g.cf, mt: g.mt }));
     try {
       for (const l of add) {
-        const tr = await addRow(pf);
-        await fillProdLine(tr, l); log(`   billet ${l.ref} ${l.len} Mtr ${l.pcs} pcs = ${l.mt.toFixed(3)} MT ✓`, "ok"); filled++;
+        const nl = await lineRow(pf, l.code); made.push(nl.tr);
+        await fillProdLine(nl.tr, l, nl.copied); log(`   billet ${l.ref} ${l.len} Mtr ${l.pcs} pcs = ${l.mt.toFixed(3)} MT ✓`, "ok"); filled++;
       }
     } catch (e) {
       let kept = null;
       try {
-        kept = await keepWhole(pf, before.length, parts, filled, e, log);
+        kept = await keepWhole(pf, before.length, parts, filled, e, log, made);
         if (kept) { await checkProd(was.concat(add.slice(0, kept.k))); const v3 = await save(/^Update$/); kept.vr = /^\(/.test(v3 || "(") ? vr : v3; }
       } catch (e2) { log(`   (couldn't save the finished heats: ${e2.message})`, "err"); kept = null; }
       throw kept ? partialErr(e, kept, kept.vr) : e;
@@ -2032,7 +2066,7 @@
     if (trial) { picked = picked.slice(0, 1); window.MZF_DRY = true; log("Trial: only the first ticked heat is filled and left open, not saved.", "h"); }
     keepAwake(true);
     MZF.busy = true; STOP = false; const t0 = Date.now(); let okN = 0; RUN_SKIP.clear();
-    SPEED = +speedSaved(); const fast0 = SPEED < 1;
+    SPEED = +speedSaved(); const fast0 = SPEED < 1; COPY_OFF = false;
     log(`Starting ${picked.length} heat(s) for ${data.date}${fast0 ? ` - ${SPEEDS[String(SPEED)]} speed` : ""}`, "h");
     const qc = data.mode === "qc", back = qc ? backToQcListing : m2m ? backToM2mListing : backToListing;
     try { await back(); }
@@ -2171,7 +2205,7 @@
   let busy0 = false, peekT = 0, over = false;
   const dim = () => { const p = document.getElementById("mzfPanel"); if (!p) return;
     p.style.opacity = busy0 && !over && Date.now() > peekT ? "0.2" : "1"; };
-  window.MZF = { VERSION, get busy() { return busy0; }, set busy(v) { busy0 = !!v; dim(); }, show() { panel(); renderData(); }, _t: { newVoucher, listingRows, prodHiddenRows, waitFor, hasWorker: () => !!TW, rafPatch, addConsumption, fillRm, backToListing, log, setData(d) { data = d; renderData(); }, debug(on) { DEBUG = on; dbgT = Date.now(); },
+  window.MZF = { VERSION, get busy() { return busy0; }, set busy(v) { busy0 = !!v; dim(); }, show() { panel(); renderData(); }, _t: { newVoucher, listingRows, prodHiddenRows, waitFor, hasWorker: () => !!TW, rafPatch, lineRow, realRows, addConsumption, fillRm, backToListing, log, setData(d) { data = d; renderData(); }, debug(on) { DEBUG = on; dbgT = Date.now(); },
     grid, realRows, addRow, activate, fillProdLine, fillRmLine, alertBox, lov, pickLov, field, cell, newQc, qcFill, qcAddRest, backToQcListing, qcPickBatch, qcRowsNow, screenTitle,
     newIrq, irqAddItem, backToIrqListing, ngPick, irqGridRows, irqDefaults, loadPasted, doAction, formOpen, onListing, newM2m, backToM2mListing, m2mIssueLine, m2mRecvLine, m2mRowsNow, closeAlert } };
   panel(); renderData();
