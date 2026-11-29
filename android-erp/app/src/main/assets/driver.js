@@ -20,7 +20,10 @@
     indent: { search: "purchase requisition", code: "", name: "Purchase Requisition Entry", title: /^Purchase Requisition Listing \[IP:INDI\]/i, loose: /^Purchase Requisition Listing\b/i }
   };
   var S;
-  var FRESH_LOGIN = false;   // true: the app clears the ERP login before every job (switched off - the ERP lost its Division / series lists)
+  // true: the app clears the ERP login before every job and logs in again (Division is set to SM on Log In Parameters).
+  // 29-Nov-2026: on again - a login the ERP restored by itself often came without its menus / Quick Search icon, and
+  // every job had to be started twice. (It was off since an earlier try where the ERP forgot Division / series lists.)
+  var FRESH_LOGIN = true;
   function reset() { S = { loadErr: "", navT0: 0, lastAct: 0, tries: 0, fillerT: 0, loadT: 0, started: false, startT: 0, sawBusy: false, logN: 0, paramsT: 0, paramsT0: 0, divT: 0, divTry: 0, openT: 0, loadingT: 0 }; }
   reset();
 
