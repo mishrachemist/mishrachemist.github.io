@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.11.28.9";
+  const VERSION = "2026.11.29.1";
   const APP_ORIGIN = "https://mishrachemist.github.io";
   const APP_URL = APP_ORIGIN + "/?erpbridge=1";
   const DONE_KEY = "moltrixErpDone";   // date|heat -> voucher no (this browser only)
@@ -343,8 +343,11 @@
     // always re-focus: the row can look active while the ERP's own current-row index is elsewhere
     const inp = cell(tr, "SLNO") || tr.querySelector("input");
     const on = () => tr.classList.contains("trow-active");
+    // 29-Nov-2026: one voucher per date = 30-60 rows; the ERP (on a phone) takes longer to move the active row in a big
+    // grid - the waits grow with the rows (+60 ms a row), and a row that turns active a moment after the last wait is fine
+    const extra = Math.min(6000, (tr.parentElement ? tr.parentElement.children.length : 0) * 60);
     inp.dispatchEvent(new FocusEvent("focus", { bubbles: true })); inp.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
-    try { if (TAP_ROWS) throw 0; await waitFor(on, 2000, "row to become active"); }
+    try { if (TAP_ROWS) throw 0; await waitFor(on, 2000 + extra, "row to become active"); }
     catch (e) {   // phone layout: the row follows a tap, not focus alone (remembered, so later rows are tapped straight away)
       if (e !== 0 && !on()) TAP_ROWS = true;
       try { tr.scrollIntoView({ block: "center" }); } catch (e2) {}
@@ -360,8 +363,11 @@
         inp.focus(); inp.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
         try { await waitFor(on, 3000, "row to become active"); } catch (e4) {}
       }
-      try { await waitFor(on, 1000, "row to become active"); }
+      try { await waitFor(on, 1000 + extra, "row to become active"); }
       catch (e3) {
+        // the log of 29-Nov showed "active row now: 34; row classes: trow-active" - it had turned active just then
+        for (let i = 0; i < 10 && !on(); i++) await new Promise(r => setTimeout(r, 300));   // real time, not cut by the speed
+        if (on()) { await sleep(150); return; }
         const rows = [...tr.parentElement.children], act = rows.findIndex(r => r.classList.contains("trow-active"));
         throw new Error(`Timed out waiting for row ${rows.indexOf(tr) + 1} to become active (active row now: ${act < 0 ? "none" : act + 1}; row classes: ${tr.className || "none"})`);
       }
