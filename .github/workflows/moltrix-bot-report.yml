@@ -1,0 +1,48 @@
+# Moltrix Bot - one app report as PDF, made in the cloud for the Telegram bot.
+# Started by the bot (Google Apps Script, workflow_dispatch). The app itself runs in a headless Chrome and makes the
+# report with its own code (tools/bot-report.mjs), so the PDF is the same as in the app. The PDF goes to the OneDrive
+# app folder (bot/<job>.pdf); the bot sends it to Telegram and deletes it. Nothing from the report goes into this log.
+# Uses the secret MS_REFRESH_TOKEN of the cloud WhatsApp sync (only read; the sync keeps it fresh).
+name: Moltrix bot report
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Job id (from the bot)"
+        required: true
+      req:
+        description: "report|from|to"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moltrix-bot-report-${{ inputs.job }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      TZ: Asia/Kolkata
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/bot-report.mjs
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+      - name: Make the report
+        env:
+          MS_REFRESH_TOKEN: ${{ secrets.MS_REFRESH_TOKEN }}
+          JOB: ${{ inputs.job }}
+          REQ: ${{ inputs.req }}
+          PW_DIR: /tmp/mx
+        run: |
+          npm install --prefix /tmp/mx --no-audit --no-fund --silent playwright-core@1
+          node tools/bot-report.mjs
