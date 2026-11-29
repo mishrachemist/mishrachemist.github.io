@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.11.29.1";
+  const VERSION = "2026.11.29.2";
   const APP_ORIGIN = "https://mishrachemist.github.io";
   const APP_URL = APP_ORIGIN + "/?erpbridge=1";
   const DONE_KEY = "moltrixErpDone";   // date|heat -> voucher no (this browser only)
@@ -43,7 +43,21 @@
   let SPEED = 1;
   const SPEEDS = { "1": "Normal", "0.6": "Fast", "0.4": "Faster" };
   const speedSaved = () => { try { const v = localStorage.getItem("mzfSpeed"); return SPEEDS[v] ? v : "0.6"; } catch (e) { return "0.6"; } };
-  const sleep = ms => new Promise(r => setTimeout(r, ms <= 0 ? 0 : Math.max(20, Math.round(ms * SPEED))));
+  // 29-Nov-2026: the pauses are timed by a small worker - when the screen is off / locked or the tab is in the
+  // background, the browser slows the page's own timers down (to once a second, after 5 minutes to once a minute);
+  // a worker's timers are not slowed. If the ERP site doesn't allow a worker, the page's own timer is used.
+  let TW = null, TWn = 0; const TWcb = new Map();
+  const twOff = () => { TW = null; TWcb.forEach(f => setTimeout(f, 0)); TWcb.clear(); };
+  try {
+    TW = new Worker(URL.createObjectURL(new Blob(["onmessage=function(e){setTimeout(function(){postMessage(e.data[0])},e.data[1])}"], { type: "text/javascript" })));
+    TW.onmessage = e => { const f = TWcb.get(e.data); if (f) { TWcb.delete(e.data); f(); } };
+    TW.onerror = twOff;
+  } catch (e) { TW = null; }
+  const later = ms => new Promise(r => {
+    if (TW) { const id = ++TWn; TWcb.set(id, r); try { TW.postMessage([id, ms]); return; } catch (e) { TWcb.delete(id); } }
+    setTimeout(r, ms);
+  });
+  const sleep = ms => later(ms <= 0 ? 0 : Math.max(20, Math.round(ms * SPEED)));
   const vis = e => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
   const txt = e => (e && e.innerText || "").replace(/\s+/g, " ").trim();
   let STOP = false;
@@ -366,7 +380,7 @@
       try { await waitFor(on, 1000 + extra, "row to become active"); }
       catch (e3) {
         // the log of 29-Nov showed "active row now: 34; row classes: trow-active" - it had turned active just then
-        for (let i = 0; i < 10 && !on(); i++) await new Promise(r => setTimeout(r, 300));   // real time, not cut by the speed
+        for (let i = 0; i < 10 && !on(); i++) await later(300);   // real time, not cut by the speed
         if (on()) { await sleep(150); return; }
         const rows = [...tr.parentElement.children], act = rows.findIndex(r => r.classList.contains("trow-active"));
         throw new Error(`Timed out waiting for row ${rows.indexOf(tr) + 1} to become active (active row now: ${act < 0 ? "none" : act + 1}; row classes: ${tr.className || "none"})`);
@@ -1812,7 +1826,21 @@
     }
   }
   const AWAKE_SRC = "data:video/mp4;base64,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";
+  // the screen stays on while an entry runs (Screen Wake Lock - PC and phone); if it goes off anyway (power button,
+  // Windows lock) the entry carries on: the pauses run in a worker (see sleep), the phone app keeps itself running
+  let WL = null, hidNote = false;
+  const wakeLock = on => {
+    if (!on) { try { WL && WL.release(); } catch (e) {} WL = null; return; }
+    try { if (!WL && navigator.wakeLock && document.visibilityState === "visible")
+      navigator.wakeLock.request("screen").then(l => { WL = l; l.addEventListener("release", () => { WL = null; }); }).catch(() => {}); } catch (e) {}
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (!MZF.busy) return;
+    if (document.visibilityState === "visible") wakeLock(true);
+    else if (!hidNote) { hidNote = true; try { log("   (screen off / page in the background - the entry goes on)", "h"); } catch (e) {} }
+  });
   function keepAwake(on) {
+    wakeLock(on); if (on) hidNote = false;
     phoneQuiet(on);
     let v = document.getElementById("mzfAwake");
     if (!on) { if (v) { v.pause(); v.remove(); } return; }
@@ -2054,7 +2082,7 @@
   let busy0 = false, peekT = 0, over = false;
   const dim = () => { const p = document.getElementById("mzfPanel"); if (!p) return;
     p.style.opacity = busy0 && !over && Date.now() > peekT ? "0.2" : "1"; };
-  window.MZF = { VERSION, get busy() { return busy0; }, set busy(v) { busy0 = !!v; dim(); }, show() { panel(); renderData(); }, _t: { newVoucher, listingRows, prodHiddenRows, addConsumption, fillRm, backToListing, log, setData(d) { data = d; renderData(); }, debug(on) { DEBUG = on; dbgT = Date.now(); },
+  window.MZF = { VERSION, get busy() { return busy0; }, set busy(v) { busy0 = !!v; dim(); }, show() { panel(); renderData(); }, _t: { newVoucher, listingRows, prodHiddenRows, waitFor, hasWorker: () => !!TW, addConsumption, fillRm, backToListing, log, setData(d) { data = d; renderData(); }, debug(on) { DEBUG = on; dbgT = Date.now(); },
     grid, realRows, addRow, activate, fillProdLine, fillRmLine, alertBox, lov, pickLov, field, cell, newQc, qcFill, qcAddRest, backToQcListing, qcPickBatch, qcRowsNow, screenTitle,
     newIrq, irqAddItem, backToIrqListing, ngPick, irqGridRows, irqDefaults, loadPasted, doAction, formOpen, onListing, newM2m, backToM2mListing, m2mIssueLine, m2mRecvLine, m2mRowsNow, closeAlert } };
   panel(); renderData();
