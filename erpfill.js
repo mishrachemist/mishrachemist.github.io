@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.11.29.6";
+  const VERSION = "2026.11.29.7";
   const APP_ORIGIN = "https://mishrachemist.github.io";
   const APP_URL = APP_ORIGIN + "/?erpbridge=1";
   const DONE_KEY = "moltrixErpDone";   // date|heat -> voucher no (this browser only)
@@ -852,7 +852,11 @@
     }
     const r = await waitFor(findRow, 15000, "voucher " + vr + " in the list");
     click(r.children[1]); await sleep(800);
-    const pen = [...document.querySelectorAll("ion-icon")].filter(vis).find(i => /create|pencil/.test(i.getAttribute("name") || ""));
+    // 29-Nov-2026: right after an Update the ERP (on a phone) can take a while to show the toolbar's Edit - wait up to
+    // 12 s, tapping the voucher's row once more halfway
+    const penNow = () => [...document.querySelectorAll("ion-icon")].filter(vis).find(i => /create|pencil/.test(i.getAttribute("name") || ""));
+    let pen = await waitFor(penNow, 6000, "Edit").catch(() => null);
+    if (!pen) { const r2 = findRow(); if (r2) click(r2.children[1]); pen = await waitFor(penNow, 6000, "Edit").catch(() => null); }
     if (!pen) throw new Error("Edit button not found"); click(pen.closest("ion-button") || pen);
     // the ERP answers Edit with a message when this login may not edit the screen ("You do not have rights to perform this activity")
     await waitFor(() => { const a = alertBox();
