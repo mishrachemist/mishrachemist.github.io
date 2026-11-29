@@ -324,6 +324,17 @@
     if (S.openT && now - S.openT < 20000 && !searchOpen()) return { s: "nav", msg: t.name + ": opening…" };   // Open pressed - let the page come up
     S.lastAct = now;
     var did = nav(t);
+    // 29-Nov-2026: right after the ERP opens, its top bar often comes WITHOUT the Quick Search icon and it doesn't come
+    // later - opening it a second time always worked. So: no icon for 12 s -> the ERP page is reloaded once (by itself)
+    if (did === "no-icon") {
+      if (!S.noIconT) S.noIconT = now;
+      var last = 0; try { last = +sessionStorage.getItem("mzDrvReload") || 0; } catch (e) {}
+      if (now - S.noIconT > 12000 && now - last > 120000) {
+        try { sessionStorage.setItem("mzDrvReload", String(now)); } catch (e) {}
+        setTimeout(function () { location.reload(); }, 50);
+        return { s: "nav", msg: t.name + ": no Quick Search icon - reloading the ERP once…" };
+      }
+    } else S.noIconT = 0;
     return { s: "nav", msg: t.name + ": opening… (" + did + ")" };
   }
 
