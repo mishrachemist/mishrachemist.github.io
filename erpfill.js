@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.11.29.2";
+  const VERSION = "2026.11.29.3";
   const APP_ORIGIN = "https://mishrachemist.github.io";
   const APP_URL = APP_ORIGIN + "/?erpbridge=1";
   const DONE_KEY = "moltrixErpDone";   // date|heat -> voucher no (this browser only)
@@ -1839,8 +1839,35 @@
     if (document.visibilityState === "visible") wakeLock(true);
     else if (!hidNote) { hidNote = true; try { log("   (screen off / page in the background - the entry goes on)", "h"); } catch (e) {} }
   });
+  // 29-Nov-2026 (Moltrix ERP app, power button pressed mid-run): with the display off the phone gives the page no
+  // screen frames, so requestAnimationFrame never fires - and the ERP (Ionic) draws its new grid rows in those frame
+  // callbacks: "Timed out waiting for new row". While an entry runs, every frame callback is also fired by the
+  // worker's timer after 50 ms if no real frame came first (each callback still runs once).
+  let rafSaved = null;
+  function rafPatch(on) {
+    const w = window;
+    if (!on) { if (rafSaved) rafSaved.forEach(([r, R, c, C]) => { w[r] = R; if (C) w[c] = C; }); rafSaved = null; return; }
+    if (rafSaved) return;
+    rafSaved = [];
+    [["requestAnimationFrame", "cancelAnimationFrame"], ["__zone_symbol__requestAnimationFrame", "__zone_symbol__cancelAnimationFrame"]].forEach(([r, c]) => {
+      const R = w[r], C = w[c]; if (typeof R !== "function") return;
+      rafSaved.push([r, R, c, typeof C === "function" ? C : null]);
+      const real = new Map(), gone = new Set(); let n = 0;
+      w[r] = function (cb) {
+        const id = 1e9 + (++n);
+        const fire = t => { if (gone.has(id)) return; gone.add(id); real.delete(id); cb(t); };
+        try { real.set(id, R.call(w, fire)); } catch (e) {}
+        later(50).then(() => { if (!gone.has(id)) { try { fire(performance.now()); } catch (e) { setTimeout(() => { throw e; }, 0); } } });
+        return id;
+      };
+      if (typeof C === "function") w[c] = function (id) {
+        if (real.has(id)) { gone.add(id); try { C.call(w, real.get(id)); } catch (e) {} real.delete(id); return; }
+        return C.call(w, id);
+      };
+    });
+  }
   function keepAwake(on) {
-    wakeLock(on); if (on) hidNote = false;
+    wakeLock(on); rafPatch(on); if (on) hidNote = false;
     phoneQuiet(on);
     let v = document.getElementById("mzfAwake");
     if (!on) { if (v) { v.pause(); v.remove(); } return; }
@@ -2082,7 +2109,7 @@
   let busy0 = false, peekT = 0, over = false;
   const dim = () => { const p = document.getElementById("mzfPanel"); if (!p) return;
     p.style.opacity = busy0 && !over && Date.now() > peekT ? "0.2" : "1"; };
-  window.MZF = { VERSION, get busy() { return busy0; }, set busy(v) { busy0 = !!v; dim(); }, show() { panel(); renderData(); }, _t: { newVoucher, listingRows, prodHiddenRows, waitFor, hasWorker: () => !!TW, addConsumption, fillRm, backToListing, log, setData(d) { data = d; renderData(); }, debug(on) { DEBUG = on; dbgT = Date.now(); },
+  window.MZF = { VERSION, get busy() { return busy0; }, set busy(v) { busy0 = !!v; dim(); }, show() { panel(); renderData(); }, _t: { newVoucher, listingRows, prodHiddenRows, waitFor, hasWorker: () => !!TW, rafPatch, addConsumption, fillRm, backToListing, log, setData(d) { data = d; renderData(); }, debug(on) { DEBUG = on; dbgT = Date.now(); },
     grid, realRows, addRow, activate, fillProdLine, fillRmLine, alertBox, lov, pickLov, field, cell, newQc, qcFill, qcAddRest, backToQcListing, qcPickBatch, qcRowsNow, screenTitle,
     newIrq, irqAddItem, backToIrqListing, ngPick, irqGridRows, irqDefaults, loadPasted, doAction, formOpen, onListing, newM2m, backToM2mListing, m2mIssueLine, m2mRecvLine, m2mRowsNow, closeAlert } };
   panel(); renderData();
