@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.11.29.7";
+  const VERSION = "2026.11.29.8";
   const APP_ORIGIN = "https://mishrachemist.github.io";
   const APP_URL = APP_ORIGIN + "/?erpbridge=1";
   const DONE_KEY = "moltrixErpDone";   // date|heat -> voucher no (this browser only)
@@ -398,9 +398,10 @@
     // slow internet / a phone tap the ERP didn't take: wait, then press + once more (only if still no new row)
     try { await waitFor(grown, 25000, "new row"); }
     catch (e) {
-      if (/^ERP said/.test(e.message) || realRows(fr).length > n) throw e;
-      const b = add.closest("ion-button") || add; fingerTap(b); click(b);
-      try { await waitFor(grown, 30000, "new row (+ pressed twice)"); }
+      if (/^ERP said/.test(e.message)) throw e;
+      if (realRows(fr).length > n) e = null;   // 29-Nov-2026: it came just after the wait - carry on (it used to stop here)
+      const b = add.closest("ion-button") || add; if (e) { fingerTap(b); click(b); }
+      if (e) try { await waitFor(grown, 30000, "new row (+ pressed twice)"); }
       catch (e2) {   // 29-Nov-2026: say what the grid looked like, so the next screenshot tells why
         if (/^ERP said/.test(e2.message)) throw e2;
         const t = fr.querySelector("table"), all = t ? t.querySelectorAll("tbody tr").length : 0, act = t ? [...t.querySelectorAll("tbody tr")].findIndex(r => r.classList.contains("trow-active")) : -1;
@@ -975,6 +976,8 @@
       const have = hits.length ? [...new Set([].concat(...hits.map(t => there.get(t))))] : null;
       if (!have) { add.push(...ls); parts.push({ heat: m.heat, n: ls.length }); return; }
       const pcsV = have.reduce((x, g) => x + (+g.pcs || 0), 0), pcsM = ls.reduce((x, l) => x + (+l.pcs || 0), 0);
+      // 29-Nov-2026: remembered as entered (in this voucher), so the heat is not ticked next time
+      try { remember(h.date + "|" + m.heat, vr, DONE_KEY); if (appWin) appWin.postMessage({ type: "moltrix-erp-done", mode: "full", date: h.date, heat: m.heat, vr, missing: [] }, APP_ORIGIN); } catch (e) {}
       log(`   heat ${m.heat} is already in ${vr} (${have.length} line(s), ${pcsV} pcs) - not entered again` + (pcsV !== pcsM ? ` ⚠ Moltrix has ${pcsM} pcs for it - check that heat in the ERP` : ""), pcsV !== pcsM ? "err" : "h");
     });
     if (!add.length) { await backToListing(); return { vr, missing: [], inVoucher: true }; }
