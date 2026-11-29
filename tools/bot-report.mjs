@@ -1,8 +1,9 @@
 // Moltrix Bot - makes the app's own PDF reports in the cloud (headless Chrome running the app itself, so each PDF is
 // exactly what the app makes) and puts them in the OneDrive app folder for the Telegram bot (Google Apps Script):
 //   one report  (REQ "report|YYYY-MM-DD|YYYY-MM-DD") -> bot/<job>.pdf + bot/<job>.json
-//   ready set   (REQ "batch")                         -> bot/ready/<report>.pdf + bot/ready/index.json  (yesterday's
-//                reports, Today's Summary, this month's MIS - the bot sends these at once when asked)
+//   ready set   (REQ "batch")                         -> bot/ready/<report>.pdf|.jpg + bot/ready/index.json  (yesterday's
+//                reports, the Dashboard JPGs, this month's MIS - the bot sends these at once when asked)
+// Dashboard reports (dash_*) are the app's own "JPG (sticky note)" images, so those files are .jpg.
 // PING (optional): the bot's web app URL - called when done, so the bot sends the PDF at once (no secret is sent).
 // Started by .github/workflows/moltrix-bot-report.yml. Env: JOB, REQ, MS_REFRESH_TOKEN (or MS_ACCESS_TOKEN for a test),
 // PW_DIR (playwright-core), APP_URL (default the live app), CHROME (optional).
@@ -25,7 +26,8 @@ const addDays = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDa
 function batchList() {   // the ready set: what the bot's "Yesterday" buttons (and Today's Summary / this month's MIS) ask for
   const t = isoIST(), y = addDays(t, -1);
   const range = ["logsheet", "billetstock", "stripmill", "bisdoc", "tc", "rmscrap", "slag", "offspec", "rmstock", "rmdesc", "erpprod", "debitnote"];
-  return [["today", t, t], ["mis", t.slice(0, 8) + "01", t]].concat(range.map(k => [k, y, y]));
+  const ms = t.slice(0, 8) + "01";
+  return [["dash_daily", y, y], ["dash_period", ms, t], ["dash_mom", ms, t], ["dash_cal", t, t], ["mis", ms, t]].concat(range.map(k => [k, y, y]));
 }
 
 // ---------- Microsoft token (the cloud sync's sign-in; only read here, the sync keeps it fresh) ----------
@@ -75,7 +77,13 @@ function pageInit({ email, token, exp }) {
     try { await companyLoadCloud(); } catch (e) {}   // the logo uploaded in the app
     window.showPdfPreview = function (doc, filename, title) {   // the app's one place where every PDF ends up
       try { addVerificationStamp(doc); } catch (e) {}
-      window.__pdf = { b64: String(doc.output("datauristring")).split(",").pop(), filename: filename, title: title };
+      window.__pdf = { b64: String(doc.output("datauristring")).split(",").pop(), filename: filename, title: title, ext: "pdf" };
+    };
+    window.showStickyJpgs = function (imgs, title) {   // the app's one place where every sticky-note JPG ends up
+      const im = imgs && imgs[0]; if (!im) return;
+      const fr = new FileReader();
+      fr.onload = () => { window.__pdf = { b64: String(fr.result).split(",").pop(), filename: im.name, title: String(title || "").replace(/ - JPG$/, ""), ext: "jpg" }; };
+      fr.readAsDataURL(im.blob);
     };
     return true;
   })();
@@ -97,7 +105,12 @@ function pageRun({ rep, from, to }) {
     rmdesc:     { ids: ["rmDashFromDate", "rmDashToDate"], run: async () => { await loadRawMaterialDashboard(); document.getElementById("rmDashPdfBtn").click(); } },
     erpprod:    { ids: ["erpProdFromDate", "erpProdToDate"], run: async () => { await loadErpProduction(); document.getElementById("erpProdPdfBtn").click(); } },
     debitnote:  { ids: ["debitFromDate", "debitToDate"], run: async () => { await loadDebitNoteData(); document.getElementById("debitPdfBtn").click(); } },
-    billetcum:  { run: () => document.getElementById("bcPdfBtn").click() }
+    billetcum:  { run: () => document.getElementById("bcPdfBtn").click() },
+    // the Dashboard, as the app's own "JPG (sticky note)"
+    dash_daily: { one: "dashDate", run: async () => { await loadDashboard(); document.getElementById("dashDailyJpgBtn").click(); } },
+    dash_period:{ ids: ["dashFromDate", "dashToDate"], run: async () => { await loadMonthlyDashboard(); document.getElementById("dashPeriodJpgBtn").click(); } },
+    dash_mom:   { month: "momMonth", run: async () => { await loadMonthOverMonth(); document.getElementById("momJpgBtn").click(); } },
+    dash_cal:   { run: async () => { await loadContributionCalendar(); document.getElementById("calendarJpgBtn").click(); } }
   };
   const R = REPORTS[rep];
   if (!R) return { err: "unknown report " + rep };
@@ -105,6 +118,7 @@ function pageRun({ rep, from, to }) {
   const set = (id, v) => { const el = document.getElementById(id); if (!el) throw new Error("input " + id + " missing"); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); };
   try {
     if (R.ids) { set(R.ids[0], from); set(R.ids[1], to); }
+    if (R.one) set(R.one, to);
     if (R.month) set(R.month, from.slice(0, 7));
   } catch (e) { return { err: String(e.message || e) }; }
   ["status", "bcStatus"].forEach(id => { const el = document.getElementById(id); if (el) { el.className = ""; el.textContent = ""; } });
@@ -131,7 +145,7 @@ async function makeOne(page, dialogs, rep, from, to, maxMs) {
     // finished without a PDF (e.g. "No out-of-spec heats found ...") - the app's own message is the answer
     if (st.s.c === "ok" || st.b.c === "ok") { okSince = okSince || Date.now(); if (Date.now() - okSince > 2500) return { ok: false, info: true, error: (st.s.c === "ok" ? st.s.t : st.b.t).slice(0, 400) }; }
   }
-  if (st && st.pdf) return { ok: true, buf: Buffer.from(st.pdf.b64, "base64"), file: st.pdf.filename, title: st.pdf.title };
+  if (st && st.pdf) return { ok: true, buf: Buffer.from(st.pdf.b64, "base64"), file: st.pdf.filename, title: st.pdf.title, ext: st.pdf.ext || "pdf" };
   const why = (st && (st.err || (st.s.c === "err" && st.s.t) || (st.b.c === "err" && st.b.t))) || dialogs[0] || "no PDF in time" + (st && st.s.t ? " (" + st.s.t + ")" : "");
   return { ok: false, error: String(why).slice(0, 400) };
 }
@@ -168,17 +182,17 @@ async function main() {
       const index = { at: Date.now(), reports: {} };
       for (const [rep, from, to] of batchList()) {
         const r = await makeOne(page, dialogs, rep, from, to, 90000);
-        if (r.ok) await put(token, "ready/" + rep + ".pdf", r.buf, "application/pdf");
-        index.reports[rep] = r.ok ? { ok: true, from, to, file: r.file, title: r.title, at: Date.now() } : { ok: false, info: !!r.info, from, to, error: r.error, at: Date.now() };
+        if (r.ok) await put(token, "ready/" + rep + "." + r.ext, r.buf, r.ext === "jpg" ? "image/jpeg" : "application/pdf");
+        index.reports[rep] = r.ok ? { ok: true, from, to, file: r.file, title: r.title, ext: r.ext, at: Date.now() } : { ok: false, info: !!r.info, from, to, error: r.error, at: Date.now() };
         out(`${r.ok ? "✅" : "⚠️"} ${rep}${r.ok ? " (" + Math.round(r.buf.length / 1024) + " KB)" : ""}`);
       }
       await put(token, "ready/index.json", Buffer.from(JSON.stringify(index)), "application/json");
     } else {
       const [rep, from, to] = REQ.split("|");
       const r = await makeOne(page, dialogs, rep, from, to, 240000);
-      if (r.ok) await put(token, job + ".pdf", r.buf, "application/pdf");
-      await put(token, job + ".json", Buffer.from(JSON.stringify(r.ok ? { ok: true, file: r.file, title: r.title, size: r.buf.length } : { ok: false, info: !!r.info, error: r.error })), "application/json");
-      out(r.ok ? `✅ ${rep}: PDF made (${Math.round(r.buf.length / 1024)} KB).` : `⚠️ ${rep}: no PDF.`);
+      if (r.ok) await put(token, job + "." + r.ext, r.buf, r.ext === "jpg" ? "image/jpeg" : "application/pdf");
+      await put(token, job + ".json", Buffer.from(JSON.stringify(r.ok ? { ok: true, file: r.file, title: r.title, ext: r.ext, size: r.buf.length } : { ok: false, info: !!r.info, error: r.error })), "application/json");
+      out(r.ok ? `✅ ${rep}: ${r.ext.toUpperCase()} made (${Math.round(r.buf.length / 1024)} KB).` : `⚠️ ${rep}: not made.`);
       await ping("job");
     }
   } finally { await browser.close(); }
