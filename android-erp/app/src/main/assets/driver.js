@@ -244,6 +244,28 @@
     return "no-icon";
   }
 
+  // ---- no Quick Search icon for 12 s -> the ERP's own Logout (at most once in 10 min) ----
+  function logoutStep(now) {
+    var last = 0; try { last = +sessionStorage.getItem("mzDrvLogout") || 0; } catch (e) {}
+    var lv = leaves();
+    if (S.lo) {                                                  // logging out: Logout in the menu, then a Yes / OK if asked
+      if (now - S.lo > 20000) { S.lo = 0; return ""; }            // nothing happened - back to the normal steps
+      var conf = buttons().filter(function (b) { return /^(yes|ok|logout|log out)$/i.test(txt(b)) && onTop(b); })[0];
+      var item = lv.filter(function (e) { return /^(log\s?out|sign\s?out)$/i.test(txt(e)); })[0];
+      if (item && !S.loItem) { S.loItem = 1; click(item.closest("ion-item, ion-button, button, a, li, [role=button], [role=menuitem]") || item); return "no Quick Search icon - logging out of the ERP (then a fresh login)…"; }
+      if (S.loItem && conf) { click(conf); S.lo = 0; return "logging out - confirmed"; }
+      return "no Quick Search icon - logging out of the ERP…";
+    }
+    if (!S.noIconT || now - S.noIconT < 12000 || now - last < 600000) return "";
+    // the user box at the top right: the text "FY : 26-27" / the user code under it
+    var box = lv.filter(function (e) { return /FY\s*:|^(SMSQAD|HODQC)$/i.test(txt(e)) && e.getBoundingClientRect().top < 140 && e.getBoundingClientRect().left > innerWidth / 2; })[0];
+    if (!box) return "";
+    try { sessionStorage.setItem("mzDrvLogout", String(now)); } catch (e) {}
+    S.lo = now; S.loItem = 0; S.noIconT = 0;
+    click(box);                                                 // the click goes up to the box's own handler
+    return "no Quick Search icon - opening the user menu to log out…";
+  }
+
   // ---- erpfill: data + Start ----
   function panelLog() {
     var p = document.getElementById("mzfPanel");
@@ -343,9 +365,13 @@
     if (now - S.lastAct < 2500) return { s: "nav", msg: t.name + ": opening…" };
     if (S.openT && now - S.openT < 20000 && !searchOpen()) return { s: "nav", msg: t.name + ": opening…" };   // Open pressed - let the page come up
     S.lastAct = now;
+    // 29-Nov-2026 (the user's way): no Quick Search icon = a half-restored ERP login (no menus; a page reload doesn't
+    // help - #135). Log out from the user box at the top right (e.g. "MI | FY : 26-27 / SMSQAD") -> Logout; the app then
+    // logs in again by itself (saved ID) and the icon comes. Only the ERP's own logout - nothing of Moltrix is cleared.
+    var lo = logoutStep(now);
+    if (lo) return { s: "nav", msg: t.name + ": " + lo };
     var did = nav(t);
-    // 29-Nov-2026: no automatic reload when the Quick Search icon is missing - a page reload makes the ERP restore its
-    // session by itself, and such a session can lack its menus (and globals), so the icon then never comes (tried in #135)
+    if (did === "no-icon") { if (!S.noIconT) S.noIconT = now; } else S.noIconT = 0;
     return { s: "nav", msg: t.name + ": opening… (" + did + ")" };
   }
 
