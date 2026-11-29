@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.11.29.3";
+  const VERSION = "2026.11.29.5";
   const APP_ORIGIN = "https://mishrachemist.github.io";
   const APP_URL = APP_ORIGIN + "/?erpbridge=1";
   const DONE_KEY = "moltrixErpDone";   // date|heat -> voucher no (this browser only)
@@ -398,7 +398,13 @@
     catch (e) {
       if (/^ERP said/.test(e.message) || realRows(fr).length > n) throw e;
       const b = add.closest("ion-button") || add; fingerTap(b); click(b);
-      await waitFor(grown, 30000, "new row (+ pressed twice)");
+      try { await waitFor(grown, 30000, "new row (+ pressed twice)"); }
+      catch (e2) {   // 29-Nov-2026: say what the grid looked like, so the next screenshot tells why
+        if (/^ERP said/.test(e2.message)) throw e2;
+        const t = fr.querySelector("table"), all = t ? t.querySelectorAll("tbody tr").length : 0, act = t ? [...t.querySelectorAll("tbody tr")].findIndex(r => r.classList.contains("trow-active")) : -1;
+        const pager = [...fr.querySelectorAll("*")].filter(e => !e.children.length && /Records\s*:|^Page$|Show/i.test(txt(e))).map(e => txt(e)).slice(0, 3).join(" ");
+        throw new Error(`${e2.message} [grid: ${realRows(fr).length} entry rows (${n} before +), ${all} rows in all, active row ${act + 1}, + button ${b.disabled || b.getAttribute("disabled") !== null ? "DISABLED" : "ok"}, page ${document.visibilityState}${pager ? ", pager: " + pager : ""}]`);
+      }
     }
     const empties = realRows(fr).filter(r => !cell(r, "ITEM_CODE").value.trim());
     const nr = empties[empties.length - 1]; if (!nr) throw new Error("new row not found");
@@ -748,9 +754,21 @@
     for (const l of ["Production In Date", "Production Out Date"]) { const i = field(l).inp, ok = () => i.value === h.date || dmyOf(i.value) === h.date;
       await typeInto(i, monDate(h.date)); if (!ok()) await typeInto(i, h.date); if (!ok()) throw new Error(`${l} shows "${i.value}"`); }   // PC shows 11-11-2026, phone 11-Nov-2026
     const pf = grid("Production Received");
-    for (let i = 0; i < h.lines.length; i++) {
-      const tr = i === 0 ? await firstRow(pf, "Production Received") : await addRow(pf);
-      await fillProdLine(tr, h.lines[i]); log(`   billet ${h.lines[i].ref} ${h.lines[i].len} Mtr ${h.lines[i].pcs} pcs = ${h.lines[i].mt.toFixed(3)} MT ✓`, "ok");
+    let partial = null;
+    { const parts = (h.members || [h]).map(m => ({ heat: m.heat, n: (m.lines || []).length }));
+      if (parts.reduce((x, p) => x + p.n, 0) !== h.lines.length) parts.length = 0;   // can't tell the heats apart - no part-save
+      let filled = 0;
+      try {
+        for (let i = 0; i < h.lines.length; i++) {
+          const tr = i === 0 ? await firstRow(pf, "Production Received") : await addRow(pf);
+          await fillProdLine(tr, h.lines[i]); log(`   billet ${h.lines[i].ref} ${h.lines[i].len} Mtr ${h.lines[i].pcs} pcs = ${h.lines[i].mt.toFixed(3)} MT ✓`, "ok"); filled++;
+        }
+      } catch (e) {
+        let kept = null;
+        try { kept = await keepWhole(pf, 0, parts, filled, e, log); } catch (e2) { log(`   (couldn't save the finished heats: ${e2.message})`, "err"); }
+        if (!kept) throw e;
+        partial = { e, kept }; h = Object.assign({}, h, { lines: h.lines.slice(0, kept.k) });   // the voucher is saved with these
+      }
     }
     let missing = [], expect = {};
     // ONE RM line only, 0.001 MT, of the first RM item that has SMS1 stock - the ERP needs one RM line to save; the rest of
@@ -778,6 +796,7 @@
     for (let t = 0; ; t++) {
       try {
         const vr = await save(/^Save$/);
+        if (partial) throw partialErr(partial.e, partial.kept, vr);
         const rest = mode === "full" ? leftOver() : [];
         return { vr, missing: rest.length ? [`to add with Consumption mode: ${rest.join("; ")}`] : [] };
       }
@@ -908,6 +927,22 @@
     return { open, approved };
   }
 
+  // 29-Nov-2026: an error part-way through filling a voucher - the heats already entered IN FULL are saved anyway (the
+  // rows of the heat in hand are removed first), so the next run has fewer to do. Returns { heats, k } (k = lines kept)
+  // or null when no heat is complete / it's a trial / the user stopped / a stop-all error.
+  async function keepWhole(pf, base, parts, filled, err, log) {
+    let k = 0; const heats = [];
+    for (const p of parts) { if (p.n && filled >= k + p.n) { k += p.n; heats.push(p.heat); } else break; }
+    if (!heats.length || window.MZF_DRY || err.stopAll || err.message === "Stopped by user" || STOP) return null;
+    log(`   saving the ${heats.length} heat(s) entered in full (${heats.join(", ")}); the rest stays for the next run ...`, "h");
+    try { const a = alertBox(); if (a) await closeAlert(a); } catch (e) {}
+    try { if (lov()) await closeLov(); } catch (e) {}
+    for (let t = 0; t < 30 && realRows(pf).length > base + k; t++) { const rr = realRows(pf); await deleteRow(pf, rr[rr.length - 1]); }
+    if (realRows(pf).length !== base + k) throw new Error(`the rows of the unfinished heat could not be removed (${realRows(pf).length} rows, ${base + k} wanted)`);
+    return { heats, k };
+  }
+  const partialErr = (e, kept, vr) => Object.assign(new Error(`${e.message} - but heat(s) ${kept.heats.join(", ")} were SAVED in ${vr}; the rest is left for the next run`), { savedHeats: kept.heats, savedVr: vr });
+
   // more heats of the same date into the voucher already made for it (27-Nov-2026: one production voucher per date):
   // Edit → Production Received → the new billet lines after the ones there → every line checked → Update.
   // Lines already in the voucher (same item + Batch + Ref) are not added twice. No new RM line: the voucher has one.
@@ -926,22 +961,33 @@
       return m ? `${f ? f[1] : ""}${+m[1]}/${+m[2]}/${+m[3]}` : t.replace(/[RC]$/, ""); };
     const there = new Map();
     before.forEach(g => [g.batch, g.ref].forEach(v => { const k = hk(v); if (k) { if (!there.has(k)) there.set(k, []); if (!there.get(k).includes(g)) there.get(k).push(g); } }));
-    const add = [];
+    const add = [], parts = [];
     (h.members || [h]).forEach(m => {
       const ls = m.lines || [], k = hk(ls[0] && ls[0].batch), dg = x => x.replace(/^[A-Z](?=\d+\/)/, ""), fu = x => (x.match(/^([A-Z])(?=\d+\/)/) || [])[1] || "";
       // the same numbers; the furnace letter must agree only when both have one (a hand entry may leave it out)
       const hits = [...there.keys()].filter(t => dg(t) === dg(k) && (!fu(t) || !fu(k) || fu(t) === fu(k)));
       const have = hits.length ? [...new Set([].concat(...hits.map(t => there.get(t))))] : null;
-      if (!have) { add.push(...ls); return; }
+      if (!have) { add.push(...ls); parts.push({ heat: m.heat, n: ls.length }); return; }
       const pcsV = have.reduce((x, g) => x + (+g.pcs || 0), 0), pcsM = ls.reduce((x, l) => x + (+l.pcs || 0), 0);
       log(`   heat ${m.heat} is already in ${vr} (${have.length} line(s), ${pcsV} pcs) - not entered again` + (pcsV !== pcsM ? ` ⚠ Moltrix has ${pcsM} pcs for it - check that heat in the ERP` : ""), pcsV !== pcsM ? "err" : "h");
     });
     if (!add.length) { await backToListing(); return { vr, missing: [], inVoucher: true }; }
-    for (const l of add) {
-      const tr = await addRow(pf);
-      await fillProdLine(tr, l); log(`   billet ${l.ref} ${l.len} Mtr ${l.pcs} pcs = ${l.mt.toFixed(3)} MT ✓`, "ok");
+    let filled = 0;
+    const was = before.map(g => ({ code: g.code, batch: g.batch, ref: g.ref, pcs: g.pcs, cf: g.cf, mt: g.mt }));
+    try {
+      for (const l of add) {
+        const tr = await addRow(pf);
+        await fillProdLine(tr, l); log(`   billet ${l.ref} ${l.len} Mtr ${l.pcs} pcs = ${l.mt.toFixed(3)} MT ✓`, "ok"); filled++;
+      }
+    } catch (e) {
+      let kept = null;
+      try {
+        kept = await keepWhole(pf, before.length, parts, filled, e, log);
+        if (kept) { await checkProd(was.concat(add.slice(0, kept.k))); const v3 = await save(/^Update$/); kept.vr = /^\(/.test(v3 || "(") ? vr : v3; }
+      } catch (e2) { log(`   (couldn't save the finished heats: ${e2.message})`, "err"); kept = null; }
+      throw kept ? partialErr(e, kept, kept.vr) : e;
     }
-    await checkProd(before.map(g => ({ code: g.code, batch: g.batch, ref: g.ref, pcs: g.pcs, cf: g.cf, mt: g.mt })).concat(add));
+    await checkProd(was.concat(add));
     log(`   all ${before.length + add.length} billet lines re-checked ✓ (${before.length} were there, ${add.length} added)`, "ok");
     if (window.MZF_DRY) { log("   (trial - not updated; press Back in the ERP to throw it away)", "h"); return { vr: "DRY RUN", missing: [] }; }
     const v2 = await save(/^Update$/);
@@ -2056,6 +2102,13 @@
         lastErr = "";
         try { if (appWin) members.forEach(x => appWin.postMessage({ type: "moltrix-erp-done", mode: data.mode, date: data.date, heat: x.heat, vr: r.vr, missing: r.missing || [] }, APP_ORIGIN)); } catch (e) {}
       } catch (e) {
+        if (e.savedHeats && e.savedVr) {   // part of the voucher was saved (keepWhole)
+          const sv = members.filter(x => e.savedHeats.includes(x.heat));
+          sv.forEach(x => remember(data.date + "|" + x.heat, e.savedVr, DONE_KEY)); okN += sv.length;
+          if (dayFind && !dayFind.open.some(x => x.vr === e.savedVr)) dayFind.open.unshift({ vr: e.savedVr, date: data.date });   // the retry adds to it
+          log(`   saved ${e.savedVr}: ${sv.length} heat(s) - ${sv.map(x => x.heat).join(", ")}`, "ok");
+          try { if (appWin) sv.forEach(x => appWin.postMessage({ type: "moltrix-erp-done", mode: data.mode, date: data.date, heat: x.heat, vr: e.savedVr, missing: [] }, APP_ORIGIN)); } catch (x) {}
+        }
         // fast speed: a heat that failed for another reason than the data (no stock, wrong date ...) may only have been too
         // quick for the ERP - from here on Normal speed, and that heat once more at the end
         const tooFast = SPEED < 1 && !e.stopAll && !e.noStock && !e.wrongDate && !e.noRights && e.message !== "Stopped by user";
