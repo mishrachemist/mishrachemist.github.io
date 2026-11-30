@@ -10,6 +10,7 @@
   let hist = [];           // this session's conversation with the brain
   let busy = false;
   let lastReportAt = 0;    // set when a PDF / JPG preview opens
+  let closeAfter = false;  // a screen was opened for the user: close the chat after the answer so it can be seen
 
   // ---------- the app's reports (same map as the cloud runner tools/bot-report.mjs) ----------
   const REPORTS = {
@@ -84,7 +85,7 @@
   async function ask(question) {
     say(question, true);
     if (busy) { say("Please wait - I am still working on the last request.", false); return; }
-    busy = true; hookPreviews();
+    busy = true; closeAfter = false; hookPreviews();
     hist.push({ role: "user", content: question });
     const thinking = say("Thinking...", false);
     try {
@@ -107,6 +108,7 @@
         hist.push({ role: "assistant", content: answer });
         say(answer, false);
         trimHistory();
+        if (closeAfter && typeof closeKashvi === "function") setTimeout(closeKashvi, 1800);
         return;
       }
       thinking.remove();
@@ -143,10 +145,11 @@
       case "list_sheets": return listSheets(String(a.month || ""));
       case "read_range": return readRange(String(a.month || ""), String(a.sheet || ""), String(a.range || ""));
       case "make_report": return makeReport(String(a.report || ""), a.from, a.to);
-      case "open_screen": return openScreen(String(a.screen || ""));
+      case "open_screen": { const r = await openScreen(String(a.screen || "")); closeAfter = true; return { opened: r.opened }; }
       case "get_form": return getForm(String(a.screen || ""));
       case "fill_form": return fillForm(String(a.screen || ""), a.values || {});
       case "press_button": return pressButton(String(a.screen || ""), String(a.button_id || ""));
+      case "get_market": return getMarket();
     }
     return { error: "unknown tool " + name };
   }
@@ -266,6 +269,35 @@
     return { shown: false, error: err || (st && st.textContent) || "the report did not open in 3 minutes" };
   }
 
+  // ---------- market (Market Health screen) ----------
+  // gold / silver rates (bullion.json saved hourly by the cloud sync), F&O screener signals (this phone's log) and the
+  // day's mantra. The Market Health dashboards are Google Sheet pages shown inside the app - their numbers cannot be read.
+  async function getMarket() {
+    const out = {};
+    let D = null; try { D = JSON.parse(localStorage.getItem("bxCache") || "null"); } catch (e) {}
+    try {
+      const r = await fetch("https://graph.microsoft.com/v1.0/me/drive/special/approot:/bullion.json:/content?t=" + Date.now(), { headers: { Authorization: "Bearer " + await getToken() }, cache: "no-store" });
+      if (r.ok) { const j = await r.json(); if (j && Array.isArray(j.gold) && j.gold.length) D = j; }
+    } catch (e) {}
+    if (D) {
+      const g = (D.gold || []).find(x => x.k === 24) || (D.gold || [])[0], sv = (D.silver || []).find(x => x.p === 999) || (D.silver || [])[0];
+      const head = m => D.head && D.head[m] ? { change_rs: D.head[m].chg, change_pct: D.head[m].pct } : undefined;
+      if (g) out.gold_24k_inr = { per_10g: g.g10, per_1g: g.g1, today: head("gold") };
+      if (sv) out.silver_999_inr = { per_kg: sv.kg, per_10g: sv.g10, today: head("silver") };
+      out.rates_as_on = D.updated || null;
+      out.news = (D.news || []).slice(0, 5).map(n => n.t);
+    } else out.gold_silver = "NOT FOUND";
+    let L = []; try { L = JSON.parse(localStorage.getItem("fnoSigLog") || "[]"); } catch (e) {}
+    if (L.length) {
+      const lastDay = L[L.length - 1].day;
+      out.fno_signals = { day: lastDay, list: L.filter(x => x.day === lastDay).slice(-15).map(x => {
+        const o = {}; Object.keys(x).forEach(k => { if (k !== "key" && k !== "at" && (typeof x[k] !== "object" || x[k] === null)) o[k] = x[k]; }); return o; }) };
+    } else out.fno_signals = "NOT FOUND on this device (the F&O screener runs in the Moltrix phone app)";
+    const mantra = $("mkNoteText"); if (mantra && mantra.textContent.trim()) out.todays_mantra = mantra.textContent.trim();
+    out.dashboards = "Market Health India / USA / Intraday are Google Sheet pages: open them with open_screen marketdash/ind, marketdash/us, marketdash/intra (their numbers cannot be read)";
+    return out;
+  }
+
   // ---------- screens and forms ----------
   function screenParts(screen) {
     const [sec, sub] = String(screen).toLowerCase().replace(/^section-/, "").split("/");
@@ -279,6 +311,10 @@
     if (!nav) throw new Error("screen " + sec + " is not available");
     if (panel.classList.contains("hidden")) { nav.click(); await sleep(400); }
     let box = panel;
+    if (sec === "marketdash" && (sub === "gold" || sub === "silver")) {   // the gold / silver rate card
+      if (window.bxDebug && typeof bxDebug.open === "function") { bxDebug.open(sub); await sleep(300); }
+      return { opened: sec + "/" + sub, box: panel };
+    }
     if (sub) {
       let btn = null, grp = "";
       for (const g of SUB_GROUPS) { btn = panel.querySelector("[data-" + g + '="' + sub + '"]'); if (btn) { grp = g; break; } }
