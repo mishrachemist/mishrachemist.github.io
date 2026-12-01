@@ -110,7 +110,7 @@ function psvLoad() {
 function psvMigrate(state) {
   if (!state || !state.extraItems || typeof state.extraItems !== "object") return state;
   const norm = x => String(x || "").toUpperCase().replace(/\([^)]*\)/g, "").replace(/[^A-Z0-9]/g, "");
-  const empty = st => !st || (![st.phys, st.e, st.erp, st.adj, st.rem, st.meas].some(v => String(v || "").trim()) && !(st.lots || []).some(v => String(v || "").trim()));
+  const empty = st => !st || (![st.phys, st.e, st.erp, st.adj, st.rem, st.meas].some(v => String(v || "").trim()) && !(st.lots || []).some(v => String(v || "").trim()) && !(st.lotMeas || []).some(v => String(v || "").trim()));
   PSV_SECTIONS.forEach(sec => {
     const list = state.extraItems[sec.key]; if (!Array.isArray(list) || !list.length) return;
     const keep = [];
@@ -205,6 +205,8 @@ function psvRender() {
       if (item.lots) {
         st.lots.forEach((lv, li) => {
           h += `<label>${_escH(psvLotLabel(item, li + 1))} (MT)<input type="text" inputmode="decimal" data-f="lot" data-li="${li}" value="${_escH(lv)}" placeholder="0"></label>`;
+          // 01-Dec-2026: the lot's measurement as written in the sheet, e.g. "[2.1/6 × (13×11.22 + …)] × 1.791" - shown in column C
+          if (sec.measLabel) h += `<label>${_escH(psvLotLabel(item, li + 1))} - ${_escH(sec.measLabel)}<input type="text" data-f="lotMeas" data-li="${li}" value="${_escH((st.lotMeas || [])[li] || "")}" placeholder="as in the sheet (optional)"></label>`;
         });
       } else if (sec.mode === "fg") {
         h += `<label>${item.len ? "No. of pieces" : "Metres"}${inp("phys", st.phys, "0")}</label>`;
@@ -282,6 +284,7 @@ function psvInit() {
     const f = psvFindItem(wrap.dataset.id); if (!f) return;
     const st = psvSt(f.sec, f.item);
     if (t.dataset.f === "lot") st.lots[+t.dataset.li] = t.value;
+    else if (t.dataset.f === "lotMeas") { st.lotMeas = st.lotMeas || []; st.lotMeas[+t.dataset.li] = t.value; }
     else st[t.dataset.f] = t.value;
     if (t.dataset.f === "erp") st.src = "manual";
     psvDirty(); psvRefreshResults();
@@ -431,6 +434,11 @@ function psvFillFromWorkbook(wb) {
         const li = +lotM[1] - 1;
         while (st.lots.length <= li) st.lots.push("");
         st.lots[li] = fmt(N(C));
+        // the sheet can have the lot's measurement as text in column C (the weight is then the row's F - E)
+        // or as a formula of plain numbers (=2.1/6*(13*11.22+...)*1.791) - then it is written out with × as in the sheet
+        { const raw = T(C), fx = ws[C] && ws[C].f ? String(ws[C].f).replace(/^=/, "") : "";
+          const fxText = /^[\d.\s+\-*/()\[\]]+$/.test(fx) && /[*/+]/.test(fx) ? fx.replace(/\s+/g, "").replace(/\*/g, "×").replace(/\+/g, " + ") : "";
+          st.lotMeas = st.lotMeas || []; st.lotMeas[li] = raw && N(C) === null ? raw : fxText; }
         if (li > 0) continue;            // ERP / E / remarks are on the first lot row
         lotSeen[item.name].F = F; lotSeen[item.name].E = E || 0;
       }
@@ -535,7 +543,7 @@ async function psvBulkImport(files) {
       statusEl.className = "wait"; statusEl.textContent = `Saving ${psvMonthLabel(m)} (${k + 1}/${todo.length})...`;
       try {
         const old = isAgain ? existing[list.indexOf(todo[k])] : null;
-        const wb = XLSX.read(await f.arrayBuffer(), { cellDates: true });
+        const wb = XLSX.read(await f.arrayBuffer(), { cellDates: true, cellFormula: true });
         const d = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1, 1), prev = new Date(d); prev.setDate(0);
         psvState = { period: "Monthly", division: keep.division || "SMS", date: localDateToISO(d), erpDate: localDateToISO(prev), signs: {}, items: {}, extraFg: [] };
         let rec;
@@ -565,7 +573,7 @@ async function psvImportXlsx(file) {
     const hasData = Object.values(psvState.items || {}).some(st => st && (st.phys || st.e || (st.lots || []).some(Boolean)));
     if (hasData && !confirm("Replace the entries on screen with the ones from this Excel file?")) return;
     statusEl.className = "wait"; statusEl.textContent = "Reading the Excel file...";
-    const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true });
+    const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true, cellFormula: true });
     const { count, notFound, rmNote } = psvFillFromWorkbook(wb);
     psvState.dirty = true; psvSave(); psvFillHeader(); psvRender();
     statusEl.className = "ok";
@@ -764,7 +772,7 @@ function psvPdf() {
     psvBlockRows(sec).forEach(row => {
       const r = row.r, isFg = sec.mode === "fg";
       let c = "";
-      if (row.item.lots) c = psvF3(row.lot);
+      if (row.item.lots) c = (row.st.lotMeas || [])[row.lotIdx] || psvF3(row.lot);
       else if (isFg) c = r.C === null ? "" : String(r.C);
       else c = row.st.meas || "";
       const cells = [row.a, row.item.uom || "MT", c];
@@ -956,7 +964,9 @@ async function psvXlsx() {
       blk.rows.forEach((row, k) => {
         const r = R0 + k, rr = row.r, isFg = sec.mode === "fg";
         cell(0, r).value = row.a; cell(1, r).value = row.item.uom || "MT";
-        if (row.item.lots) { if (row.lot !== null) { cell(2, r).value = row.lot; cell(2, r).numFmt = F3; } }
+        if (row.item.lots) { const mt = (row.st.lotMeas || [])[row.lotIdx];
+          if (mt) { cell(2, r).value = mt; cell(2, r).alignment = { wrapText: true, vertical: "middle" }; }
+          else if (row.lot !== null) { cell(2, r).value = row.lot; cell(2, r).numFmt = F3; } }
         else if (isFg) { if (rr.C !== null) cell(2, r).value = rr.C; }
         else if (row.st.meas) cell(2, r).value = row.st.meas;
         if (!row.first) return;
