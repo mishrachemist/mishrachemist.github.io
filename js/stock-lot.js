@@ -70,7 +70,10 @@
         });
         lines.push(["V = sum of all squares", "", f3(V) + " m³"]);
         return { V, lines, full: `[${parts.join(" + ")}]` };
-      } }
+      } },
+    // 03-Dec-2026: heap against a wall - one side vertical; the volume is the same frustum formula as shape 1
+    7: { name: "Heap against a wall (one vertical side)", f: [["A", "Base length"], ["B", "Base width"], ["a", "Top length"], ["b", "Top width"], ["h", "Vertical height"]],
+      calc(m) { return SH[1].calc(m); } }
   };
   // simple line drawings of each shape with its letters
   const SVG = {
@@ -84,6 +87,10 @@
         <path d="M130,45 130,112" class="d"/><text x="160" y="108">D1</text><text x="150" y="38">D2</text><text x="136" y="82">h</text>`,
     5: `<path d="M20,40 20,120 220,120 220,40" class="w"/><rect x="28" y="62" width="184" height="56" class="b"/><path d="M205,62 205,118" class="d"/>
         <text x="110" y="136">L</text><text x="226" y="100">W</text><text x="190" y="94">H</text>`,
+    7: `<polygon points="14,22 50,4 50,104 14,122" class="w2"/>` + [0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => `<path d="M14,${32 + i * 10} 50,${14 + i * 10}" class="g"/>`).join("") +
+        `<polygon points="20,120 200,120 240,95 56,95" class="b"/><polygon points="20,62 130,62 158,46 48,46" class="t"/>
+        <path d="M20,120 20,62 M200,120 130,62 M240,95 158,46" class="e"/><path d="M56,95 48,46" class="d"/>
+        <path d="M92,54 92,112" class="d"/><text x="110" y="137">A</text><text x="226" y="116">B</text><text x="80" y="40">a</text><text x="150" y="62">b</text><text x="97" y="90">h</text><text x="0" y="16">wall</text>`,
     6: `<path d="M20,120 C60,40 110,70 140,50 C180,30 220,90 240,120 Z" class="b"/>` +
         [40, 80, 120, 160, 200].map(x => `<path d="M${x},40 ${x},120" class="g"/>`).join("") + [60, 80, 100].map(y => `<path d="M20,${y} 240,${y}" class="g"/>`).join("") +
         `<text x="56" y="136">s</text><text x="96" y="136">s</text>`

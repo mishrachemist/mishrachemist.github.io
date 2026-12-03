@@ -2806,6 +2806,7 @@
   .slDiagram .t{ fill:rgba(201,162,39,.35); stroke:currentColor; stroke-width:1.5; }
   .slDiagram .e, .slDiagram .w{ fill:none; stroke:currentColor; stroke-width:1.5; }
   .slDiagram .w{ stroke-width:4; opacity:.6; }
+  .slDiagram .w2{ fill:rgba(127,127,127,.25); stroke:currentColor; stroke-width:1.2; }
   .slDiagram .d{ fill:none; stroke:#d85a30; stroke-width:1.3; stroke-dasharray:4 3; }
   .slDiagram .g{ fill:none; stroke:currentColor; stroke-width:.7; opacity:.45; }
   .slDiagram text{ fill:currentColor; font-size:13px; font-weight:700; font-style:italic; }
