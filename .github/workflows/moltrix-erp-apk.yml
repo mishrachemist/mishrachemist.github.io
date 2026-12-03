@@ -6,6 +6,7 @@ name: Moltrix ERP app (APK)
 
 on:
   push:
+    branches: [main]   # 03-Dec-2026: only main publishes the APK (not Dependabot's update branches)
     paths:
       - "android-erp/**"
       - ".github/workflows/moltrix-erp-apk.yml"
