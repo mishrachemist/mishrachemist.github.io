@@ -39,7 +39,7 @@
     run.innerHTML = `<span class="rkSet">${one}<span class="rkSep" aria-hidden="true">✦</span></span><span class="rkSet" aria-hidden="true">${one}<span class="rkSep">✦</span></span>`;
     requestAnimationFrame(speed);
   }
-  // speed: about 9 px per second, whatever the length (03-Dec-2026: 70, 28 and 16 were too fast to read). The width can
+  // speed: about 12 px per second, whatever the length (03-Dec-2026: 70, 28 and 16 were too fast to read, 9 a little slow). The width can
   // only be measured while the line is on screen - in the phone app it was first drawn hidden (width 0), which gave
   // the 150 s minimum for the whole long line, i.e. a fast run; so it is measured again each time it is shown.
   let lastW = 0;
@@ -48,7 +48,7 @@
     const w = run.firstElementChild ? run.firstElementChild.scrollWidth : 0;
     if (!w || Math.abs(w - lastW) < 2) return;
     lastW = w;
-    run.style.animationDuration = Math.max(60, Math.round(w / 9)) + "s";
+    run.style.animationDuration = Math.max(60, Math.round(w / 12)) + "s";
   }
   if (window.ResizeObserver) new ResizeObserver(() => speed()).observe(run);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) requestAnimationFrame(speed); });
