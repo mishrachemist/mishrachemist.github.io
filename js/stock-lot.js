@@ -7,7 +7,11 @@
   const $ = id => document.getElementById(id);
   if (!$("slShape")) return;
   const MAT = [["Sponge Iron Lumps", 1.79], ["Sponge Iron Fines", 2.26], ["Sponge Iron Pellets", 2.00], ["Other", null]];
-  const LS_LIST = "stockLotList", LS_FORM = "stockLotForm";
+  const LS_LIST = "stockLotList", LS_FORM = "stockLotForm", LS_DENS = "stockLotDens";
+  // 03-Dec-2026: the densities change from time to time - the list shows names only; choosing a material fills the
+  // density last entered for it on this device (the sheet's value the first time)
+  const densLoad = () => { try { return JSON.parse(localStorage.getItem(LS_DENS) || "{}") || {}; } catch (e) { return {}; } };
+  const densKeep = () => { const i = +$("slMat").value, v = n($("slDens").value); if (i === MAT.length - 1 || v === null) return; const D = densLoad(); D[MAT[i][0]] = v; try { localStorage.setItem(LS_DENS, JSON.stringify(D)); } catch (e) {} };
   const n = v => { const x = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isFinite(x) ? x : null; };
   const g = x => String(+(+x).toFixed(4));           // a measurement as typed, no trailing zeros
   const f3 = x => (+x).toFixed(3);
@@ -93,7 +97,7 @@
   const listSave = L => { try { localStorage.setItem(LS_LIST, JSON.stringify(L)); } catch (e) {} };
 
   $("slShape").innerHTML = Object.keys(SH).map(k => `<option value="${k}">${k}. ${esc(SH[k].name)}</option>`).join("");
-  $("slMat").innerHTML = MAT.map((x, i) => `<option value="${i}">${esc(x[0])}${x[1] ? " (" + x[1].toFixed(2) + ")" : ""}</option>`).join("");
+  $("slMat").innerHTML = MAT.map((x, i) => `<option value="${i}">${esc(x[0])}</option>`).join("");
 
   function measures() {
     const sh = SH[st.shape], m = {};
@@ -152,10 +156,11 @@
   }
   $("slShape").addEventListener("change", () => { syncHead(); buildFields(); render(); save(); });
   $("slMat").addEventListener("change", () => {
-    const d = MAT[+$("slMat").value][1]; if (d !== null) $("slDens").value = d.toFixed(2);
+    const m = MAT[+$("slMat").value], kept = densLoad()[m[0]], d = kept != null ? kept : m[1];
+    if (d !== null) $("slDens").value = g(d);
     syncHead(); render(); save();
   });
-  ["slDens", "slLot", "slDate", "slMatOther"].forEach(id => $(id).addEventListener("input", () => { syncHead(); render(); save(); }));
+  ["slDens", "slLot", "slDate", "slMatOther"].forEach(id => $(id).addEventListener("input", () => { syncHead(); render(); save(); if (id === "slDens") densKeep(); }));
   $("slFields").addEventListener("input", e => { const k = e.target.dataset.k; if (!k) return; st.m[k] = e.target.value; render(); save(); });
   $("slGridBody").addEventListener("input", e => { const r = e.target.dataset.r, c = e.target.dataset.c; if (r == null) return; st.rows[+r][+c] = e.target.value; render(); save(); });
   $("slGridAdd").addEventListener("click", () => { st.rows.push(["", "", "", ""]); buildFields(); render(); save(); });
