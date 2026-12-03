@@ -35,14 +35,16 @@ function fromDataBlock(html, txt) {
   const st = stampOf(d.stamp) || stampOf((/Updated (\d{1,2} \w{3} \d{4}, \d{1,2}:\d{2})/.exec(txt) || [])[1]);
   // daily points (2 weeks) + weekly (1 year) + monthly (10 years, dated the 1st)
   // 03-Dec-2026: points may come as [date, value] or {d|date|t, v|value|p}; dates "yyyy-mm" (monthly) or "yyyy-mm-dd"
-  const pt = x => Array.isArray(x) ? [String(x[0]), x[1]] : x && typeof x === "object" ? [String(x.d || x.date || x.t || ""), x.v != null ? x.v : x.value != null ? x.value : x.p] : ["", null];
+  // a date can also be a day number (days since 1-Jan-1970, e.g. 20790 = 2026-12-02)
+  const day = v => /^\d{4,6}$/.test(String(v)) ? new Date(+v * 86400000).toISOString().slice(0, 10) : String(v);
+  const pt = x => Array.isArray(x) ? [day(x[0]), x[1]] : x && typeof x === "object" ? [day(x.d || x.date || x.t || ""), x.v != null ? x.v : x.value != null ? x.value : x.p] : ["", null];
   const series = metal => { const s0 = (d.series && d.series[metal]) || {}, out = {};
     const s = Array.isArray(s0) ? { all: s0 } : s0;   // 03-Dec-2026: the page now gives one flat list of [date, value]
     Object.keys(s).forEach(k => (Array.isArray(s[k]) ? s[k] : []).forEach(x => { const [dt, v] = pt(x), n = num(v); if (!(n > 0)) return;
       if (/^\d{4}-\d\d$/.test(dt)) { if (!(dt + "-01" in out)) out[dt + "-01"] = n; } else if (/^\d{4}-\d\d-\d\d/.test(dt)) out[dt.slice(0, 10)] = n; }));
     return Object.keys(out).sort().map(k => [k, out[k]]); };
   seriesInfo = d.series ? Object.keys(d.series).map(m => { const x = d.series[m] || {};
-    if (Array.isArray(x)) { const f = pt(x[0]), l = pt(x[x.length - 1]); return `${m}: ${x.length} points ${f[0]} .. ${l[0]}`; }
+    if (Array.isArray(x)) { const f = pt(x[0]), l = pt(x[x.length - 1]); return `${m}: ${x.length} points ${f[0]} (${f[1]}) .. ${l[0]} (${l[1]})`; }
     return m + ":" + Object.keys(x).map(k => k + "=" + ((x[k] || []).length || 0)).join(","); }).join(" | ") : "no series in the data block";
   // "1 day from ₹122,790 ▲ +1.88%" ... for each metal, in the "Change by period" block
   const chBlock = (txt.split("Change by period")[1] || "").split("Where are we against the peak")[0];
@@ -108,6 +110,11 @@ function fromOldText(html, txt) {
 function mergeHist(oldH, newH) {
   const map = {};
   (Array.isArray(oldH) ? oldH : []).forEach(p => { if (Array.isArray(p) && /^\d{4}-\d\d-\d\d$/.test(p[0]) && p[1] > 0) map[p[0]] = p[1]; });
+  const keys = Object.keys(map).sort(), lastOld = keys[keys.length - 1], lastV = lastOld ? map[lastOld] : 0;
+  if (lastOld) {   // 03-Dec-2026: the kept history decides; the page only adds the days after it, at a level close to the last one
+    (newH || []).forEach(([d, v]) => { if (v > 0 && d > lastOld && Math.abs(v / lastV - 1) < 0.3) map[d] = v; });
+    return Object.keys(map).sort().map(k => [k, map[k]]);
+  }
   const firstNew = (newH || []).find(p => !/-01$/.test(p[0]));   // monthly points only fill months the old file did not have
   (newH || []).forEach(([d, v]) => { if (!(v > 0)) return;
     if (/-01$/.test(d) && firstNew && d < firstNew[0]) { const ym = d.slice(0, 7); if (Object.keys(map).some(k => k.startsWith(ym))) return; }
