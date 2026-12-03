@@ -1696,6 +1696,9 @@ async function graphFetch(url, token, options = {}) {
 async function graphFetchRaw(url, token, options = {}) {
   const RETRYABLE_STATUSES = [429, 502, 503, 504];
   const MAX_RETRIES = 3;
+  // 03-Dec-2026: exponential backoff with a little random spread (≈1 s, 2 s, 4 s), so a busy OneDrive / Excel
+  // is not hit again at the same moment by every waiting request
+  const backoff = n => Math.round(1000 * 2 ** n * (0.8 + Math.random() * 0.4));
   let renewed = false;
 
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
@@ -1715,7 +1718,7 @@ async function graphFetchRaw(url, token, options = {}) {
     } catch (networkErr) {
       // Network hiccup (dropped connection etc.) - retry the same way as a transient server error.
       if (attempt < MAX_RETRIES) {
-        await new Promise(r => setTimeout(r, 800 * (attempt + 1)));
+        await new Promise(r => setTimeout(r, backoff(attempt)));
         continue;
       }
       throw networkErr;
@@ -1737,7 +1740,7 @@ async function graphFetchRaw(url, token, options = {}) {
       // Online momentarily busy) - wait (as long as Excel asks, max 10 s),
       // then retry automatically instead of failing the whole action.
       const ra = parseFloat(res.headers.get("Retry-After") || "");
-      const wait = ra > 0 ? Math.min(ra, 10) * 1000 : 1000 * (attempt + 1);
+      const wait = ra > 0 ? Math.min(ra, 10) * 1000 : backoff(attempt);
       await new Promise(r => setTimeout(r, wait));
       continue;
     }

@@ -91,6 +91,7 @@ jobs:
             } catch (e) { fail("Could not save the fresh Microsoft sign-in (check that GH_PAT has Secrets: Read and write, and has not expired)."); }
           }
           const token = tk.access_token, exp = Date.now() + (Number(tk.expires_in) || 3600) * 1000;
+          try { fs.writeFileSync("/tmp/mx/at", token, { mode: 0o600 }); } catch (e) {}   // for the weekly code backup step below
           const g = async url => { const x = await fetch(url, { headers: { Authorization: "Bearer " + token }, cache: "no-store" }); return x; };
 
           const me = await (await g("https://graph.microsoft.com/v1.0/me?$select=userPrincipalName,mail")).json().catch(() => ({}));
@@ -277,3 +278,49 @@ jobs:
             gh release create moltrix-notify --repo "$GITHUB_REPOSITORY" --title "Moltrix app news (encrypted)" --notes "Read by the Moltrix Android app every hour. Encrypted - not readable without the app's key." --latest=false
           gh release upload moltrix-notify n.bin --clobber --repo "$GITHUB_REPOSITORY"
           echo "📱 News put for the Moltrix app."
+
+      # 03-Dec-2026 - weekly copy of the code in the owner's OneDrive (app folder → backups), in case GitHub is ever not
+      # usable: the zip of this repo (+ the private V5 sheet scripts repo when GH_PAT can read it). Runs at most once
+      # in 7 days, keeps the newest 4 of each; a failure here never marks the sync as failed.
+      - name: Weekly code backup to OneDrive
+        if: always()
+        continue-on-error: true
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          [ -s /tmp/mx/at ] || { echo "No Microsoft token in this run - skipped."; exit 0; }
+          cat > /tmp/mx/backup.mjs <<'EOF'
+          import fs from "node:fs";
+          const token = fs.readFileSync("/tmp/mx/at", "utf8").trim();
+          const G = "https://graph.microsoft.com/v1.0/me/drive/special/approot";
+          const H = { Authorization: "Bearer " + token };
+          const out = t => { console.log(t); if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, t + "\n\n"); };
+          const list = async () => { const r = await fetch(G + ":/backups:/children?$select=name,id,lastModifiedDateTime&$top=200", { headers: H }); return r.ok ? (await r.json()).value || [] : []; };
+          const day = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+          const items = await list();
+          const repos = [["mishrachemist/mishrachemist.github.io", "moltrix-site"], ["mishrachemist/v5-dashboard-scripts", "v5-sheet-scripts"]];
+          for (const [repo, tag] of repos) {
+            const mine = items.filter(x => x.name.startsWith(tag + "_")).sort((a, b) => b.name.localeCompare(a.name));
+            const lastAt = mine[0] ? Date.parse(mine[0].lastModifiedDateTime) : 0;
+            if (Date.now() - lastAt < 7 * 864e5 - 3600e3) { console.log(`${tag}: last copy ${mine[0].name} - not due.`); continue; }
+            const z = await fetch(`https://api.github.com/repos/${repo}/zipball/main`, { headers: { Authorization: "token " + process.env.GH_PAT, "User-Agent": "moltrix-backup" }, redirect: "follow" });
+            if (!z.ok) { out(`⚠️ ${tag}: GitHub zip not readable (HTTP ${z.status}) - skipped.`); continue; }
+            const buf = Buffer.from(await z.arrayBuffer()), name = `${tag}_${day}.zip`;
+            const s = await fetch(G + `:/backups/${name}:/createUploadSession`, { method: "POST", headers: { ...H, "Content-Type": "application/json" },
+              body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }) });
+            if (!s.ok) { out(`⚠️ ${tag}: OneDrive upload refused (HTTP ${s.status}).`); continue; }
+            const url = (await s.json()).uploadUrl, CH = 32 * 327680;   // 10 MiB pieces (a multiple of 320 KiB)
+            let ok = false;
+            for (let i = 0; i < buf.length; i += CH) {
+              const part = buf.subarray(i, Math.min(i + CH, buf.length));
+              const r = await fetch(url, { method: "PUT", headers: { "Content-Length": String(part.length), "Content-Range": `bytes ${i}-${i + part.length - 1}/${buf.length}` }, body: part });
+              if (!r.ok && r.status !== 202) { out(`⚠️ ${tag}: upload stopped (HTTP ${r.status}).`); break; }
+              ok = r.status === 200 || r.status === 201;
+            }
+            if (!ok) continue;
+            out(`💾 ${tag}: ${name} (${(buf.length / 1048576).toFixed(1)} MB) saved in OneDrive → Apps → Moltrix → backups.`);
+            for (const old of mine.slice(3)) await fetch(`https://graph.microsoft.com/v1.0/me/drive/items/${old.id}`, { method: "DELETE", headers: H });
+          }
+          EOF
+          node /tmp/mx/backup.mjs
+          rm -f /tmp/mx/at
