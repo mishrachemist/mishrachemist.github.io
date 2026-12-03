@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.11.29.11";
+  const VERSION = "2026.12.03.1";
   const APP_ORIGIN = "https://mishrachemist.github.io";
   const APP_URL = APP_ORIGIN + "/?erpbridge=1";
   const DONE_KEY = "moltrixErpDone";   // date|heat -> voucher no (this browser only)
@@ -644,7 +644,7 @@
   const r3 = v => Math.round(+v * 1000) / 1000;
   function prodRowsNow() {
     const pf = grid("Production Received");
-    return realRows(pf).map(t => ({ code: cell(t, "ITEM_CODE").value.trim(), godown: cell(t, "GODOWN_CODE").value.trim(), batch: cell(t, "BATCHNO").value, ref: cell(t, "REF_SLNO").value,
+    return realRows(pf).map(t => ({ tr: t, code: cell(t, "ITEM_CODE").value.trim(), godown: cell(t, "GODOWN_CODE").value.trim(), batch: cell(t, "BATCHNO").value, ref: cell(t, "REF_SLNO").value,
       um: cell(t, "AUM").value.trim(), pcs: +cell(t, "AQTYRECD").value, cf: +cell(t, "AUMTOUM").value, mt: +cell(t, "QTYRECD").value, st: (t.querySelector("ion-select") || {}).value }));
   }
   // 28-Nov-2026: one voucher per date can hold 40-80 billet lines. If the ERP's grid shows them a page at a time, the
@@ -668,7 +668,7 @@
     return realRows(rf).map(t => ({ code: cell(t, "ITEM_CODE").value.trim(), godown: cell(t, "GODOWN_CODE").value.trim(), q: +cell(t, "QTYISSUED").value || 0, aq: +cell(t, "AQTYISSUED").value || 0 }));
   }
   const rmTotals = rows => rows.reduce((m, r) => { if (r.code) m[r.code] = r3((m[r.code] || 0) + r.q); return m; }, {});
-  async function checkProd(lines) {
+  async function checkProd(lines, repair = true) {
     await openTab("Production Received");
     const hid = prodHiddenRows();
     if (hid) throw Object.assign(new Error(hid + " - send me a screenshot of the bottom of the Production Received grid"), { stopAll: true });
@@ -678,8 +678,24 @@
     const ok = (g, l) => g.code === l.code && g.godown === "SMS2" && g.batch === l.batch && g.ref === l.ref && g.um === "PCS" && near(g.pcs, l.pcs, 1e-9) && near(g.cf, l.cf, 1e-6) && near(g.mt, l.mt, 0.0005) && g.st === "R";
     const free = got.slice();
     lines.forEach(l => { const j = free.findIndex(g => ok(g, l)); if (j >= 0) free.splice(j, 1); else bad.push(`no line in the ERP matches ${l.code} ${l.ref} ${l.pcs} pcs C/F ${l.cf} = ${l.mt}`); });
-    free.forEach(g => bad.push(`extra line in the ERP: ${g.code} ${g.ref} ${g.pcs} pcs = ${g.mt}`));
-    if (bad.length) throw new Error("check before saving failed - " + bad.join("; "));
+    // 03-Dec-2026: say WHICH field differs (a line with the same item / Ref / pcs), and put those lines right once
+    if (!bad.length) return;
+    const miss = lines.filter(l => !got.some(g => ok(g, l))), pairs = [], left = free.slice();
+    miss.forEach(l => { const j = left.findIndex(g => g.code === l.code && g.ref === l.ref && near(g.pcs, l.pcs, 1e-9)); if (j >= 0) pairs.push([l, left.splice(j, 1)[0]]); });
+    const diff = (l, g) => [g.godown !== "SMS2" && `godown "${g.godown}"`, g.batch !== l.batch && `batch "${g.batch}" (want "${l.batch}")`, g.um !== "PCS" && `UOM "${g.um}"`,
+      !near(g.cf, l.cf, 1e-6) && `C/F ${g.cf} (want ${l.cf})`, !near(g.mt, l.mt, 0.0005) && `MT ${g.mt} (want ${l.mt})`, g.st !== "R" && `stock type "${g.st || ""}"`].filter(Boolean).join(", ");
+    if (repair && pairs.length && pairs.length === miss.length && pairs.every(([l, g]) => !/godown|UOM/.test(diff(l, g)))) {
+      log(`  ${pairs.length} line(s) changed after filling (${diff(pairs[0][0], pairs[0][1])}) - putting them right`);
+      for (const [l, g] of pairs) { await activate(g.tr); await fillProdLine(g.tr, l, true); }
+      await sleep(800);
+      return checkProd(lines, false);
+    }
+    const said = new Set(pairs.map(p => p[0]));
+    const msg = pairs.map(([l, g]) => `${l.code} ${l.ref} ${l.pcs} pcs: ${diff(l, g)}`)
+      .concat(lines.length !== got.length ? [`${got.length} billet lines in the ERP, expected ${lines.length}`] : [])
+      .concat(miss.filter(l => !said.has(l)).map(l => `no line in the ERP for ${l.code} ${l.ref} ${l.pcs} pcs = ${l.mt}`))
+      .concat(free.filter(g => !pairs.some(p => p[1] === g)).map(g => `extra line in the ERP: ${g.code} ${g.ref} ${g.pcs} pcs = ${g.mt}`));
+    throw new Error("check before saving failed - " + msg.join("; "));
   }
   async function checkRm(expect) {        // expect: {code: qty}
     await openTab("RM Consumption");
