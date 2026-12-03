@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://get.geojs.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "cc4253e089"; const APP_BUILT = "2026.12.03.1306";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "29049e94f2"; const APP_BUILT = "2026.12.03.1324";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -221,7 +221,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   api.autoTable = wrapped;
 };
 </script>
-<link rel="stylesheet" href="css/app-1.css?v=a9f566218a">
+<link rel="stylesheet" href="css/app-1.css?v=d83bb31b7b">
 
 <link rel="stylesheet" href="css/app-2.css?v=7ef588552e">
 <link rel="stylesheet" href="css/sheet.css?v=5674a841f3">
@@ -1307,6 +1307,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
           <div class="sidebar subNav" id="stockSubNav">
             <button class="navItem" data-substock="rm"><span class="navIcon">📦</span> Raw Material Stock</button>
             <button class="navItem" data-substock="psv"><span class="navIcon">📝</span> Physical Stock Verification</button>
+            <button class="navItem" data-substock="lot"><span class="navIcon">📐</span> Stock Lot Calculator</button>
           </div>
           <div class="contentArea hidden" id="stockSubContent">
           <div class="backBar">
@@ -1340,6 +1341,40 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 
               <div class="btnRow" style="margin-top:14px;">
                 <button class="secondary" id="stockReportPdfBtn">Download PDF</button>
+              </div>
+            </div>
+          </div>
+          </div>
+
+          <div class="sub-sectionPanel hidden" id="substock-lot">
+          <div class="card">
+            <h2>📐 Stock Lot Calculator</h2>
+            <label for="slShape">Lot type (heap shape)</label>
+            <select id="slShape"></select>
+            <div class="slDiagram" id="slDiagram"></div>
+            <div class="scGrid">
+              <div><label for="slLot">Lot No.</label><input type="text" id="slLot" autocomplete="off"></div>
+              <div><label for="slDate">Date</label><input type="date" id="slDate"></div>
+              <div><label for="slMat">Material</label><select id="slMat"></select></div>
+              <div id="slMatOtherWrap" class="hidden"><label for="slMatOther">Material name</label><input type="text" id="slMatOther" autocomplete="off"></div>
+              <div><label for="slDens">Density (T/M³)</label><input type="number" inputmode="decimal" step="any" min="0" id="slDens"></div>
+            </div>
+            <div class="scGrid slFields" id="slFields"></div>
+            <div id="slGridWrap" class="hidden">
+              <div class="tableScroll"><table class="matrixTable slGridT"><thead><tr><th>Sq.</th><th>h1 (m)</th><th>h2 (m)</th><th>h3 (m)</th><th>h4 (m)</th><th>Avg h</th><th>V (m³)</th></tr></thead><tbody id="slGridBody"></tbody></table></div>
+              <div class="btnRow"><button type="button" class="secondary" id="slGridAdd">➕ Square</button></div>
+            </div>
+            <div id="slResult" class="scResult"></div>
+            <div class="btnRow">
+              <button type="button" class="primary" id="slAdd" disabled>➕ Add to list</button>
+              <button type="button" class="secondary" id="slClear">Clear</button>
+            </div>
+            <div id="slListWrap" class="hidden">
+              <h3>Lots</h3>
+              <div id="slList"></div>
+              <div class="btnRow">
+                <button type="button" class="primary" id="slPdf">Download PDF</button>
+                <button type="button" class="secondary" id="slListClear">🗑 Clear list</button>
               </div>
             </div>
           </div>
@@ -3044,6 +3079,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 <script src="js/iso-monthly-pack.js?v=36d49ccbb5"></script>
 <script src="js/sticky-sponge-iron.js?v=ad998a7ea8"></script>
 <script src="js/solution-calc.js?v=cd91b6208e"></script>
+<script src="js/stock-lot.js?v=ccf3967e23"></script>
 <script type="text/plain" class="mzLazy" data-src="js/element-periodic-table.js?v=29d33d3948"></script>
 <script type="text/plain" class="mzLazy" data-src="js/element-safety-posters.js?v=05f718ea55"></script>
 <script type="text/plain" class="mzLazy" data-src="js/element-sds.js?v=2ef660d9ae"></script>

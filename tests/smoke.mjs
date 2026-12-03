@@ -306,6 +306,42 @@ const NATIVE_MOCK = (today) => {
     await ctx.close();
   }
 }
+// ---------- E: Stock Lot Calculator (03-Dec-2026) - the 6 heap shapes of the sheet ----------
+{
+  const { p, errs, ctx } = await newPage(null);
+  await signIn(p); await p.waitForTimeout(1000);
+  const r = await p.evaluate(async () => {
+    const c = window.mzStockLot.calc, near = (x, y) => Math.abs(x - y) < 0.001;
+    const v = {
+      s1: c("1", { A: 13, B: 11.22, a: 9, b: 8.17, h: 2.1 }).V, s2: c("2", { A: 10, B: 6, a: 4, h: 3 }).V, s2p: c("2", { A: 10, B: 6, a: 0, h: 3 }).V,
+      s3d: c("3", { D: 10, C: null, h: 3 }).V, s3c: c("3", { D: null, C: 31.4159, h: 3 }).V, s4: c("4", { D1: 10, D2: 4, C1: null, C2: null, h: 2 }).V,
+      s5: c("5", { L: 5, W: 4, H: 2.5 }).V, s6: c("6", { s: 2, rows: [[1, 2, 3, 2], [0, 1, null, 1]] }).V };
+    const ok = near(v.s1, 226.0895) && near(v.s2, 3 * 6 * 24 / 6) && near(v.s2p, 60) && near(v.s3d, 78.54) && near(v.s3c, 78.5513) && near(v.s4, 1.0472 * 2 * 39) && near(v.s5, 50) && near(v.s6, 4 * 2 + 4 * 0.5);
+    // the screen: Stock → Stock Lot Calculator, shape 1, lumps 1.79
+    document.querySelectorAll(".sectionPanel").forEach(x => x.classList.add("hidden")); let el = document.getElementById("section-stock"); while (el) { el.classList && el.classList.remove("hidden"); el = el.parentElement; }
+    document.querySelector('[data-substock="lot"]').click();
+    const set = (id, val) => { const i = document.getElementById(id); i.value = val; i.dispatchEvent(new Event(i.tagName === "SELECT" ? "change" : "input", { bubbles: true })); };
+    set("slShape", "1"); set("slMat", "0"); set("slLot", "L-7");
+    [["A", 13], ["B", 11.22], ["a", 9], ["b", 8.17], ["h", 2.1]].forEach(([k, x]) => set("slF_" + k, x));
+    const res = document.getElementById("slResult").textContent;
+    document.getElementById("slAdd").click();
+    set("slShape", "6"); set("slF_s", 2);
+    document.querySelector('#slGridBody input[data-r="0"][data-c="0"]').value = 1; document.querySelector('#slGridBody input[data-r="0"][data-c="0"]').dispatchEvent(new Event("input", { bubbles: true }));
+    document.getElementById("slAdd").click();
+    const list = document.getElementById("slList").textContent;
+    document.getElementById("slPdf").click(); await new Promise(r => setTimeout(r, 2500));
+    return { v, ok, res, list, svg: !!document.querySelector("#slDiagram svg") };
+  });
+  if (!r.ok) fails.push("E: lot formulas " + JSON.stringify(r.v));
+  if (!/226\.090 m³/.test(r.res) || !/404\.700 MT/.test(r.res) || !/\[2\.1\/6 × \(13×11\.22 \+ 9×8\.17/.test(r.res)) fails.push("E: lot screen " + r.res.slice(0, 300));
+  if (!/L-7/.test(r.list) || !/Total/.test(r.list) || !r.svg) fails.push("E: lot list " + r.list.slice(0, 200));
+  errs.forEach(e => fails.push("E: " + e));
+  console.log(`E stock lot: frustum ${r.v.s1.toFixed(3)} m³, list ${r.list.length} chars, ${errs.length} page errors`);
+  if (process.env.SHOT) { await p.evaluate(() => { [...document.querySelectorAll("body *")].filter(e => /Access denied/.test(e.textContent || "") && getComputedStyle(e).position === "fixed").forEach(e => e.style.display = "none"); document.querySelectorAll(".pdfPrevOverlay, #pdfPreviewOverlay, .mzBkOv").forEach(x => x.remove()); });
+    await p.evaluate(() => { const s = document.getElementById("slShape"); s.value = "1"; s.dispatchEvent(new Event("change", { bubbles: true })); }); await p.waitForTimeout(300);
+    await p.locator("#substock-lot .card").screenshot({ path: process.env.SHOT.replace(".png", "-lot.png") }); }
+  await ctx.close();
+}
 await browser.close();
 if (fails.length) { console.log("\nFAILED:\n- " + fails.join("\n- ")); process.exit(1); }
 console.log("\nAll checks passed.");
