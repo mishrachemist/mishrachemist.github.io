@@ -22,6 +22,8 @@ function stampOf(s) {
   return { date: d, text: `${DAYS[d.getUTCDay()]}, ${+m[1]} ${m[2]} ${m[3]} ${String(h12).padStart(2, "0")}:${m[5]} ${ap}` };
 }
 
+let seriesInfo = "";   // what the page's chart data looked like (counts only) - for the sync log
+export const bullionSeriesInfo = () => seriesInfo;
 function fromDataBlock(html, txt) {
   const m = /<script[^>]*id=["']bu-data["'][^>]*>([\s\S]*?)<\/script>/i.exec(html);
   if (!m) return null;
@@ -32,10 +34,13 @@ function fromDataBlock(html, txt) {
   if (!gold.some(x => x.k === 24) || !silver.length) return null;
   const st = stampOf(d.stamp) || stampOf((/Updated (\d{1,2} \w{3} \d{4}, \d{1,2}:\d{2})/.exec(txt) || [])[1]);
   // daily points (2 weeks) + weekly (1 year) + monthly (10 years, dated the 1st)
+  // 03-Dec-2026: points may come as [date, value] or {d|date|t, v|value|p}; dates "yyyy-mm" (monthly) or "yyyy-mm-dd"
+  const pt = x => Array.isArray(x) ? [String(x[0]), x[1]] : x && typeof x === "object" ? [String(x.d || x.date || x.t || ""), x.v != null ? x.v : x.value != null ? x.value : x.p] : ["", null];
   const series = metal => { const s = (d.series && d.series[metal]) || {}, out = {};
-    (s["10y"] || []).forEach(([dt, v]) => { if (/^\d{4}-\d\d$/.test(dt)) out[dt + "-01"] = num(v); });
-    ["1y", "2w"].forEach(k => (s[k] || []).forEach(([dt, v]) => { if (/^\d{4}-\d\d-\d\d$/.test(dt)) out[dt] = num(v); }));
+    Object.keys(s).forEach(k => (Array.isArray(s[k]) ? s[k] : []).forEach(x => { const [dt, v] = pt(x), n = num(v); if (!(n > 0)) return;
+      if (/^\d{4}-\d\d$/.test(dt)) { if (!(dt + "-01" in out)) out[dt + "-01"] = n; } else if (/^\d{4}-\d\d-\d\d/.test(dt)) out[dt.slice(0, 10)] = n; }));
     return Object.keys(out).sort().map(k => [k, out[k]]); };
+  seriesInfo = d.series ? Object.keys(d.series).map(m => m + ":" + Object.keys(d.series[m] || {}).map(k => k + "=" + ((d.series[m][k] || []).length || 0)).join(",")).join(" ") : "no series in the data block";
   // "1 day from ₹122,790 ▲ +1.88%" ... for each metal, in the "Change by period" block
   const chBlock = (txt.split("Change by period")[1] || "").split("Where are we against the peak")[0];
   const chOf = label => { const seg = (chBlock.split(label)[1] || "");
@@ -115,4 +120,10 @@ export function parseBullion(html, prev) {
   if (!r) throw new Error("rates not found on the page" + (err ? " (" + err + ")" : ""));
   if (prev && prev.hist) r.hist = { gold: mergeHist(prev.hist.gold, r.hist.gold), silver: mergeHist(prev.hist.silver, r.hist.silver) };
   return Object.assign({ v: 1, fetchedAt: new Date().toISOString() }, r);
+}
+/* 03-Dec-2026: a history of 10 years was lost on 1-Dec (one run could not read the old file and saved without it).
+   The history now only grows: points are merged from any older copy given (e.g. an older OneDrive version). */
+export function mergeHistories(data, older) {
+  if (older && older.hist) data.hist = { gold: mergeHist(older.hist.gold, data.hist.gold), silver: mergeHist(older.hist.silver, data.hist.silver) };
+  return data;
 }
