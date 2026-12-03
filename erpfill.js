@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.03.1";
+  const VERSION = "2026.12.03.2";
   const APP_ORIGIN = "https://mishrachemist.github.io";
   const APP_URL = APP_ORIGIN + "/?erpbridge=1";
   const DONE_KEY = "moltrixErpDone";   // date|heat -> voucher no (this browser only)
@@ -974,6 +974,15 @@
       const sb = [...document.querySelectorAll("input")].filter(vis).find(i => /Search Here/i.test(i.placeholder || ""));
       if (sb) { await typeInto(sb, monDate(date)); keyEv(sb, "Enter"); await sleep(2500); rows = rows.concat(listingRows());
         await typeInto(sb, ""); keyEv(sb, "Enter"); await sleep(1500); }
+    }
+    // 03-Dec-2026: a new month starts with an EMPTY listing (no voucher yet) - that is "make a new one", not an error.
+    // Wait a bit (the list can load slowly); empty only when the listing's own column headings are there and no row.
+    if (!rows.length) { await waitFor(() => listingRows().length > 0, 8000).catch(() => {}); rows = listingRows(); }
+    if (!rows.length && onListing()) {
+      const heads = [...document.querySelectorAll("th, td, span, div")].filter(e => vis(e) && e.children.length === 0).map(e => txt(e).trim());
+      const hasHead = heads.some(t => /^Voucher\s*No\.?$/i.test(t)) && heads.some(t => /^Voucher\s*Date$/i.test(t));
+      const noRec = heads.some(t => /no\s+(records?|data)\b/i.test(t));
+      if (hasHead || noRec) { log(`No voucher in the Production Entry Listing yet (new month?) - a new one is made for ${date}`, "h"); return { open: [], approved: [] }; }
     }
     if (!rows.length) throw Object.assign(new Error(`couldn't read the vouchers in Production Entry Listing - type the voucher number of ${date} in the "Voucher of" box (or NEW for a new voucher) and Start again`), { stopAll: true });
     const seen = new Set(), c = near(rows).filter(x => !seen.has(x.vr) && seen.add(x.vr))
