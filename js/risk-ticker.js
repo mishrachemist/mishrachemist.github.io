@@ -37,9 +37,9 @@
       (x.changed ? ` <span class="rkChg">⚠️ बदला ${esc(x.changed)}</span>` : "") + ` - ${esc(x.evHi)}`));
     const one = parts.map(p => `<span class="rkItem">${p}</span>`).join('<span class="rkSep" aria-hidden="true">✦</span>');
     run.innerHTML = `<span class="rkSet">${one}<span class="rkSep" aria-hidden="true">✦</span></span><span class="rkSet" aria-hidden="true">${one}<span class="rkSep">✦</span></span>`;
-    requestAnimationFrame(() => {   // speed: about 28 px per second (03-Dec-2026: 70 was too fast to read), whatever the length
+    requestAnimationFrame(() => {   // speed: about 16 px per second (03-Dec-2026: 70, then 28 were too fast to read), whatever the length
       const w = run.firstElementChild ? run.firstElementChild.scrollWidth : 2000;
-      run.style.animationDuration = Math.max(60, Math.round(w / 28)) + "s";
+      run.style.animationDuration = Math.max(90, Math.round(w / 16)) + "s";
     });
   }
   async function load(force) {
