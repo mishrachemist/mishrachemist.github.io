@@ -83,9 +83,12 @@
   }
 
   async function ask(question) {
-    say(question, true);
+    say(question.length > 400 ? question.slice(0, 400) + " …" : question, true);
     if (busy) { say("Please wait - I am still working on the last request.", false); return; }
     busy = true; closeAfter = false; hookPreviews();
+    // ERP work (03-Dec-2026): start an entry, explain a run's log, heats still pending - done with the app's own code, no model
+    try { if (await erpLocal(question)) { busy = false; return; } }
+    catch (e) { busy = false; say("⚠️ " + String(e && e.message || e).slice(0, 300), false); return; }
     hist.push({ role: "user", content: question });
     const thinking = say("Thinking...", false);
     try {
@@ -379,6 +382,183 @@
     for (let i = 0; i < 30; i++) { await sleep(500); if (st && st.textContent !== before && st.className !== "wait") break; }
     return { pressed: true, button: label, app_message: st ? String(st.textContent || "").slice(0, 300) : "" };
   }
+
+  /* ===================== ERP: start an entry / explain a log / pending heats (03-Dec-2026) ===================== */
+  // Replies: Hindi (Devanagari) when the user writes Hindi (Devanagari or Roman) or the app is in Hindi, else English.
+  const ROMAN_HI = /\b(kar|karo|kariye|kijiye|kaunsi|kaun|kya|hai|hain|baaki|baki|bachi|bache|aaj|kal|parso|ki|ka|ke|me|mein|nahi|dijiye|do|batao|bataiye|chalao|daalo|bhejo)\b/i;
+  const isHi = q => /[ऀ-ॿ]/.test(q) || ROMAN_HI.test(q) || (typeof uiLang === "function" && uiLang() === "hi");
+  const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+    "जनवरी": 1, "फरवरी": 2, "मार्च": 3, "अप्रैल": 4, "मई": 5, "जून": 6, "जुलाई": 7, "अगस्त": 8, "सितंबर": 9, "अक्टूबर": 10, "नवंबर": 11, "दिसंबर": 12 };
+  const dmyOfIso = iso => iso.split("-").reverse().join("-");
+  function dateIn(q) {   // the date the user named -> YYYY-MM-DD, or ""
+    const t = todayIso(), y0 = +t.slice(0, 4);
+    const fix = (d, m, y) => {
+      if (!(d >= 1 && d <= 31 && m >= 1 && m <= 12)) return "";
+      let yy = y ? (y < 100 ? 2000 + y : y) : y0;
+      let iso = yy + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+      if (!y && iso > t) iso = (yy - 1) + iso.slice(4);   // no year and in the future: last year's
+      return iso;
+    };
+    let m = /\b(\d{1,2})[-\/.](\d{1,2})(?:[-\/.](\d{2,4}))?\b/.exec(q);
+    if (m) return fix(+m[1], +m[2], m[3] ? +m[3] : 0);
+    for (const x of [...q.matchAll(/\b(\d{1,2})\s*([a-z]{3})[a-z]*\b/gi), ...q.matchAll(/(\d{1,2})\s*(जनवरी|फरवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|अक्टूबर|नवंबर|दिसंबर)/g)])
+      if (MONTHS[x[2].toLowerCase()]) return fix(+x[1], MONTHS[x[2].toLowerCase()], 0);
+    if (/\b(aaj|today)\b|आज/i.test(q)) return t;
+    if (/\b(parso|parson)\b|परसों/i.test(q)) return addDaysIso(t, -2);
+    if (/\b(kal|yesterday)\b|कल/i.test(q)) return addDaysIso(t, -1);
+    return "";
+  }
+  const looksLog = q => q.length > 60 && /(✓|✗|NOT saved|Finished:\s*\d|One voucher for|check before saving|\bbillet\s+\S+\s+\d+\s*Mtr)/i.test(q);
+  const isPending = q => /(baaki|baki|bachi|bache|pending|remaining|left|reh\s*ga|rah\s*ga|बाकी|बची|बचे|रह\s*ग)/i.test(q) && /(erp|ईआरपी|heat|हीट|entry|entri|एंट्री)/i.test(q);
+  const isStart = q => !/(kaise|kyu|kyon|kya\s+hai|kab|how|why|what|when|कैसे|क्यों|क्या\s+है|कब)/i.test(q) && /(\berp\b|ईआरपी)/i.test(q) && /(entry|entri|एंट्री|kar\s*do|karo|kariye|kijiye|daal|chala|start|send|bhej|भेज|करो|कर\s*दो|कीजिए|चला|डाल)/i.test(q);
+  const MODE_LBL = { full: ["प्रोडक्शन + RM", "Production + RM"], cons: ["RM जोड़ना", "Add RM"], approve: ["Approve", "Approve"], qc: ["QC", "QC"], m2m: ["M2M (SMS2 → BLRM)", "M2M (SMS2 → BLRM)"] };
+  function modeIn(q) {
+    if (/\bqc\b|क्यूसी/i.test(q)) return "qc";
+    if (/approv|अप्रूव/i.test(q)) return "approve";
+    if (/\bm2m\b|transfer|ट्रांसफर/i.test(q)) return "m2m";
+    if (/\brm\b|consum|कंज़्यूम|कंज्यूम/i.test(q) && !/production|प्रोडक्शन/i.test(q)) return "cons";
+    return "full";
+  }
+  let erpAskDate = null;   // {mode} - Kashvi asked "which date?" for an entry
+  let lastHi = null;       // the language of the user's last typed message (a pasted log has none of its own)
+
+  async function erpLocal(q) {
+    const log = looksLog(q);
+    const hi = log ? (lastHi !== null ? lastHi : (typeof uiLang === "function" && uiLang() === "hi")) : isHi(q), T = (h, e) => hi ? h : e;
+    if (!log && /[A-Za-z\u0900-\u097F]{2,}/.test(q)) lastHi = hi;
+    if (log) { erpAskDate = null; say(await explainLog(q, hi), false); return true; }
+    if (isPending(q)) { erpAskDate = null; say(await pendingHeats(dateIn(q), hi), false); return true; }
+    if (erpAskDate && dateIn(q) && q.length < 40) { const { mode, hi: h0 } = erpAskDate; erpAskDate = null; await startEntry(dateIn(q), mode, h0); return true; }
+    erpAskDate = null;
+    if (isStart(q)) {
+      const iso = dateIn(q), mode = modeIn(q);
+      if (!iso) { erpAskDate = { mode, hi }; say(T("किस तारीख की ERP entry करनी है? जैसे: 01-12 या कल", "Which date's ERP entry? e.g. 01-12 or yesterday"), false); return true; }
+      await startEntry(iso, mode, hi); return true;
+    }
+    return false;
+  }
+
+  async function startEntry(iso, mode, hi) {
+    const T = (h, e) => hi ? h : e, dmy = dmyOfIso(iso), lbl = MODE_LBL[mode][hi ? 0 : 1];
+    if (typeof account === "undefined" || !account) { say(T("इसके लिए पहले साइन इन कीजिए।", "Please sign in first."), false); return; }
+    await openScreen("erpprod/entry");
+    const di = $("erpEntryDate"); if (!di || typeof loadErpEntrySheet !== "function") throw new Error(T("ERP Entry स्क्रीन नहीं मिली", "ERP Entry screen not found"));
+    const thinking = say(T(`${dmy} की शीट पढ़ रही हूँ...`, `Reading the sheet of ${dmy}...`), false);
+    di.value = iso; di.dispatchEvent(new Event("change", { bubbles: true }));
+    await loadErpEntrySheet();
+    thinking.remove();
+    const d = typeof erpEntryData !== "undefined" ? erpEntryData : null;
+    if (!d || d.dateISO !== iso) { const st = $("status"); say(T("❌ ", "❌ ") + (st && st.textContent ? st.textContent : T(`${dmy} का डेटा नहीं मिला`, `No data found for ${dmy}`)), false); return; }
+    const heats = d.vouchers.map(v => v.heat);
+    const phone = document.body.classList.contains("erpPhone"), pc = typeof erpBridge !== "undefined" && erpBridge && window.opener;
+    if (!phone && !pc) {
+      say(T(`${dmy}: ${heats.length} heats (${heats.join(", ")}) लोड हो गईं।\nPC पर भेजने के लिए Moltrix को ERP के बुकमार्क से खोलिए, फिर "${lbl}" चुनकर Send to ERP दबाइए।`,
+        `${dmy}: ${heats.length} heats (${heats.join(", ")}) loaded.\nOn the PC, open Moltrix from the ERP bookmark, pick "${lbl}" and press Send to ERP.`), false);
+      return;
+    }
+    const v = await card(T(`${dmy} की ${heats.length} heats (${heats.join(", ")})\n"${lbl}" ERP में भेजूँ?`, `${dmy}: ${heats.length} heats (${heats.join(", ")})\nSend "${lbl}" to the ERP?`),
+      [[T("✅ हाँ", "✅ Yes"), "yes"], [T("❌ नहीं", "❌ No"), "no"]]);
+    if (v !== "yes") { say(T("ठीक है, नहीं भेजा।", "OK, not sent."), false); return; }
+    if (phone) {
+      const b = document.querySelector('[data-erpapp="' + mode + '"]'); if (!b) throw new Error("button " + mode + " not found");
+      b.click();
+      say(T("ERP ऐप खुल रहा है - entry वहीं चलेगी। खत्म होने पर लॉग यहाँ पेस्ट करेंगे तो मैं समझा दूँगी।", "Opening the ERP app - the entry runs there. Paste its log here afterwards and I'll explain it."), false);
+    } else {
+      const sel = $("erpSendMode"); sel.value = mode; sel.dispatchEvent(new Event("change", { bubbles: true }));
+      clickId("erpSendBtn");
+      say(T("भेज दिया - अब ERP विंडो में Start दबाइए।", "Sent - now press Start in the ERP window."), false);
+    }
+  }
+
+  // a run's log from the ERP panel / ERP app -> what happened, in plain words. Only what the log says.
+  const ERP_HINTS = [
+    [/check before saving failed/i, ["भरने के बाद ERP में कुछ लाइनें बदल गईं, इसलिए वाउचर सेव नहीं हुआ (गलत डेटा ERP में नहीं गया)। पैनल 2026.12.03.1 से ऐसी लाइनें खुद ठीक करता है - ऐप रिफ्रेश करके वही entry फिर चलाइए। फिर भी आए तो नया लॉग भेजिए, उसमें लिखा होगा कौन-सा फ़ील्ड बदला।",
+      "Some lines changed in the ERP after they were filled, so the voucher was not saved (no wrong data went in). From panel 2026.12.03.1 such lines are put right by themselves - refresh the app and run the same entry again. If it still comes, send the new log: it names the field that changed."]],
+    [/couldn't read the vouchers/i, ["ERP की Production Entry Listing पढ़ी नहीं जा सकी। नए महीने में खाली लिस्ट वाली दिक्कत 2026.12.03.2 में ठीक हो चुकी है - ऐप रिफ्रेश करके फिर चलाइए।",
+      "The ERP's Production Entry Listing could not be read. The empty-list problem of a new month is fixed in 2026.12.03.2 - refresh the app and run again."]],
+    [/already approved/i, ["उस तारीख का वाउचर पहले ही approve हो चुका है, उसमें heats नहीं जुड़ सकतीं। अगर वो किसी दूसरी तारीख का है तो \"Voucher of\" बॉक्स में NEW लिखकर Start कीजिए।",
+      "That date's voucher is already approved, so heats can't be added. If it belongs to another date, type NEW in the \"Voucher of\" box and Start."]],
+    [/timed out/i, ["ERP ने समय पर जवाब नहीं दिया (धीमा था)। पैनल ऐसी heats को आखिर में Normal speed पर दोबारा करता है; फिर भी बचें तो वही entry दोबारा चलाइए - जो heats वाउचर में हैं, वो छोड़ दी जाती हैं।",
+      "The ERP did not answer in time (it was slow). The panel tries such heats again at the end at Normal speed; if some are still left, run the same entry again - heats already in the voucher are skipped."]],
+    [/login failed/i, ["ERP लॉगिन नहीं हुआ - ऐप के ⚙ में ERP ID / पासवर्ड जाँचिए।", "ERP login failed - check the ERP ID / password in the app's ⚙."]],
+    [/stock/i, ["स्टॉक कम है या नहीं मिला - पहले देखिए कि प्रोडक्शन approve हुआ है और गोडाउन में स्टॉक है।", "Stock was short or not found - check the production is approved and the godown has the stock."]],
+    [/same problem on two heats/i, ["एक ही गलती दो heats पर आई, इसलिए पैनल रुक गया - ERP स्क्रीन का स्क्रीनशॉट भेजिए।", "The same error came on two heats, so the panel stopped - send a screenshot of the ERP screen."]]
+  ];
+  async function explainLog(text, hi) {
+    const T = (h, e) => hi ? h : e, out = [];
+    const head = /One voucher for (\d{2}-\d{2}-\d{4}):\s*(\d+)\s*heat\(s\)\s*-\s*([0-9.,\s]+?)(?=\s+Heat\b|\s+billet\b|$)/i.exec(text);
+    const date = head ? head[1] : "", heats = head ? head[3].split(/[,\s]+/).filter(Boolean) : [];
+    const okN = (text.match(/✓/g) || []).length;
+    const saved = [...text.matchAll(/\bsaved\s+([A-Z0-9]{4,}-\d{3,})(?::\s*(\d+)\s*heat\(s\)\s*-\s*([0-9.,\s]+))?/gi)].map(m => ({ vr: m[1], heats: m[3] ? m[3].split(/[,\s]+/).filter(Boolean) : null }));
+    const already = [...text.matchAll(/these heats are already in\s+([A-Z0-9]{4,}-\d{3,})/gi)].map(m => m[1]);
+    const approved = [...text.matchAll(/\bapproved\s+([A-Z0-9]{4,}-\d{3,})/gi)].map(m => m[1]);
+    const errs = [...text.matchAll(/✗\s*(.+?)(?=\s+-\s+(?:this voucher|this heat|but heat)|\s+✗|\s{2,}|\n|$)/g)].map(m => m[1].trim()).filter(Boolean);
+    const notSaved = (text.match(/NOT saved/g) || []).length, retry = /will try it again at the end/i.test(text);
+    const fin = /Finished:\s*(\d+)\s+of\s+(\d+)/i.exec(text);
+    if (date) out.push(T(`📅 ${date}: ${heats.length} heats (${heats.join(", ")})`, `📅 ${date}: ${heats.length} heats (${heats.join(", ")})`));
+    if (okN) out.push(T(`✓ ${okN} लाइनें/काम ठीक भरे गए`, `✓ ${okN} lines/steps filled correctly`));
+    saved.forEach(x => out.push(T(`💾 सेव: ${x.vr}${x.heats ? ` (${x.heats.join(", ")})` : ""}`, `💾 Saved: ${x.vr}${x.heats ? ` (${x.heats.join(", ")})` : ""}`)));
+    already.forEach(v => out.push(T(`💾 heats पहले से ${v} में थीं`, `💾 heats were already in ${v}`)));
+    approved.forEach(v => out.push(T(`✅ approve: ${v}`, `✅ Approved: ${v}`)));
+    if (notSaved) out.push(T(`❌ ${notSaved} बार सेव नहीं हुआ${retry ? " (पैनल इसे आखिर में दोबारा चलाने वाला था - उसका नतीजा इस लॉग में नहीं है)" : ""}`, `❌ Not saved ${notSaved} time(s)${retry ? " (the panel was to try it again at the end - that result is not in this log)" : ""}`));
+    if (fin) out.push(T(`🏁 कुल: ${fin[2]} में से ${fin[1]} heats हुईं`, `🏁 Total: ${fin[1]} of ${fin[2]} heats done`));
+    const seen = new Set();
+    errs.forEach(e => {
+      const h = ERP_HINTS.find(([re]) => re.test(e));
+      const key = h ? h[0].source : e.slice(0, 60); if (seen.has(key)) return; seen.add(key);
+      out.push(T("⚠️ गलती: ", "⚠️ Error: ") + (e.length > 160 ? e.slice(0, 160) + " …" : e));
+      out.push("👉 " + (h ? h[1][hi ? 0 : 1] : T("इसका कारण मैं लॉग से तय नहीं कर सकती - ERP स्क्रीन का स्क्रीनशॉट भेजिए।", "I can't tell the cause from the log - send a screenshot of the ERP screen.")));
+    });
+    if (!fin && !saved.length && !already.length && notSaved) out.push("👉 " + T("लॉग के हिसाब से ये वाउचर सेव नहीं हुआ। ऊपर बताया सुधार करके वही entry दोबारा चलाइए।", "By the log this voucher was not saved. Do the fix above and run the same entry again."));
+    // production heats the log shows as saved -> the pending record (only a production run: "One voucher for ...")
+    if (date && heats.length && window.erpHeatStAdd) {
+      const evs = [];
+      saved.forEach(x => (x.heats || (notSaved ? [] : heats)).forEach(h => evs.push({ mode: "full", date, heat: h, vr: x.vr })));
+      already.forEach(v => heats.forEach(h => evs.push({ mode: "full", date, heat: h, vr: v })));
+      if (evs.length) { await window.erpHeatStAdd(evs); out.push(T("📝 सेव हुई heats \"ERP में बाकी\" वाले रिकॉर्ड में जोड़ दीं।", "📝 The saved heats were added to the \"pending in the ERP\" record.")); }
+    }
+    return out.length ? out.join("\n") : T("इस लॉग में ERP entry की कोई जानकारी नहीं मिली।", "NOT FOUND - this log has nothing about an ERP entry.");
+  }
+
+  // which heats of a date (or the last 3 days) are not yet in the ERP - production / approve / QC / M2M - by Moltrix's record
+  async function pendingHeats(iso, hi) {
+    const T = (h, e) => hi ? h : e;
+    if (typeof erpEntryFetch !== "function" || !window.erpHeatStLoad) throw new Error("ERP Entry not loaded");
+    if (typeof account === "undefined" || !account) return T("इसके लिए पहले साइन इन कीजिए।", "Please sign in first.");
+    if (window.erpPhoneEvents) await window.erpPhoneEvents();
+    const rec = await window.erpHeatStLoad();
+    const dates = iso ? [iso] : [todayIso(), addDaysIso(todayIso(), -1), addDaysIso(todayIso(), -2)];
+    const out = [];
+    for (const dIso of dates) {
+      const dmy = dmyOfIso(dIso);
+      let d; try { d = await erpEntryFetch(dIso); } catch (e) { if (iso) out.push(`📅 ${dmy}: ` + T("Reports शीट में heats नहीं मिलीं", "no heats in the Reports sheet") + ` (${e.message})`); continue; }
+      const heats = d.vouchers.map(v => v.heat), rolled = d.vouchers.filter(v => v.lines.some(l => l.kind === "R")).map(v => v.heat);
+      const st = h => rec[dmy + "|" + h] || {};
+      const anyRec = heats.some(h => Object.keys(st(h)).length);
+      out.push(`📅 ${dmy}: ${heats.length} heats`);
+      if (!anyRec) { out.push("   " + T("इस तारीख का Moltrix में कोई रिकॉर्ड नहीं - Moltrix से हुई entries 03-12-2026 से ही दर्ज होती हैं, हाथ से हुई entries यहाँ नहीं दिखतीं।",
+        "NOT FOUND in Moltrix's record - entries through Moltrix are recorded from 03-12-2026 on; entries made by hand don't show here.")); continue; }
+      [["prod", T("प्रोडक्शन", "Production"), heats], ["approve", "Approve", heats], ["qc", "QC", heats], ["m2m", "M2M", rolled]].forEach(([k, name, list]) => {
+        if (!list.length) return;
+        const left = list.filter(h => !st(h)[k]);
+        out.push(`   ${name}: ` + (left.length ? T(`बाकी ${left.length} - ${left.join(", ")}`, `pending ${left.length} - ${left.join(", ")}`) : T("✓ सब हो गईं", "✓ all done")));
+      });
+    }
+    if (!out.length) return T("पिछले 3 दिनों की Reports शीट में कोई heat नहीं मिली।", "NOT FOUND - no heats in the Reports sheet for the last 3 days.");
+    out.push(T("(सिर्फ़ Moltrix से हुई entries गिनी जाती हैं।)", "(Only entries made through Moltrix are counted.)"));
+    return out.join("\n");
+  }
+
+  // a multi-line log pasted into the one-line chat box would lose its lines: send it straight away as it is
+  (function () {
+    const inp = $("kashviInput"); if (!inp) return;
+    inp.addEventListener("paste", ev => {
+      const t = (ev.clipboardData || window.clipboardData || { getData: () => "" }).getData("text");
+      if (!t || !/\n/.test(t) || !looksLog(t)) return;
+      ev.preventDefault(); inp.value = "";
+      _askChatTarget = "kashviChat"; ask(t.trim());
+    });
+  })();
 
   window.kashviAI = ask;
 })();

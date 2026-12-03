@@ -326,6 +326,7 @@ public class MainActivity extends Activity {
                 }
                 break;
             case "done": {
+                keepEvents(this, st.optJSONArray("ev"));
                 int ok = st.optInt("ok"), err = st.optInt("err"), saved = st.optInt("saved", -1), total = st.optInt("total", -1);
                 stopJob(jobLabel + ": finished - " + (saved >= 0 ? saved + " of " + total + " saved" : ok + " ✓" + (err > 0 ? ", " + err + " ✗" : "")));
                 // erpfill's "Finished: X of N" decides (red lines from a first try that worked the 2nd time don't count)
@@ -345,6 +346,26 @@ public class MainActivity extends Activity {
                 if ("running".equals(s)) next = 2500;
         }
         h.postDelayed(tick, next);
+    }
+
+    /** 03-Dec-2026: the heats that went into the ERP (from erpfill: {mode, date, heat, vr}) - kept until Moltrix reads them
+     *  (MoltrixActivity's bridge erpEvents()), so Kashvi can say which heats are still pending in the ERP. */
+    static void keepEvents(Context c, org.json.JSONArray ev) {
+        if (ev == null || ev.length() == 0) return;
+        try {
+            SharedPreferences p = c.getSharedPreferences("erpEvents", MODE_PRIVATE);
+            org.json.JSONArray all = new org.json.JSONArray(p.getString("list", "[]"));
+            for (int i = 0; i < ev.length(); i++) all.put(ev.get(i));
+            org.json.JSONArray keep = new org.json.JSONArray();
+            for (int i = Math.max(0, all.length() - 500); i < all.length(); i++) keep.put(all.get(i));
+            p.edit().putString("list", keep.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+    static String takeEvents(Context c) {
+        SharedPreferences p = c.getSharedPreferences("erpEvents", MODE_PRIVATE);
+        String s = p.getString("list", "[]");
+        p.edit().remove("list").apply();
+        return s;
     }
 
     // ---------------- ERP login (kept on this phone only) ----------------

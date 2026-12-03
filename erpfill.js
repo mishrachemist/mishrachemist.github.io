@@ -23,7 +23,11 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.03.2";
+  const VERSION = "2026.12.03.3";
+  // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
+  // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
+  const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
+  const mzfEvent = (mode, date, heat, vr) => { try { MZF_EVENTS.push({ mode, date, heat, vr, t: Date.now() }); if (MZF_EVENTS.length > 300) MZF_EVENTS.splice(0, MZF_EVENTS.length - 300); } catch (e) {} };
   const APP_ORIGIN = "https://mishrachemist.github.io";
   const APP_URL = APP_ORIGIN + "/?erpbridge=1";
   const DONE_KEY = "moltrixErpDone";   // date|heat -> voucher no (this browser only)
@@ -1040,7 +1044,7 @@
       if (!have) { add.push(...ls); parts.push({ heat: m.heat, n: ls.length }); return; }
       const pcsV = have.reduce((x, g) => x + (+g.pcs || 0), 0), pcsM = ls.reduce((x, l) => x + (+l.pcs || 0), 0);
       // 29-Nov-2026: remembered as entered (in this voucher), so the heat is not ticked next time
-      try { remember(h.date + "|" + m.heat, vr, DONE_KEY); if (appWin) appWin.postMessage({ type: "moltrix-erp-done", mode: "full", date: h.date, heat: m.heat, vr, missing: [] }, APP_ORIGIN); } catch (e) {}
+      try { remember(h.date + "|" + m.heat, vr, DONE_KEY); mzfEvent("full", h.date, m.heat, vr); if (appWin) appWin.postMessage({ type: "moltrix-erp-done", mode: "full", date: h.date, heat: m.heat, vr, missing: [] }, APP_ORIGIN); } catch (e) {}
       log(`   heat ${m.heat} is already in ${vr} (${have.length} line(s), ${pcsV} pcs) - not entered again` + (pcsV !== pcsM ? ` ⚠ Moltrix has ${pcsM} pcs for it - check that heat in the ERP` : ""), pcsV !== pcsM ? "err" : "h");
     });
     if (!add.length) { await backToListing(); return { vr, missing: [], inVoucher: true }; }
@@ -2178,6 +2182,7 @@
         if (r.missing && r.missing.length) log(`   NOT entered: ${r.missing.join("; ")}`, "err");
         log(`   (${Math.round((Date.now() - th) / 1000)} s)`, "h");
         lastErr = "";
+        if (r.vr && r.vr !== "DRY RUN" && !r.nothing && data.mode !== "cons") members.forEach(x => mzfEvent(data.mode, data.date, x.heat, r.vr));
         try { if (appWin) members.forEach(x => appWin.postMessage({ type: "moltrix-erp-done", mode: data.mode, date: data.date, heat: x.heat, vr: r.vr, missing: r.missing || [] }, APP_ORIGIN)); } catch (e) {}
       } catch (e) {
         if (e.savedHeats && e.savedVr) {   // part of the voucher was saved (keepWhole)
@@ -2185,6 +2190,7 @@
           sv.forEach(x => remember(data.date + "|" + x.heat, e.savedVr, DONE_KEY)); okN += sv.length;
           if (dayFind && !dayFind.open.some(x => x.vr === e.savedVr)) dayFind.open.unshift({ vr: e.savedVr, date: data.date });   // the retry adds to it
           log(`   saved ${e.savedVr}: ${sv.length} heat(s) - ${sv.map(x => x.heat).join(", ")}`, "ok");
+          sv.forEach(x => mzfEvent(data.mode, data.date, x.heat, e.savedVr));
           try { if (appWin) sv.forEach(x => appWin.postMessage({ type: "moltrix-erp-done", mode: data.mode, date: data.date, heat: x.heat, vr: e.savedVr, missing: [] }, APP_ORIGIN)); } catch (x) {}
         }
         // fast speed: a heat that failed for another reason than the data (no stock, wrong date ...) may only have been too
@@ -2240,7 +2246,7 @@
   let busy0 = false, peekT = 0, over = false;
   const dim = () => { const p = document.getElementById("mzfPanel"); if (!p) return;
     p.style.opacity = busy0 && !over && Date.now() > peekT ? "0.2" : "1"; };
-  window.MZF = { VERSION, get busy() { return busy0; }, set busy(v) { busy0 = !!v; dim(); }, show() { panel(); renderData(); }, _t: { newVoucher, listingRows, prodHiddenRows, waitFor, hasWorker: () => !!TW, rafPatch, lineRow, realRows, addConsumption, fillRm, backToListing, log, setData(d) { data = d; renderData(); }, debug(on) { DEBUG = on; dbgT = Date.now(); },
+  window.MZF = { VERSION, events: MZF_EVENTS, get busy() { return busy0; }, set busy(v) { busy0 = !!v; dim(); }, show() { panel(); renderData(); }, _t: { newVoucher, listingRows, prodHiddenRows, waitFor, hasWorker: () => !!TW, rafPatch, lineRow, realRows, addConsumption, fillRm, backToListing, log, setData(d) { data = d; renderData(); }, debug(on) { DEBUG = on; dbgT = Date.now(); },
     grid, realRows, addRow, activate, fillProdLine, fillRmLine, alertBox, lov, pickLov, field, cell, newQc, qcFill, qcAddRest, backToQcListing, qcPickBatch, qcRowsNow, screenTitle,
     newIrq, irqAddItem, backToIrqListing, ngPick, irqGridRows, irqDefaults, loadPasted, doAction, formOpen, onListing, newM2m, backToM2mListing, m2mIssueLine, m2mRecvLine, m2mRowsNow, closeAlert } };
   panel(); renderData();

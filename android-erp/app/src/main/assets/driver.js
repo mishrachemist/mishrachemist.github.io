@@ -281,7 +281,7 @@
       var tr = p.querySelector("#mzfTrial");
       if (tr && tr.checked) tr.click();                                // straight Save - no Trial
       var sb = p.querySelector('[data-a="start"]');
-      if (sb) { S.logN = panelLog().length; S.started = true; S.startT = Date.now(); sb.click(); }
+      if (sb) { S.logN = panelLog().length; S.evN = window.MZF && window.MZF.events ? window.MZF.events.length : 0; S.started = true; S.startT = Date.now(); sb.click(); }
     }, 1500);
     return "ok";
   }
@@ -292,7 +292,9 @@
     var isErr = function (l) { return /255,\s*138,\s*128|#ff8a80/i.test(l.c); }, isOk = function (l) { return /155,\s*231,\s*160|#9be7a0/i.test(l.c); };
     var fin = null;
     lines.forEach(function (l) { var m = /Finished:\s*(\d+)\s+of\s+(\d+)/i.exec(l.t); if (m) fin = { saved: +m[1], total: +m[2] }; });
-    return { s: "done", ok: lines.filter(isOk).length, err: lines.filter(isErr).length, saved: fin ? fin.saved : -1, total: fin ? fin.total : -1,
+    // 03-Dec-2026: the heats that went into the ERP in this run - the app keeps them for Moltrix (Kashvi's pending check)
+    var ev = window.MZF && window.MZF.events ? window.MZF.events.slice(S.evN || 0) : [];
+    return { s: "done", ev: ev, ok: lines.filter(isOk).length, err: lines.filter(isErr).length, saved: fin ? fin.saved : -1, total: fin ? fin.total : -1,
       msg: lines.slice(-10).map(function (l) { return l.t; }).join("\n") || "Nothing happened - check the ERP screen." };
   }
 
