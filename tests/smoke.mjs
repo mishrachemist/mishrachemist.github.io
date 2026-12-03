@@ -315,8 +315,8 @@ const NATIVE_MOCK = (today) => {
     const v = {
       s1: c("1", { A: 13, B: 11.22, a: 9, b: 8.17, h: 2.1 }).V, s2: c("2", { A: 10, B: 6, a: 4, h: 3 }).V, s2p: c("2", { A: 10, B: 6, a: 0, h: 3 }).V,
       s3d: c("3", { D: 10, C: null, h: 3 }).V, s3c: c("3", { D: null, C: 31.4159, h: 3 }).V, s4: c("4", { D1: 10, D2: 4, C1: null, C2: null, h: 2 }).V,
-      s5: c("5", { L: 5, W: 4, H: 2.5 }).V, s6: c("6", { s: 2, rows: [[1, 2, 3, 2], [0, 1, null, 1]] }).V };
-    const ok = near(v.s1, 226.0895) && near(v.s2, 3 * 6 * 24 / 6) && near(v.s2p, 60) && near(v.s3d, 78.54) && near(v.s3c, 78.5513) && near(v.s4, 1.0472 * 2 * 39) && near(v.s5, 50) && near(v.s6, 4 * 2 + 4 * 0.5);
+      s5: c("5", { L: 5, W: 4, H: 2.5 }).V, s6: c("6", { s: 2, rows: [[1, 2, 3, 2], [0, 1, null, 1]] }).V, s7: c("7", { A: 13, B: 11.22, a: 9, b: 8.17, h: 2.1 }).V };
+    const ok = near(v.s1, 226.0895) && near(v.s2, 3 * 6 * 24 / 6) && near(v.s2p, 60) && near(v.s3d, 78.54) && near(v.s3c, 78.5513) && near(v.s4, 1.0472 * 2 * 39) && near(v.s5, 50) && near(v.s6, 4 * 2 + 4 * 0.5) && near(v.s7, 226.0895);
     // the screen: Stock → Stock Lot Calculator, shape 1, lumps 1.79
     document.querySelectorAll(".sectionPanel").forEach(x => x.classList.add("hidden")); let el = document.getElementById("section-stock"); while (el) { el.classList && el.classList.remove("hidden"); el = el.parentElement; }
     document.querySelector('[data-substock="lot"]').click();
