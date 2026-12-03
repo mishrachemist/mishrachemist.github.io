@@ -69,7 +69,18 @@ function mkSloganShow() {
   if (at < 0) t.textContent = s;
   else { const b = document.createElement("span"); b.className = "mkKey"; b.textContent = k; t.append(s.slice(0, at), b, s.slice(at + k.length)); }
   if (d) d.textContent = "आज का मंत्र - " + now.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
+  mkSloganFit();
 }
+// 04-Dec-2026: the mantra must stay inside the banner's text area - shrink the letters a little when a long one needs it
+function mkSloganFit() {
+  const t = document.getElementById("mkNoteText"), box = t && t.parentElement;
+  if (!box || !box.clientHeight) return;
+  t.style.fontSize = "";
+  let f = parseFloat(getComputedStyle(t).fontSize), sw = box.querySelector(".mkSwoosh"), room = () => box.clientHeight - (sw ? sw.offsetHeight + 4 : 0);
+  while (t.scrollHeight > room() && f > 9) { f -= 0.5; t.style.fontSize = f + "px"; }
+}
+window.addEventListener("resize", () => mkSloganFit());
+if (window.ResizeObserver) { const n = document.querySelector("#mkSlogan .mkNote"); if (n) new ResizeObserver(() => mkSloganFit()).observe(n); }
 mkSloganShow();
 document.querySelectorAll('.navItem[data-section="marketdash"]').forEach(b => b.addEventListener("click", mkSloganShow));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) mkSloganShow(); });
