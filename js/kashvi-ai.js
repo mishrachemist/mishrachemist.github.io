@@ -290,14 +290,17 @@
       out.rates_as_on = D.updated || null;
       out.news = (D.news || []).slice(0, 5).map(n => n.t);
     } else out.gold_silver = "NOT FOUND";
-    let L = []; try { L = JSON.parse(localStorage.getItem("fnoSigLog") || "[]"); } catch (e) {}
-    if (L.length) {
-      const lastDay = L[L.length - 1].day;
-      out.fno_signals = { day: lastDay, list: L.filter(x => x.day === lastDay).slice(-15).map(x => {
-        const o = {}; Object.keys(x).forEach(k => { if (k !== "key" && k !== "at" && (typeof x[k] !== "object" || x[k] === null)) o[k] = x[k]; }); return o; }) };
-    } else out.fno_signals = "NOT FOUND on this device (the F&O screener runs in the Moltrix phone app)";
+    // F&O log = option calls only; Intraday log = share calls only (BUY / SELL)
+    for (const [ls, k, what] of [["fnoSigLog", "fno_signals", "F&O"], ["intraSigLog", "intraday_signals", "Intraday"]]) {
+      let L = []; try { L = JSON.parse(localStorage.getItem(ls) || "[]"); } catch (e) {}
+      if (L.length) {
+        const lastDay = L[L.length - 1].day;
+        out[k] = { day: lastDay, list: L.filter(x => x.day === lastDay).slice(-15).map(x => {
+          const o = {}; Object.keys(x).forEach(f => { if (f !== "key" && f !== "at" && (typeof x[f] !== "object" || x[f] === null)) o[f] = x[f]; }); return o; }) };
+      } else out[k] = "NOT FOUND on this device (the " + what + " screener runs in the Moltrix phone app)";
+    }
     const mantra = $("mkNoteText"); if (mantra && mantra.textContent.trim()) out.todays_mantra = mantra.textContent.trim();
-    out.dashboards = "Market Health India / USA / Intraday are Google Sheet pages: open them with open_screen marketdash/ind, marketdash/us, marketdash/intra (their numbers cannot be read)";
+    out.dashboards = "Market Health India / USA are Google Sheet pages: open them with open_screen marketdash/ind, marketdash/us (their numbers cannot be read); marketdash/intra = Intraday Screener (NIFTY 500 share calls), marketdash/fno = F&O (option chain + option-call Screener)";
     return out;
   }
 
