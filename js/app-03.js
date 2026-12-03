@@ -54,13 +54,21 @@ const MK_SLOGANS = [
   "बाजार से लड़ो मत, उसके साथ चलो।",
   "उधार के पैसे से ट्रेड, नींद और पैसा दोनों ले जाता है।"
 ];
+// 03-Dec-2026: the key word of each mantra (same order as MK_SLOGANS), shown in blue
+const MK_KEYS = ["उम्मीद", "धैर्य", "स्टॉप-लॉस", "मुनाफ़े", "तैयारी", "लालच", "नींद", "टिप", "एवरेजिंग", "बचाना", "योजना", "सही", "कैश",
+  "पूँजी", "बदले", "सावधानी", "भाव", "एग्ज़िट", "पूँजी", "ब्रोकरेज", "प्यार", "चाकू", "मुस्कुरा", "अनुशासन", "सोना", "डायरी", "हुनर",
+  "चार्ट", "फ़ैसले", "साथ", "उधार"];
 function mkSloganShow() {
   const t = document.getElementById("mkNoteText"), d = document.getElementById("mkNoteDay");
   if (!t) return;
   const now = new Date();
   const day = Math.floor((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);   // changes at local midnight
-  t.textContent = MK_SLOGANS[((day % MK_SLOGANS.length) + MK_SLOGANS.length) % MK_SLOGANS.length];
-  if (d) d.textContent = "आज का मंत्र · " + now.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
+  const i = ((day % MK_SLOGANS.length) + MK_SLOGANS.length) % MK_SLOGANS.length, s = MK_SLOGANS[i], k = MK_KEYS[i] || "";
+  const at = k ? s.indexOf(k) : -1;
+  t.textContent = "";
+  if (at < 0) t.textContent = s;
+  else { const b = document.createElement("span"); b.className = "mkKey"; b.textContent = k; t.append(s.slice(0, at), b, s.slice(at + k.length)); }
+  if (d) d.textContent = "आज का मंत्र - " + now.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
 }
 mkSloganShow();
 document.querySelectorAll('.navItem[data-section="marketdash"]').forEach(b => b.addEventListener("click", mkSloganShow));
