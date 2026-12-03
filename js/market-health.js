@@ -8,7 +8,7 @@
     ind: { ls: "marketDashUrl", title: "Swing Market Health · India", help: "Paste the <b>India dashboard website link</b> (Google Sheet → 📊 V5 PRO → 🌐 Dashboard 2 website link). It is saved only on this phone / PC, never in the website code." },
     us: { ls: "marketDashUrlUS", title: "Market Health · USA", help: "Paste the <b>USA dashboard website link</b> (Google Sheet → 📊 V5 PRO → 🌐 USA Dashboard website link). It is saved only on this phone / PC, never in the website code." },
     fno: { ls: "marketDashUrlFno", title: "F&O · NSE", help: "Paste the <b>F&amp;O dashboard website link</b> (Google Apps Script web app link that ends with <b>/exec?key=…</b>). It is saved only on this phone / PC, never in the website code." },
-    intra: { ls: "marketDashUrlIntra", title: "Intraday · NSE", help: "" }   // 03-Dec-2026: its own Screener (js/fno.js), no dashboard link
+    intra: { ls: "marketDashUrlIntra", title: "Intraday · India / USA", help: "" }   // 03-Dec-2026: its own Screener (js/fno.js), no dashboard link
   };
   let cur = "ind";
   const lsKey = () => MKT[cur].ls;
@@ -61,7 +61,7 @@
     const on = own(k);
     ["mdWideBtn", "mdFsBtn", "mdSetupBtn", "mdPan"].forEach(id => { const el = $(id); if (el) el.classList.toggle("fnoHide", on); });
     const w = document.querySelector("#section-marketdash .mdWrap"); if (w) w.classList.toggle("hidden", on);
-    if (on) { $("mdEmpty").classList.add("hidden"); $("mdSetup").classList.add("hidden"); $("mdLoading").classList.add("hidden"); $("mdSub").textContent = k === "fno" ? "Option chain · NSE" : "Screener · NSE"; }
+    if (on) { $("mdEmpty").classList.add("hidden"); $("mdSetup").classList.add("hidden"); $("mdLoading").classList.add("hidden"); $("mdSub").textContent = k === "fno" ? "Option chain · NSE" : "Screener"; }
     if (k !== "fno" && window.mzFno) window.mzFno.hide();
     if (k !== "intra" && window.mzIntra) window.mzIntra.hide();
     if (k === "fno" && window.mzFno) window.mzFno.show();
