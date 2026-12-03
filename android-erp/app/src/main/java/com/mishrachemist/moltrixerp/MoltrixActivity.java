@@ -374,7 +374,9 @@ public class MoltrixActivity extends FragmentActivity {
 
     /** window.MoltrixApp - what the Moltrix page may ask this app to do */
     final class Bridge {
-        @JavascriptInterface public String version() { return "5"; }
+        @JavascriptInterface public String version() { return "6"; }
+        /** heats the Moltrix ERP app put into the ERP since the last call (JSON array of {mode, date, heat, vr}); read once */
+        @JavascriptInterface public String erpEvents() { return MainActivity.takeEvents(getApplicationContext()); }
         @JavascriptInterface public void widgetSet(String kind, String json) { Widgets.set(getApplicationContext(), kind, json); }
         @JavascriptInterface public String takeOpen() { String w = widgetOpen; widgetOpen = null; return w == null ? "" : w; }
         /** expiry-day gamma watch in the background (GammaService); cfg = {syms, base, from, jump, win, minPrem} */

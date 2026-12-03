@@ -1049,9 +1049,65 @@ async function erpDayVrSave(date, vr) {
     await fetch(ERP_DAYVR_URL, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(o) });
   } catch (e) {}
 }
+/* 03-Dec-2026: which heats went into the ERP, and for what (production / approve / QC / M2M) - for Kashvi's "which heats are
+   still pending in the ERP?". Kept in OneDrive (Apps folder, erp_heat_status.json) and on this device.
+   {"dd-mm-yyyy|heat": {prod: vr, approve: vr, qc: vr, m2m: vr}}. Comes from the ERP panel on the PC (postMessage) and
+   from the Moltrix ERP phone app (MoltrixApp.erpEvents). Only entries made through Moltrix from 03-Dec-2026 on are in it. */
+const ERP_HEATST_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/erp_heat_status.json:/content";
+const erpHeatStLocal = () => { try { return JSON.parse(localStorage.getItem("erpHeatSt") || "{}") || {}; } catch (e) { return {}; } };
+const erpStepOf = mode => ({ full: "prod", prod: "prod", approve: "approve", qc: "qc", m2m: "m2m" })[mode] || "";
+function erpHeatStMerge(into, evs) {
+  let n = 0;
+  (evs || []).forEach(e => {
+    const step = erpStepOf(e && e.mode); if (!step || !/^\d{2}-\d{2}-\d{4}$/.test(e.date || "") || !e.heat || !e.vr || /^(DRY RUN|\()/.test(e.vr)) return;
+    const k = e.date + "|" + String(e.heat).trim(), o = into[k] = into[k] || {};
+    if (o[step] !== e.vr) { o[step] = e.vr; n++; }
+  });
+  return n;
+}
+let _erpHeatStQ = Promise.resolve();
+function erpHeatStAdd(evs) {   // one write at a time (several heats come at once)
+  _erpHeatStQ = _erpHeatStQ.then(async () => {
+    const m = erpHeatStLocal(); if (!erpHeatStMerge(m, evs)) return;
+    try { localStorage.setItem("erpHeatSt", JSON.stringify(m)); } catch (e) {}
+    (evs || []).filter(e => /^(full|prod)$/.test(e.mode || "")).forEach(e => erpDayVrSave(e.date, e.vr));
+    try {
+      if (!account || (typeof isViewer === "function" && isViewer())) return;
+      const token = await getToken(); if (!token) return;
+      const r = await fetch(ERP_HEATST_URL, { headers: { Authorization: "Bearer " + token } });
+      const o = r.ok ? await r.json() : {}; const all = o && typeof o === "object" ? o : {};
+      Object.entries(m).forEach(([k, v]) => { all[k] = Object.assign({}, all[k] || {}, v); });   // this device's, incl. any kept while signed out
+      await fetch(ERP_HEATST_URL, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(all) });
+    } catch (e) {}
+  }).catch(() => {});
+  return _erpHeatStQ;
+}
+async function erpHeatStLoad() {   // OneDrive + this device
+  const m = erpHeatStLocal();
+  try {
+    if (account && !(typeof isViewer === "function" && isViewer())) {
+      const token = await getToken();
+      if (token) { const r = await fetch(ERP_HEATST_URL, { headers: { Authorization: "Bearer " + token } }); if (r.ok) { const o = await r.json();
+        Object.entries(o || {}).forEach(([k, v]) => { m[k] = Object.assign({}, v, m[k] || {}); }); } }
+    }
+  } catch (e) {}
+  return m;
+}
+function erpPhoneEvents() {   // the Moltrix ERP phone app keeps what it entered until Moltrix asks
+  try {
+    if (!(window.MoltrixApp && typeof MoltrixApp.erpEvents === "function")) return;
+    const evs = JSON.parse(MoltrixApp.erpEvents() || "[]");
+    if (Array.isArray(evs) && evs.length) return erpHeatStAdd(evs);
+  } catch (e) {}
+  return Promise.resolve();
+}
+window.erpHeatStLoad = erpHeatStLoad; window.erpHeatStAdd = erpHeatStAdd; window.erpPhoneEvents = erpPhoneEvents;
+setTimeout(erpPhoneEvents, 4000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(erpPhoneEvents, 1500); });
 window.addEventListener("message", ev => {
   if (ev.origin !== ERP_ORIGIN || !ev.data || ev.data.type !== "moltrix-erp-done") return;
   if (/^(full|prod)$/.test(ev.data.mode || "")) erpDayVrSave(ev.data.date, ev.data.vr);
+  erpHeatStAdd([{ mode: ev.data.mode, date: ev.data.date, heat: ev.data.heat, vr: ev.data.vr }]);
 });
 const erpBridge = (() => { try { return new URLSearchParams(location.search).get("erpbridge") === "1" && !!window.opener; } catch (e) { return false; } })();
 // Android phone (not opened from the ERP bookmark): only the 📲 buttons; PC: mode list + Send to ERP + set-up
