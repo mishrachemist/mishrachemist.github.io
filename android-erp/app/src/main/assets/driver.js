@@ -86,8 +86,25 @@
   function topBtn(re) { return buttons().filter(function (b) { return re.test(txt(b)) && onTop(b); })[0] || null; }
   function isLogin() { return !!pwInput() && !!topBtn(/^log\s?in$/i); }
   function divListOpen() { return leaves().some(function (e) { return /^(RM|SM)\s*-\s*\(/i.test(txt(e)) && onTop(e); }); }   // the Division list is open
+  // 03-Dec-2026: a see-through cover (dropdown backdrop, a "Loading" layer) can lie over the page after the fields are
+  // filled - then OK / the heading were not "on top", the page wasn't seen as Log In Parameters and OK was never pressed.
+  function coverAt(e) {   // the thing covering e, when it is only a cover (not another ERP page)
+    if (!vis(e)) return null;
+    var r = e.getBoundingClientRect();
+    var t = document.elementFromPoint(Math.min(Math.max(r.left + r.width / 2, 0), innerWidth - 1), Math.min(Math.max(r.top + r.height / 2, 0), innerHeight - 1));
+    if (!t || t === e || e.contains(t) || t.contains(e)) return null;
+    var c = String(t.className && t.className.baseVal !== undefined ? t.className.baseVal : t.className || "") + " " + t.tagName;
+    return /backdrop|overlay|loading|spinner|mask|ion-backdrop|ion-loading/i.test(c) ? t : null;
+  }
+  function okBtn() {
+    var b = topBtn(/^OK$/i);
+    if (b) return b;
+    return buttons().filter(function (x) { return /^OK$/i.test(txt(x)) && coverAt(x); })[0] || null;
+  }
   function isParams() {
     if (!!topBtn(/^OK$/i) && leaves().some(function (e) { return /^Log In Parameters$/i.test(txt(e)) && onTop(e); })) return true;
+    var cov = okBtn();
+    if (cov && !onTop(cov) && leaves().some(function (e) { return /^Log In Parameters$/i.test(txt(e)) && (onTop(e) || coverAt(e)); })) return true;
     // an open dropdown lays a see-through cover over the whole page - then nothing else counts as "on top"
     return divListOpen() && !!findBtn(/^OK$/i) && leaves().some(function (e) { return /^Log In Parameters$/i.test(txt(e)); });
   }
@@ -114,7 +131,7 @@
   }
   // Account Year must show its value (e.g. "26-27") before OK - an OK pressed while it is still loading leaves the
   // ERP without its year globals (later: "Cannot read properties of null (reading 'G_YRBEGDATE')")
-  var YR_RE = /\b\d{2}\s*-\s*\d{2}\b/;
+  var YR_RE = /\b(\d{2}|\d{4})\s*-\s*\d{2}\b/;   // "26-27" or "2026-27"
   function yearReady() {
     var lab = leaves().filter(function (e) { return /^Account Year$/i.test(txt(e)) && onTop(e); })[0];
     if (!lab) return true;                                       // no such label seen - don't block
@@ -127,8 +144,17 @@
     if (d) { S.divT = now; return "Division: choosing SM… (" + d + ")"; }
     if (!yearReady()) return "Loading the Account Year…";
     if (S.divT && now - S.divT < 4000) return "Division set - waiting, then OK…";
-    click(topBtn(/^OK$/i));
-    return "";
+    var ok = okBtn();
+    if (!ok) return "OK button not found on the screen";
+    if (ok.disabled || ok.getAttribute("disabled") !== null || ok.getAttribute("aria-disabled") === "true")
+      return "OK is greyed out - a field is still empty";
+    S.okN = (S.okN || 0) + 1;
+    // every 2nd press the button inside the ERP's button (an Ionic button keeps a real <button> in its shadow root);
+    // every 3rd press also an Enter on the OK - one of them reaches the ERP's own handler
+    var inner = ok.shadowRoot && ok.shadowRoot.querySelector("button");
+    if (S.okN % 2 === 0 && inner) inner.click(); else click(ok);
+    if (S.okN % 3 === 0) ["keydown", "keyup"].forEach(function (k) { try { ok.dispatchEvent(new KeyboardEvent(k, { bubbles: true, key: "Enter", code: "Enter", keyCode: 13, which: 13 })); } catch (e) {} });
+    return "OK pressed (" + S.okN + ")";
   }
   function divisionStep() {   // "" when Division is already SM, else what was done now
     var f = fieldAfter(/^Division$/i, /^Select Role$/i);
@@ -188,7 +214,18 @@
     if (!p || !u) return "no-fields";
     setVal(u, id);
     setVal(p, pw);
-    setTimeout(function () { var b = findBtn(/^log\s?in$/i); if (b) click(b); }, 700);
+    [u, p].forEach(function (i) { i.dispatchEvent(new Event("blur", { bubbles: true })); });
+    // 03-Dec-2026: the Log In button is pressed the same three ways as OK, one after the other, until the page goes
+    setTimeout(function () {
+      var b = topBtn(/^log\s?in$/i) || findBtn(/^log\s?in$/i);
+      if (b) click(b);
+      setTimeout(function () {
+        if (!isLogin()) return;
+        var b2 = topBtn(/^log\s?in$/i) || findBtn(/^log\s?in$/i), in2 = b2 && b2.shadowRoot && b2.shadowRoot.querySelector("button");
+        if (in2) in2.click();
+        ["keydown", "keypress", "keyup"].forEach(function (k) { try { p.dispatchEvent(new KeyboardEvent(k, { bubbles: true, key: "Enter", code: "Enter", keyCode: 13, which: 13 })); } catch (e) {} });
+      }, 2500);
+    }, 700);
     return "ok";
   }
 
@@ -244,28 +281,6 @@
     var ic = searchIcon();
     if (ic) { click(ic); return "icon"; }
     return "no-icon";
-  }
-
-  // ---- no Quick Search icon for 12 s -> the ERP's own Logout (at most once in 10 min) ----
-  function logoutStep(now) {
-    var last = 0; try { last = +sessionStorage.getItem("mzDrvLogout") || 0; } catch (e) {}
-    var lv = leaves();
-    if (S.lo) {                                                  // logging out: Logout in the menu, then a Yes / OK if asked
-      if (now - S.lo > 20000) { S.lo = 0; return ""; }            // nothing happened - back to the normal steps
-      var conf = buttons().filter(function (b) { return /^(yes|ok|logout|log out)$/i.test(txt(b)) && onTop(b); })[0];
-      var item = lv.filter(function (e) { return /^(log\s?out|sign\s?out)$/i.test(txt(e)); })[0];
-      if (item && !S.loItem) { S.loItem = 1; click(item.closest("ion-item, ion-button, button, a, li, [role=button], [role=menuitem]") || item); return "no Quick Search icon - logging out of the ERP (then a fresh login)…"; }
-      if (S.loItem && conf) { click(conf); S.lo = 0; return "logging out - confirmed"; }
-      return "no Quick Search icon - logging out of the ERP…";
-    }
-    if (!S.noIconT || now - S.noIconT < 12000 || now - last < 600000) return "";
-    // the user box at the top right: the text "FY : 26-27" / the user code under it
-    var box = lv.filter(function (e) { return /FY\s*:|^(SMSQAD|HODQC)$/i.test(txt(e)) && e.getBoundingClientRect().top < 140 && e.getBoundingClientRect().left > innerWidth / 2; })[0];
-    if (!box) return "";
-    try { sessionStorage.setItem("mzDrvLogout", String(now)); } catch (e) {}
-    S.lo = now; S.loItem = 0; S.noIconT = 0;
-    click(box);                                                 // the click goes up to the box's own handler
-    return "no Quick Search icon - opening the user menu to log out…";
   }
 
   // ---- erpfill: data + Start ----
@@ -331,7 +346,7 @@
       if (now - S.paramsT < 2000) return { s: "params", msg: "Log In Parameters…" };
       S.paramsT = now;
       var pm = paramsOk(now);
-      return { s: "params", msg: pm || "Log In Parameters → OK" };
+      return { s: "params", msg: "Log In Parameters: " + (pm || "OK") };
     }
     if (isLogin()) return { s: "login" };
     // on the phone layout (before erpfill sets PC width) the screen's heading can come without its "[XX:YYY]" code -
@@ -369,13 +384,9 @@
     if (now - S.lastAct < 2500) return { s: "nav", msg: t.name + ": opening…" };
     if (S.openT && now - S.openT < 20000 && !searchOpen()) return { s: "nav", msg: t.name + ": opening…" };   // Open pressed - let the page come up
     S.lastAct = now;
-    // 29-Nov-2026 (the user's way): no Quick Search icon = a half-restored ERP login (no menus; a page reload doesn't
-    // help - #135). Log out from the user box at the top right (e.g. "MI | FY : 26-27 / SMSQAD") -> Logout; the app then
-    // logs in again by itself (saved ID) and the icon comes. Only the ERP's own logout - nothing of Moltrix is cleared.
-    var lo = logoutStep(now);
-    if (lo) return { s: "nav", msg: t.name + ": " + lo };
+    // 03-Dec-2026: no automatic ERP Logout / fresh login when the Quick Search icon is late - the ERP page sometimes
+    // just opens slowly, and the Logout then broke a login that was fine. The app waits (2 min, then asks to open by hand).
     var did = nav(t);
-    if (did === "no-icon") { if (!S.noIconT) S.noIconT = now; } else S.noIconT = 0;
     return { s: "nav", msg: t.name + ": opening… (" + did + ")" };
   }
 
