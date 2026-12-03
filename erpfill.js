@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.03.3";
+  const VERSION = "2026.12.03.4";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -489,6 +489,8 @@
     if (!copied) {
       await cellLov(tr, "DEPT_NAME", "Department", "QAD03"); dbg("dept");
       await cellLov(tr, "AUM", "Tranum", "PCS"); dbg("aum");
+    } else if (cell(tr, "AUM").value.trim() !== "PCS") {   // 03-Dec-2026: a copied row came with UOM "MT" (the item's own unit) - set PCS again
+      dbg("aum on copy: " + cell(tr, "AUM").value.trim()); await cellLov(tr, "AUM", "Tranum", "PCS"); await sleep(500);
     }
     await sleep(copied ? 300 : 500);
     await editCell(cell(tr, "AQTYRECD"), String(l.pcs)); await answerOptions();
@@ -514,9 +516,9 @@
     { const q = cell(tr, "QTYRECD");
       if (!near(q.value, l.mt, 0.0005) && !q.readOnly && !q.disabled) { dbg("MT typed"); await editCell(q, String(l.mt)); await answerOptions(); await sleep(1500); typedMt = true; } }
     dbg("cf");
-    const got = { batch: cell(tr, "BATCHNO").value, ref: cell(tr, "REF_SLNO").value, pcs: cell(tr, "AQTYRECD").value, cf: cell(tr, "AUMTOUM").value, mt: cell(tr, "QTYRECD").value, st: (tr.querySelector("ion-select") || {}).value, godown: cell(tr, "GODOWN_CODE").value };
+    const got = { um: cell(tr, "AUM").value.trim(), batch: cell(tr, "BATCHNO").value, ref: cell(tr, "REF_SLNO").value, pcs: cell(tr, "AQTYRECD").value, cf: cell(tr, "AUMTOUM").value, mt: cell(tr, "QTYRECD").value, st: (tr.querySelector("ion-select") || {}).value, godown: cell(tr, "GODOWN_CODE").value };
     const bad = [];
-    if (got.godown !== "SMS2") bad.push("godown"); if (got.batch !== l.batch) bad.push("batch"); if (got.ref !== l.ref) bad.push("Ref No");
+    if (got.godown !== "SMS2") bad.push("godown"); if (got.um !== "PCS") bad.push(`UOM "${got.um}"`); if (got.batch !== l.batch) bad.push("batch"); if (got.ref !== l.ref) bad.push("Ref No");
     if (!near(got.pcs, l.pcs, 1e-9)) bad.push("pcs"); if (!near(got.cf, l.cf, typedMt ? 1e-4 : 1e-6)) bad.push("C/F " + got.cf);   // MT typed: the ERP may work C/F back out of the 3-decimal MT
     if (!near(got.mt, l.mt, 0.0005)) bad.push(`MT ${got.mt} (expected ${l.mt})`); if (got.st !== "R") bad.push("stock type");
     if (bad.length) throw new Error(`billet ${l.code} ${l.ref}: ${bad.join(", ")} did not take`);
@@ -688,7 +690,7 @@
     miss.forEach(l => { const j = left.findIndex(g => g.code === l.code && g.ref === l.ref && near(g.pcs, l.pcs, 1e-9)); if (j >= 0) pairs.push([l, left.splice(j, 1)[0]]); });
     const diff = (l, g) => [g.godown !== "SMS2" && `godown "${g.godown}"`, g.batch !== l.batch && `batch "${g.batch}" (want "${l.batch}")`, g.um !== "PCS" && `UOM "${g.um}"`,
       !near(g.cf, l.cf, 1e-6) && `C/F ${g.cf} (want ${l.cf})`, !near(g.mt, l.mt, 0.0005) && `MT ${g.mt} (want ${l.mt})`, g.st !== "R" && `stock type "${g.st || ""}"`].filter(Boolean).join(", ");
-    if (repair && pairs.length && pairs.length === miss.length && pairs.every(([l, g]) => !/godown|UOM/.test(diff(l, g)))) {
+    if (repair && pairs.length && pairs.length === miss.length && pairs.every(([l, g]) => !/godown/.test(diff(l, g)))) {   // UOM too (03-Dec-2026): fillProdLine sets PCS again
       log(`  ${pairs.length} line(s) changed after filling (${diff(pairs[0][0], pairs[0][1])}) - putting them right`);
       for (const [l, g] of pairs) { await activate(g.tr); await fillProdLine(g.tr, l, true); }
       await sleep(800);
