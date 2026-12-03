@@ -115,7 +115,8 @@ const NATIVE_MOCK = (today) => {
       reply(id, 404, "");
     },
     webGet(id, url) { window.__calls.push("web " + url); reply(id, 200, /\.csv/.test(url) ? "a,b\n1,2\n3,4" : "<html><body><table><tr><th>X</th><th>Y</th></tr><tr><td>5</td><td>six</td></tr></table><ul><li>p</li><li>q</li></ul></body></html>"); },
-    httpGet(id, url) { if (/interval=15m/.test(url)) { const sym = decodeURIComponent(url.split("/chart/")[1].split("?")[0]); window.__calls.push("y15 " + sym); return reply(id, 200, JSON.stringify(bars15(sym))); } window.__calls.push("yahoo " + url.split("/chart/")[1]); const s = decodeURIComponent(url.split("/chart/")[1].split("?")[0]); const map = { "^NSEI": "NIFTY", "^NSEBANK": "BANKNIFTY", "NIFTY_FIN_SERVICE.NS": "FINNIFTY", "NIFTY_MID_SELECT.NS": "MIDCPNIFTY", "RELIANCE.NS": "RELIANCE" }; reply(id, 200, JSON.stringify(bars(map[s]))); }
+    httpGet(id, url) { if (/screener\/predefined/.test(url)) { window.__calls.push("yscr " + url); const q = []; for (let n = 0; n < 30; n++) { const b = 50 + n * 7, up = n % 2 === 0; q.push({ symbol: "US" + n, quoteType: "EQUITY", regularMarketPrice: b * (up ? 1.028 : 0.972), regularMarketOpen: b, regularMarketDayHigh: b * (up ? 1.03 : 1.002), regularMarketDayLow: b * (up ? 0.998 : 0.97), regularMarketPreviousClose: b * (up ? 0.99 : 1.01), regularMarketChangePercent: up ? 3.8 : -3.8 }); } return reply(id, 200, JSON.stringify({ finance: { result: [{ quotes: q }] } })); }
+      if (/interval=15m/.test(url)) { const sym = decodeURIComponent(url.split("/chart/")[1].split("?")[0]); window.__calls.push("y15 " + sym); return reply(id, 200, JSON.stringify(bars15(sym))); } window.__calls.push("yahoo " + url.split("/chart/")[1]); const s = decodeURIComponent(url.split("/chart/")[1].split("?")[0]); const map = { "^NSEI": "NIFTY", "^NSEBANK": "BANKNIFTY", "NIFTY_FIN_SERVICE.NS": "FINNIFTY", "NIFTY_MID_SELECT.NS": "MIDCPNIFTY", "RELIANCE.NS": "RELIANCE" }; reply(id, 200, JSON.stringify(bars(map[s]))); }
   };
 };
 {
@@ -158,11 +159,14 @@ const NATIVE_MOCK = (today) => {
   if (!(isc.u > 0 && isc.n > 0) || isc.err || !isc.vis || !isc.fnoHidden || isc.optInLog || isc.stockInFno) fails.push("B: intraday screener " + JSON.stringify(isc));
   await p.evaluate(() => document.querySelector('[data-itab="log"]').click()); await p.waitForTimeout(1500);
   const ilg = await p.evaluate(() => (document.getElementById("intraLogView") || {}).textContent || "");
-  if (!/Intraday · BUY/.test(ilg)) fails.push("B: intraday log view");
+  if (!/India · BUY/.test(ilg) || !/USA · SELL/.test(ilg)) fails.push("B: intraday log view");
   errs.forEach(e => fails.push("B: " + e));
+  await p.evaluate(() => document.querySelector('[data-itab="us"]').click()); await p.waitForTimeout(6000);
+  const us = await p.evaluate(() => { const S = mzIntra._test.usScr, v = document.getElementById("usScrView"); return { u: S.universe, n: S.list.length, err: S.err, src: S.src, vis: !!v && !v.classList.contains("hidden"), txt: (v && v.textContent || "").slice(0, 200) }; });
+  if (!(us.u > 0 && us.n > 0) || us.err || !us.vis || !/S&P 500/.test(us.txt)) fails.push("B: USA screener " + JSON.stringify(us));
   const isrc = await p.evaluate(() => mzIntra._test.scr.src);
   if (isrc !== "SECURITIES IN F&O") fails.push("B: intraday list fallback " + isrc);
-  console.log(`B app: intraday ${isc.n}/${isc.u} from ${isrc}`);
+  console.log(`B app: intraday ${isc.n}/${isc.u} from ${isrc}, USA ${us.n}/${us.u}`);
   console.log(`B app: gamma toggle ${gw}, option chain ${chain ? "PCR " + chain.pcr.toFixed(2) + " · max pain " + chain.mp + " · " + chain.sig : "none"}, screener ${sc.n}/${sc.u}, log ${lg}, widget ${wm ? wm.n + " indices" : "none"} / prod ${wp ? wp.mt + " MT " + wp.heats + " heats" : "none"}, ${errs.length} page errors`);
   await ctx.close();
 }

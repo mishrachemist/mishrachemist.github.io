@@ -382,7 +382,20 @@
   // order (SL and a target in the same candle = SL, so results never look better than they were), squared off at 15:15.
   // Options: NSE gives no premium candles here, so the premium is checked each time its chain is read (F&O screen, Screener
   // scan, ⟳ Update results, background scan).
-  const LOGS = { fno: "fnoSigLog", intra: "intraSigLog" }, LOG_MAX = 400, PEND_CANDLES = 3, SQ_OFF = "15:15";
+  const LOGS = { fno: "fnoSigLog", intra: "intraSigLog" }, LOG_MAX = 400, PEND_CANDLES = 3;
+  // markets of the share screeners (03-Dec-2026): India (NSE) and USA (Yahoo); times on each market's own clock
+  const MK = {
+    in: { id: "in", tz: "Asia/Kolkata", open: "09:15", close: "15:30", win: ["09:30", "14:45"], sq: "15:15", sfx: ".NS", tick: 0.05, bias: "^NSEI", biasName: "Nifty", lbl: "" },
+    us: { id: "us", tz: "America/New_York", open: "09:30", close: "16:00", win: ["09:45", "15:15"], sq: "15:45", sfx: "", tick: 0.01, bias: "^GSPC", biasName: "S&P 500", lbl: " ET" }
+  };
+  const tzP = (d, tz) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hour12: false })
+    .formatToParts(d || new Date()).map(p => [p.type, p.value]));
+  const mHM = (m, d) => { const p = tzP(d, m.tz); return `${p.hour === "24" ? "00" : p.hour}:${p.minute}`; };
+  const mDate = (m, d) => { const p = tzP(d, m.tz); return `${p.year}-${p.month}-${p.day}`; };
+  const mOpen = m => { const p = tzP(new Date(), m.tz); if (p.weekday === "Sat" || p.weekday === "Sun") return false; const hm = mHM(m); return hm >= m.open && hm <= m.close; };
+  const mDay = (m, t) => mDate(m, new Date(t * 1000)), mSlot = (m, t) => mHM(m, new Date(t * 1000));
+  const mTick = (m, v) => Math.round(v * (1 / m.tick)) / (1 / m.tick);
+  const mkOf = e => MK[e && e.mkt === "us" ? "us" : "in"];
   const logLoad = (w = "fno") => { try { return JSON.parse(localStorage.getItem(LOGS[w]) || "[]"); } catch (e) { return []; } };
   const logSave = (w, L) => { try { localStorage.setItem(LOGS[w], JSON.stringify(L.slice(-LOG_MAX))); } catch (e) {} };
   (function splitOldLog() {   // share signals saved before 03-Dec-2026 in the F&O log go to the Intraday log
@@ -395,43 +408,43 @@
   })();
   function logAdd(e) {
     if (!e.entry || !e.sl || e.entry === e.sl) return;
-    const w = e.kind === "opt" ? "fno" : "intra", L = logLoad(w), day = istDate(new Date(e.t * 1000));
-    const key = e.kind === "opt" ? `${day}|opt|${e.sym}|${e.strike}${e.type}` : `${day}|stock|${e.sym}`;
+    const w = e.kind === "opt" ? "fno" : "intra", L = logLoad(w), day = e.kind === "opt" ? istDate(new Date(e.t * 1000)) : mDay(mkOf(e), e.t);
+    const key = e.kind === "opt" ? `${day}|opt|${e.sym}|${e.strike}${e.type}` : `${day}|stock|${e.mkt === "us" ? "us|" : ""}${e.sym}`;
     if (L.some(x => x.key === key)) return;          // one call per stock (per option strike) per day
     L.push(Object.assign({ key, day, status: e.kind === "opt" ? "ACTIVE" : "PENDING", at: Date.now() }, e));
     logSave(w, L);
   }
-  const dayOver = day => day < istDate() || (day === istDate() && istHM() >= "15:30");
+  const dayOver = (day, m) => { m = m || MK.in; const d = mDate(m); return day < d || (day === d && mHM(m) >= m.close); };
   function evalStock(e, bars) {
-    const s = e.side === -1 ? -1 : 1;
-    const B = bars.filter(b => istDay(b.t) === e.day && b.t >= e.t && istSlot(b.t) < SQ_OFF);
+    const s = e.side === -1 ? -1 : 1, m = mkOf(e);
+    const B = bars.filter(b => mDay(m, b.t) === e.day && b.t >= e.t && mSlot(m, b.t) < m.sq);
     const risk = Math.abs(e.entry - e.sl), out = { status: "PENDING", r: null };
     const reach = (b, lv) => s > 0 ? b.h >= lv : b.l <= lv;          // price went to a level in the trade's direction
     const stop = b => s > 0 ? b.l <= e.sl : b.h >= e.sl;
     let i = 0, inAt = -1;
     for (; i < B.length && i < PEND_CANDLES; i++) if (reach(B[i], e.entry)) { inAt = i; break; }
-    if (inAt < 0) { out.status = B.length >= PEND_CANDLES || dayOver(e.day) ? "EXPIRED" : "PENDING"; return out; }
+    if (inAt < 0) { out.status = B.length >= PEND_CANDLES || dayOver(e.day, m) ? "EXPIRED" : "PENDING"; return out; }
     let t1 = false;
     for (let j = inAt; j < B.length; j++) {
       const b = B[j];
-      if (stop(b)) { if (t1) { out.status = "T1"; out.r = 1; } else { out.status = "SL"; out.r = -1; } out.endAt = istSlot(b.t); return out; }
-      if (reach(b, e.t2)) { out.status = "T2"; out.r = 2; out.endAt = istSlot(b.t); return out; }
+      if (stop(b)) { if (t1) { out.status = "T1"; out.r = 1; } else { out.status = "SL"; out.r = -1; } out.endAt = mSlot(m, b.t); return out; }
+      if (reach(b, e.t2)) { out.status = "T2"; out.r = 2; out.endAt = mSlot(m, b.t); return out; }
       if (reach(b, e.t1)) t1 = true;
     }
     const last = B[B.length - 1];
-    if (dayOver(e.day)) {
+    if (dayOver(e.day, m)) {
       if (t1) { out.status = "T1"; out.r = 1; } else { out.status = "SQ OFF"; out.r = Math.round(s * (last.c - e.entry) / risk * 100) / 100; }
     } else { out.status = t1 ? "ACTIVE · T1" : "ACTIVE"; out.r = null; }
     return out;
   }
   async function logEvalStocks() {
     const L = logLoad("intra"), open = L.filter(e => e.kind === "stock" && !e.final);
-    const syms = [...new Set(open.map(e => e.sym))];
-    for (const sym of syms) {
-      const old = open.filter(e => e.sym === sym).some(e => Date.parse(e.day) < Date.now() - 4 * 86400000);
-      let bars = null; try { bars = await yahoo(sym + ".NS", "15m", old ? "1mo" : "5d"); } catch (e) { bars = null; }
+    const ysym = e => e.sym + mkOf(e).sfx, syms = [...new Set(open.map(ysym))];
+    for (const ys of syms) {
+      const mine = open.filter(e => ysym(e) === ys), old = mine.some(e => Date.parse(e.day) < Date.now() - 4 * 86400000);
+      let bars = null; try { bars = await yahoo(ys, "15m", old ? "1mo" : "5d"); } catch (e) { bars = null; }
       if (!bars) continue;
-      open.filter(e => e.sym === sym).forEach(e => { const r = evalStock(e, bars); Object.assign(e, r, { final: dayOver(e.day) && !/^(PENDING|ACTIVE)/.test(r.status) }); });
+      mine.forEach(e => { const r = evalStock(e, bars); Object.assign(e, r, { final: dayOver(e.day, mkOf(e)) && !/^(PENDING|ACTIVE)/.test(r.status) }); });
     }
     // save into the log as it is NOW: the app and the background scan (same phone storage) may add calls while candles load
     const upd = new Map(open.map(e => [e.key, e])), L2 = logLoad("intra");
@@ -487,7 +500,8 @@
   }
   const LOG_PARTS = {
     fno: [["📋 Option chain · BUY CE / PE", e => e.kind === "opt" && e.src !== "scr"], ["🔎 Screener · BUY CE / PE", e => e.kind === "opt" && e.src === "scr"]],
-    intra: [["⚡ Intraday · BUY", e => e.kind === "stock" && e.side !== -1], ["⚡ Intraday · SELL", e => e.kind === "stock" && e.side === -1]]
+    intra: [["🇮🇳 India · BUY", e => e.kind === "stock" && e.mkt !== "us" && e.side !== -1], ["🇮🇳 India · SELL", e => e.kind === "stock" && e.mkt !== "us" && e.side === -1],
+      ["🇺🇸 USA · BUY", e => e.kind === "stock" && e.mkt === "us" && e.side !== -1], ["🇺🇸 USA · SELL", e => e.kind === "stock" && e.mkt === "us" && e.side === -1]]
   };
   function renderLog(w) {
     const v = LV[w].view; if (!v || v.classList.contains("hidden")) return;
@@ -500,8 +514,9 @@
         ${row("Today", K.filter(e => e.day === today))}${row("7 days", K.filter(e => e.day >= wk))}${row("All", K)}</tbody></table></div></div>`;
     };
     const cls = st => /T2|T1/.test(st) ? "fBuy" : st === "SL" ? "fSell" : /ACTIVE|PENDING/.test(st) ? "fWatch" : "fNone";
-    const name = e => e.kind === "opt" ? ` ${e.strike} ${e.type}` : e.side === -1 ? ' <span class="fNo">SELL</span>' : ' <span class="fOk">BUY</span>';
-    const item = e => `<div class="lRow"><b>${esc(e.sym)}${name(e)}</b><small>${esc(e.day.slice(5).split("-").reverse().join("-"))} ${esc(istHM(new Date(e.t * 1000)))}</small>
+    const name = e => e.kind === "opt" ? ` ${e.strike} ${e.type}` : (e.side === -1 ? ' <span class="fNo">SELL</span>' : ' <span class="fOk">BUY</span>') + (e.mkt === "us" ? " 🇺🇸" : "");
+    const when = e => e.kind === "opt" ? istHM(new Date(e.t * 1000)) : mSlot(mkOf(e), e.t) + mkOf(e).lbl;
+    const item = e => `<div class="lRow"><b>${esc(e.sym)}${name(e)}</b><small>${esc(e.day.slice(5).split("-").reverse().join("-"))} ${esc(when(e))}</small>
       <span>${f2(e.entry)} · <span class="fNo">${f2(e.sl)}</span> · <span class="fOk">${f2(e.t1)} / ${f2(e.t2)}</span></span>
       <i class="${cls(e.status)}">${esc(e.status)}${e.r != null && /^(SL|T1|T2|SQ OFF)$/.test(e.status) ? ` ${e.r >= 0 ? "+" : ""}${e.r}R` : ""}</i></div>`;
     v.innerHTML = `<div class="fBar"><button type="button" data-act="logupd" class="scrGo" ${LV[w].busy ? "disabled" : ""}>${LV[w].busy ? "…" : "⟳ Update results"}</button>
@@ -515,8 +530,8 @@
     const end = `T1+ = T1 or T2 reached. R = profit / risk (SL −1R, T1 +1R, T2 +2R). Before brokerage and tax. Saved on this device (included in Backup & Restore).`;
     if (w === "fno") return `Option calls only: every Option chain BUY CE / PE and every F&O Screener BUY CE / PE is saved once per day per strike. ` +
       `NSE gives no premium candles here, so the premium is checked each time its option chain is read (this F&O screen, a Screener scan, ⟳ Update results, the background scan); SL / T1 / T2 are judged on those readings only. Calls not seen again are NOT WATCHED and not counted. ` + end;
-    return `Share calls only: every Intraday Screener BUY / SELL is saved once per day per stock. ` +
-      `Checked on Yahoo 15-min candles - entry must be reached within ${PEND_CANDLES} candles (else EXPIRED, not counted); then SL / T1 / T2 in candle order; SL and a target in the same candle count as SL; open trades are squared off at ${SQ_OFF} (SQ OFF, result in R). ` + end;
+    return `Share calls only: every Intraday Screener BUY / SELL (India and USA) is saved once per day per stock; USA dates and times are New York time (ET). ` +
+      `Checked on Yahoo 15-min candles - entry must be reached within ${PEND_CANDLES} candles (else EXPIRED, not counted); then SL / T1 / T2 in candle order; SL and a target in the same candle count as SL; open trades are squared off at ${MK.in.sq} (India) / ${MK.us.sq} ET (USA) (SQ OFF, result in R). ` + end;
   }
   const logClear = w => { if (confirm("Clear the whole " + (w === "fno" ? "F&O" : "Intraday") + " log on this device?")) { logSave(w, []); renderLog(w); } };
 
@@ -529,13 +544,33 @@
     WINDOW: ["09:30", "14:45"], RESCAN_MIN: 15, PARALLEL: 4, TF: 900, NOTIFY_SCORE: 10
   };
   const SCRS = {
-    fno: { name: "F&O", index: "SECURITIES IN F&O", per: 20, optTop: 8, lists: [["SECURITIES IN F&O"]] },
+    fno: { name: "F&O", index: "SECURITIES IN F&O", per: 20, optTop: 8, mk: "in", lists: [["SECURITIES IN F&O"]] },
+    // USA: Yahoo's live movers of the day (Most Active + Day Gainers + Day Losers), shares of $5 and above
+    us: { name: "USA", index: "Yahoo US movers", per: 25, mk: "us", parallel: 6 },
     // 03-Dec-2026: NSE gave no NIFTY 500 list (nor Multicap / 100 + Midcap 150 + Smallcap 250) - then the F&O shares are scanned;
     // NIFTY 500 is tried once a day only (each try costs time)
-    intra: { name: "Intraday", index: "NIFTY 500", per: 25, lists: [["NIFTY 500"], ["SECURITIES IN F&O"]], onceADay: "NIFTY 500" }
+    intra: { name: "Intraday", index: "NIFTY 500", per: 25, mk: "in", lists: [["NIFTY 500"], ["SECURITIES IN F&O"]], onceADay: "NIFTY 500" }
   };
   const mkScr = w => ({ w, busy: false, at: 0, done: 0, total: 0, universe: 0, list: [], nifty: null, err: "", timer: 0, bg: false, evalP: null, view: null });
-  const SC = { fno: mkScr("fno"), intra: mkScr("intra") };
+  const SC = { fno: mkScr("fno"), intra: mkScr("intra"), us: mkScr("us") };
+  const rawV = v => v && typeof v === "object" ? num(v.raw) : num(v);
+  async function usList(S) {
+    const all = new Map(), errs = [];
+    for (const id of ["most_actives", "day_gainers", "day_losers"]) {
+      S.loading = "Yahoo " + id.replace("_", " "); renderScrProgress(S);
+      const r = await call("httpGet", `https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved?scrIds=${id}&count=100&formatted=false&lang=en-US&region=US`);
+      const j = json(r), q = j && j.finance && j.finance.result && j.finance.result[0] && j.finance.result[0].quotes;
+      if (!Array.isArray(q)) { errs.push(id + ": " + (r && r.s ? "HTTP " + r.s : (r && r.t) || "no answer")); continue; }
+      q.forEach(x => {
+        const v = k => rawV(x[k]);
+        if (!x.symbol || /\^|=/.test(x.symbol) || (x.quoteType && x.quoteType !== "EQUITY") || !(v("regularMarketPrice") >= 5)) return;
+        all.set(x.symbol, { symbol: x.symbol, lastPrice: v("regularMarketPrice"), open: v("regularMarketOpen"), dayHigh: v("regularMarketDayHigh"), dayLow: v("regularMarketDayLow"),
+          previousClose: v("regularMarketPreviousClose"), pChange: v("regularMarketChangePercent") });
+      });
+    }
+    if (all.size >= 10) { S.src = "US movers"; return [...all.values()]; }
+    throw new Error("Yahoo US list NOT FOUND" + (errs.length ? " - " + errs.join(" · ") : ""));
+  }
   async function listOf(index) {
     const errs = [];
     for (const ep of ["equity-stockIndex", "equity-stockIndices"]) {
@@ -547,6 +582,7 @@
   // the scan's shares: the first list (or set of lists) NSE gives; every failed try is shown in the error
   async function universe(S) {
     const errs = [];
+    if (S.w === "us") return usList(S);
     const C = SCRS[S.w], day = istDate(), skipKey = S.w + "ListSkip";
     let skip = ""; try { skip = localStorage.getItem(skipKey) || ""; } catch (e) {}
     for (const set of C.lists) {
@@ -574,7 +610,7 @@
     const top = s => R.filter(x => x.side === s).sort((a, b) => b.rank - a.rank).slice(0, per || 20);
     return top(1).concat(top(-1));
   }
-  const istDay = t => istDate(new Date(t * 1000)), istSlot = t => istHM(new Date(t * 1000));
+  const istDay = t => istDate(new Date(t * 1000));
   function wilder(arr, n) { let a = null; return arr.map((x, i) => { if (i < n - 1) return null; if (a === null) { a = arr.slice(0, n).reduce((s, v) => s + v, 0) / n; return a; } a = (a * (n - 1) + x) / n; return a; }); }
   function atrOf(B, n) { const tr = B.map((b, i) => i ? Math.max(b.h - b.l, Math.abs(b.h - B[i - 1].c), Math.abs(b.l - B[i - 1].c)) : b.h - b.l); return wilder(tr, n); }
   function rsiOf(c, n) {
@@ -595,21 +631,22 @@
     });
     return atr[atr.length - 1] === null ? null : { dir, line: dir === 1 ? fl : fu };
   }
-  function days(B) { const m = new Map(); B.forEach(b => { const d = istDay(b.t); if (!m.has(d)) m.set(d, []); m.get(d).push(b); }); return [...m.entries()].map(([d, bs]) => ({ d, bs, h: Math.max(...bs.map(x => x.h)), l: Math.min(...bs.map(x => x.l)), c: bs[bs.length - 1].c })); }
-  function niftyBias(bars) {
+  function days(B, mk) { mk = mk || MK.in; const m = new Map(); B.forEach(b => { const d = mDay(mk, b.t); if (!m.has(d)) m.set(d, []); m.get(d).push(b); }); return [...m.entries()].map(([d, bs]) => ({ d, bs, h: Math.max(...bs.map(x => x.h)), l: Math.min(...bs.map(x => x.l)), c: bs[bs.length - 1].c })); }
+  function niftyBias(bars, mk) {
     if (!bars) return { up: null, dn: null, txt: NF };
     const B = bars.filter(b => b.t + SCR_CFG.TF <= Date.now() / 1000); if (B.length < 25) return { up: null, dn: null, txt: NF };
-    const c = B.map(b => b.c), L = c.length - 1, e9 = ema(c, 9)[L], e21 = ema(c, 21)[L], D = days(B), pdc = D.length > 1 ? D[D.length - 2].c : null;
+    const c = B.map(b => b.c), L = c.length - 1, e9 = ema(c, 9)[L], e21 = ema(c, 21)[L], D = days(B, mk), pdc = D.length > 1 ? D[D.length - 2].c : null;
     const up = c[L] > e21 && e9 > e21 && (pdc === null || c[L] > pdc), dn = c[L] < e21 && e9 < e21 && (pdc === null || c[L] < pdc);
     return { up, dn, txt: `${c[L].toFixed(2)} → ${up ? "UP" : dn ? "DOWN" : "MIXED"}` };
   }
   // the 10 checks for one side (1 = up / long, -1 = down / short) on finished 15-min candles
-  function intra(bars, nb, side) {
+  function intra(bars, nb, side, m) {
     if (!bars) return null;
+    m = m || MK.in;
     const s = side === -1 ? -1 : 1, up = s > 0, C = SCR_CFG;
     const B = bars.filter(b => b.t + C.TF <= Date.now() / 1000 && b.o != null);
     if (B.length < 40) return null;
-    const D = days(B); if (D.length < 2) return null;
+    const D = days(B, m); if (D.length < 2) return null;
     const T = D[D.length - 1], P = D[D.length - 2], tb = T.bs, last = B[B.length - 1], L = B.length - 1;
     const c = B.map(b => b.c), e9 = ema(c, 9)[L], e21 = ema(c, 21)[L];
     let pv = 0, vv = 0; tb.forEach(b => { if (b.v) { pv += (b.h + b.l + b.c) / 3 * b.v; vv += b.v; } });
@@ -617,7 +654,7 @@
     const m12 = ema(c, 12), m26 = ema(c, 26), macd = c.map((x, i) => m12[i] - m26[i]), sig = ema(macd, 9), hist = macd.map((x, i) => x - sig[i]);
     const orx = tb.length >= 2 ? (up ? tb[0].h : tb[0].l) : null;
     const piv = (P.h + P.l + P.c) / 3, r1 = 2 * piv - P.l, r2 = piv + (P.h - P.l), s1 = 2 * piv - P.h, s2 = piv - (P.h - P.l);
-    const slot = istSlot(last.t), same = D.slice(-5, -1).map(d => (d.bs.find(b => istSlot(b.t) === slot) || {}).v).filter(v => v), avgV = same.length ? same.reduce((a, v) => a + v, 0) / same.length : null;
+    const slot = mSlot(m, last.t), same = D.slice(-5, -1).map(d => (d.bs.find(b => mSlot(m, b.t) === slot) || {}).v).filter(v => v), avgV = same.length ? same.reduce((a, v) => a + v, 0) / same.length : null;
     const rv = avgV ? last.v / avgV : null;
     const dEma = ema(D.map(d => d.c), 20)[D.length - 1];
     const gt = (a, b) => up ? a > b : a < b, rr = up ? C.RSI_UP : C.RSI_DN;
@@ -634,17 +671,18 @@
     add("d20", "Daily EMA 20", gt(last.c, dEma), dEma.toFixed(2));
     add("nifty", "Nifty", nb ? (up ? nb.up : nb.dn) : null, nb ? nb.txt : NF);
     const score = chk.filter(x => x.ok === true).length, must = ["vwap", "ema", "st"].every(k => chk.find(x => x.k === k).ok === true);
-    const hm = istHM(), today = T.d === istDate(), inWin = today && marketOpen() && hm >= C.WINDOW[0] && hm <= C.WINDOW[1];
-    const out = { side: s, chk, score, last: last.c, at: istSlot(last.t + C.TF), t: last.t + C.TF, today, rsi, go: null };
+    const hm = mHM(m), today = T.d === mDate(m), inWin = today && mOpen(m) && hm >= m.win[0] && hm <= m.win[1];
+    const out = { side: s, chk, score, last: last.c, at: mSlot(m, last.t + C.TF), t: last.t + C.TF, today, rsi, go: null };
     const extreme = rsi !== null && (up ? rsi > C.RSI_MAX : rsi < C.RSI_MIN);
     if (score >= C.SIGNAL_SCORE && must && !extreme) {
       out.go = inWin ? "now" : "later";
       out.signal = (up ? "BUY" : "SELL") + (inWin ? "" : " setup (outside entry time)");
       const atr = atrOf(B, 14)[L];
       if (atr) {
-        const e = up ? tick(last.h * (1 + C.ENTRY_BUFFER)) : tick(last.l * (1 - C.ENTRY_BUFFER));
-        const sl = tick(e - s * C.ATR_MULT * atr), risk = Math.abs(e - sl);
-        Object.assign(out, { entry: e, sl, t1: tick(e + s * risk), t2: tick(e + s * 2 * risk), riskPct: risk / e * 100 });
+        const tk = v => mTick(m, v);
+        const e = up ? tk(last.h * (1 + C.ENTRY_BUFFER)) : tk(last.l * (1 - C.ENTRY_BUFFER));
+        const sl = tk(e - s * C.ATR_MULT * atr), risk = Math.abs(e - sl);
+        Object.assign(out, { entry: e, sl, t1: tk(e + s * risk), t2: tk(e + s * 2 * risk), riskPct: risk / e * 100 });
         const blk = up ? [P.h, r1, r2].filter(x => x > e && x < out.t1).sort((a, b) => a - b)[0]
           : [P.l, s1, s2].filter(x => x < e && x > out.t1).sort((a, b) => b - a)[0];
         if (blk) out.block = blk;
@@ -680,9 +718,9 @@
     fresh.forEach(x => seen.syms.push(x.q.symbol));
     try { localStorage.setItem(key, JSON.stringify(seen)); } catch (e) {}
     const one = S.w === "fno" ? x => `${x.q.symbol} ${x.opt.k} ${x.opt.type} · ${f2(x.opt.p)} · SL ${f2(x.opt.sl)} · T1 ${f2(x.opt.t1)} · T2 ${f2(x.opt.t2)}`
-      : x => `${callName("intra", x)} ${x.q.symbol} · Entry ${f2(x.a.entry)} · SL ${f2(x.a.sl)} · T1 ${f2(x.a.t1)} · T2 ${f2(x.a.t2)}`;
+      : x => `${callName("intra", x)} ${x.q.symbol}${S.w === "us" ? " (US)" : ""} · Entry ${f2(x.a.entry)} · SL ${f2(x.a.sl)} · T1 ${f2(x.a.t1)} · T2 ${f2(x.a.t2)}`;
     const ic = S.w === "fno" ? "📋" : "⚡";
-    try { MoltrixApp.notify(fresh.length === 1 ? `${ic} ${S.w === "fno" ? `BUY ${fresh[0].q.symbol} ${fresh[0].opt.k} ${fresh[0].opt.type}` : `${callName("intra", fresh[0])} ${fresh[0].q.symbol}`} (${fresh[0].a.score}/10)`
+    try { MoltrixApp.notify(fresh.length === 1 ? `${ic} ${S.w === "fno" ? `BUY ${fresh[0].q.symbol} ${fresh[0].opt.k} ${fresh[0].opt.type}` : `${callName("intra", fresh[0])} ${fresh[0].q.symbol}${S.w === "us" ? " (US)" : ""}`} (${fresh[0].a.score}/10)`
       : `${ic} ${fresh.length} new ${SCRS[S.w].name} calls`, fresh.slice(0, 6).map(one).join("\n")); } catch (e) {}
   }
   // the Market home-screen widget (Android app): PCR / signal / expiry of the indices + the last F&O Screener calls
@@ -704,20 +742,21 @@
     try {
       const all = await universe(S); S.universe = all.length;
       const cands = prefilter(all, C.per); S.total = cands.length; renderScr(S);
-      S.nifty = niftyBias(await yahoo("^NSEI", "15m", "1mo"));
+      const m = MK[C.mk];
+      S.nifty = niftyBias(await yahoo(m.bias, "15m", "1mo"), m);
       const out = []; let i = 0;
-      await Promise.all(Array.from({ length: SCR_CFG.PARALLEL }, async () => {
+      await Promise.all(Array.from({ length: C.parallel || SCR_CFG.PARALLEL }, async () => {
         while (i < cands.length) {
           const q = cands[i++]; let a = null;
-          try { a = intra(await yahoo(q.symbol + ".NS", "15m", "1mo"), S.nifty, q.side); } catch (e) { a = null; }
+          try { a = intra(await yahoo(q.symbol + m.sfx, "15m", "1mo"), S.nifty, q.side, m); } catch (e) { a = null; }
           out.push({ q, a }); S.done++; renderScrProgress(S);
         }
       }));
       out.sort((x, y) => (RANK(y.a) - RANK(x.a)) || ((y.a ? y.a.score : -1) - (x.a ? x.a.score : -1)) || (Math.abs(y.q.ch) - Math.abs(x.q.ch)));
       S.list = out; S.at = Date.now(); renderScr(S);
-      if (S.w === "intra") {
+      if (S.w !== "fno") {
         const go = out.filter(x => x.a && x.a.go === "now" && x.a.entry);
-        go.forEach(x => logAdd({ kind: "stock", side: x.q.side, sym: x.q.symbol, t: x.a.t, entry: x.a.entry, sl: x.a.sl, t1: x.a.t1, t2: x.a.t2, score: x.a.score }));
+        go.forEach(x => logAdd({ kind: "stock", mkt: C.mk, side: x.q.side, sym: x.q.symbol, t: x.a.t, entry: x.a.entry, sl: x.a.sl, t1: x.a.t1, t2: x.a.t2, score: x.a.score }));
         scrNotify(S, go);
         S.evalP = logEvalStocks().catch(() => {});
       } else {
@@ -769,7 +808,7 @@
   const scrVisible = S => !!(S.view && S.view.offsetParent !== null);
   function scheduleScr(S) {
     clearTimeout(S.timer);
-    if (!scrVisible(S) || !marketOpen()) return;
+    if (!scrVisible(S) || !mOpen(MK[SCRS[S.w].mk])) return;
     S.timer = setTimeout(() => {
       if (!scrVisible(S)) return;                      // screen left (another tab / section)
       if (document.visibilityState === "visible") scan(S); else scheduleScr(S);
@@ -797,7 +836,8 @@
     renderScrProgress(S);
     const calls = S.list.filter(x => x.a && x.a.go), watch = S.list.filter(x => x.a && x.a.signal === "WATCH");
     const nUp = calls.filter(x => x.q.side === 1 && x.a.go === "now").length, nDn = calls.filter(x => x.q.side === -1 && x.a.go === "now").length;
-    if (!S.busy) q1(S, "stat").textContent = S.err ? "⚠️ " + S.err : S.at ? `${istHM(new Date(S.at))} · ${S.universe} ${fno || S.src === "SECURITIES IN F&O" ? "F&O" : S.src || "NIFTY 500"} · ${S.total} checked · ${nUp} ${fno ? "BUY CE" : "BUY"} · ${nDn} ${fno ? "BUY PE" : "SELL"} · Nifty ${S.nifty ? S.nifty.txt : NF}${marketOpen() ? "" : " · market closed"}` : "";
+    const mk = MK[SCRS[S.w].mk];
+    if (!S.busy) q1(S, "stat").textContent = S.err ? "⚠️ " + S.err : S.at ? `${istHM(new Date(S.at))}${mk.id === "us" ? " IST (" + mHM(mk, new Date(S.at)) + " ET)" : ""} · ${S.universe} ${fno || S.src === "SECURITIES IN F&O" ? "F&O" : S.src || "NIFTY 500"} · ${S.total} checked · ${nUp} ${fno ? "BUY CE" : "BUY"} · ${nDn} ${fno ? "BUY PE" : "SELL"} · ${mk.biasName} ${S.nifty ? S.nifty.txt : NF}${mOpen(mk) ? "" : " · market closed"}` : "";
     const card = r => {
       const a = r.a, q = r.q, o = r.opt, dn = q.side === -1;
       const chips = a.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${SHORT[x.k]}</span>`).join("");
@@ -818,28 +858,37 @@
     };
     const L = q1(S, "list");
     if (!S.at) { L.innerHTML = S.busy ? "" : `<div class="fnoMsg">${native() ? "🔎 Scan now" : "📱"}</div>`; return; }
-    L.innerHTML = (calls.length ? calls.map(card).join("") : `<div class="fnoMsg">No ${fno ? "F&O" : "intraday"} call right now</div>`) +
+    L.innerHTML = (calls.length ? calls.map(card).join("") : `<div class="fnoMsg">No ${fno ? "F&O" : S.w === "us" ? "USA" : "intraday"} call right now</div>`) +
       (watch.length ? `<div class="sHead">WATCH (${watch.length})</div>` + watch.map(card).join("") : "");
   }
   function scrRules(w) {
+    if (w === "us") return usRules();
     const c = SCR_CFG, C = SCRS[w], fno = w === "fno";
     return `Step 1 (NSE list, ${fno ? "all F&O stocks" : "NIFTY 500; when NSE does not give that list (tried once a day), all F&O stocks"}): up side = up today, above today's open, in the upper 40 % of today's range; down side = down today, below today's open, in the lower 40 %; the best ${C.per} of each side go on. ` +
       `Step 2 (Yahoo 15-min candles, 1 month): the 10 checks of the V5 PRO Intraday dashboard - VWAP, EMA 9/21, Supertrend 10,3 (these 3 are a must), RSI ${c.RSI_UP[0]}–${c.RSI_UP[1]}, MACD histogram positive and rising, above the opening-range high, above pivot, last candle volume ≥ ${c.RVOL_MIN}× the same time on earlier days (green candle), above the daily EMA 20, Nifty UP; the down side uses the mirror (below, RSI ${c.RSI_DN[0]}–${c.RSI_DN[1]}, red candle, Nifty DOWN). ` +
       `Call = ≥ ${c.SIGNAL_SCORE}/10 with the 3 musts (RSI not above ${c.RSI_MAX} / not below ${c.RSI_MIN}), ${c.WINDOW[0]}–${c.WINDOW[1]}; WATCH = 4–5. ` +
       (fno ? `F&O calls only: up side = BUY CE, down side = BUY PE - the ATM option of the nearest expiry (the next one when it expires today or tomorrow), entry = its last price, SL −${FNO_CFG.SL_PCT} %, T1 +${FNO_CFG.T1_PCT} %, T2 +${FNO_CFG.T2_PCT} % of the premium; options are read for the first ${C.optTop} calls. Tap a call for its option chain. `
-        : `Intraday share calls only: BUY = last candle high + 0.05 %, SL = ${c.ATR_MULT} × ATR(14) below; SELL (short) = last candle low − 0.05 %, SL = ${c.ATR_MULT} × ATR(14) above; T1 / T2 = 1R / 2R; square off by ${SQ_OFF}. A SELL needs intraday short selling (MIS) allowed for that share at your broker. `) +
+        : `Intraday share calls only: BUY = last candle high + 0.05 %, SL = ${c.ATR_MULT} × ATR(14) below; SELL (short) = last candle low − 0.05 %, SL = ${c.ATR_MULT} × ATR(14) above; T1 / T2 = 1R / 2R; square off by ${MK.in.sq}. A SELL needs intraday short selling (MIS) allowed for that share at your broker. `) +
       `Scan again every ${c.RESCAN_MIN} min while this tab is open; with 🔔 Background scan ON the app scans F&O and Intraday every ${c.RESCAN_MIN} min ${c.WINDOW[0]}–${c.WINDOW[1]} on weekdays with the app closed (each skipped when its tab scanned in the last 10 min) and adds the calls to their Log; a phone notification only for a new call scored 10/10 (once per stock per day). Delay of Yahoo data: NOT FOUND. A checklist, not a prediction; not investment advice.`;
+  }
+  function usRules() {
+    const c = SCR_CFG, u = MK.us, C = SCRS.us;
+    return `USA, all times New York (ET); the market is open ${u.open}–${u.close} ET (in India about 20:00–02:30 IST in winter, 19:00–01:30 IST in summer). ` +
+      `Step 1 (Yahoo, live): the day's Most Active + Day Gainers + Day Losers lists, shares of $5 and above; up side = up today, above today's open, in the upper 40 % of today's range; down side = the mirror; the best ${C.per} of each side go on. ` +
+      `Step 2 (Yahoo 15-min candles, 1 month): the same 10 checks as India, with the S&P 500 in place of Nifty (UP for BUY, DOWN for SELL). Call = ≥ ${c.SIGNAL_SCORE}/10 with VWAP, EMA 9/21, Supertrend (RSI not above ${c.RSI_MAX} / not below ${c.RSI_MIN}), ${u.win[0]}–${u.win[1]} ET; WATCH = 4–5. ` +
+      `BUY = last candle high + 0.05 %, SELL (short) = last candle low − 0.05 %; SL = ${c.ATR_MULT} × ATR(14); T1 / T2 = 1R / 2R; square off by ${u.sq} ET; prices in US $. A SELL needs short selling allowed at your broker. ` +
+      `Scan again every ${c.RESCAN_MIN} min while this tab is open; the 🔔 Background scan does not scan the USA (its alarm runs ${c.WINDOW[0]}–${c.WINDOW[1]} IST). Calls go in the Intraday Log; a phone notification only for a new call scored 10/10. Market holidays: NOT FOUND (not checked). Delay of Yahoo data: NOT FOUND. A checklist, not a prediction; not investment advice.`;
   }
   // buttons inside a Screener / Log view
   function actClick(w, e) {
     const b = e.target.closest("[data-act]"); if (!b) return false;
-    const a = b.dataset.act;
-    if (a === "scan") scan(SC[w]); else if (a === "bg") scrBgToggle(); else if (a === "logupd") logUpdate(w); else if (a === "logclr") logClear(w);
+    const a = b.dataset.act, lw = w === "us" ? "intra" : w;
+    if (a === "scan") scan(SC[w]); else if (a === "bg") scrBgToggle(); else if (a === "logupd") logUpdate(lw); else if (a === "logclr") logClear(lw);
     return true;
   }
 
   // ================= INTRADAY (Market → Intraday): Screener + Log =================
-  const ist = { open: false, tab: (() => { try { return localStorage.getItem("intraTab") === "log" ? "log" : "scr"; } catch (e) { return "scr"; } })() };
+  const ist = { open: false, tab: (() => { try { const t = localStorage.getItem("intraTab"); return t === "log" || t === "us" ? t : "scr"; } catch (e) { return "scr"; } })() };
   function intraRoot() {
     let r = $("intraRoot"); if (r) return r;
     const wrap = document.querySelector("#marketSubContent .mdWrap"); if (!wrap) return null;
@@ -848,7 +897,7 @@
     r.addEventListener("click", e => {
       const tab = e.target.closest("[data-itab]");
       if (tab) { ist.tab = tab.dataset.itab; try { localStorage.setItem("intraTab", ist.tab); } catch (x) {} intraRender(); intraTabOpened(); return; }
-      actClick("intra", e);
+      actClick(e.target.closest("#usScrView") ? "us" : "intra", e);
     });
     return r;
   }
@@ -857,21 +906,27 @@
     if (!native()) { r.innerHTML = `<div class="fnoMsg">${nativeOld() ? "📲 Update the Moltrix app: ☰ → Download Android App" : "📱 Intraday opens in the Moltrix Android app."}</div>`; return; }
     if (!r.dataset.built) {
       r.dataset.built = "1";
-      r.innerHTML = `<div class="fTabs"><button type="button" data-itab="scr">🔎 Screener</button><button type="button" data-itab="log">📒 Log</button></div>
-        <div id="intraScrView" class="hidden"></div><div id="intraLogView" class="hidden"></div>`;
-      SC.intra.view = $("intraScrView"); LV.intra.view = $("intraLogView");
+      r.innerHTML = `<div class="fTabs"><button type="button" data-itab="scr">🇮🇳 India</button><button type="button" data-itab="us">🇺🇸 USA</button><button type="button" data-itab="log">📒 Log</button></div>
+        <div id="intraScrView" class="hidden"></div><div id="usScrView" class="hidden"></div><div id="intraLogView" class="hidden"></div>`;
+      SC.intra.view = $("intraScrView"); SC.us.view = $("usScrView"); LV.intra.view = $("intraLogView");
     }
     r.querySelectorAll("[data-itab]").forEach(b => b.classList.toggle("on", b.dataset.itab === ist.tab));
     SC.intra.view.classList.toggle("hidden", ist.tab !== "scr");
+    SC.us.view.classList.toggle("hidden", ist.tab !== "us");
     LV.intra.view.classList.toggle("hidden", ist.tab !== "log");
-    if (ist.tab === "scr") renderScr(SC.intra); else renderLog("intra");
+    if (ist.tab === "scr") renderScr(SC.intra); else if (ist.tab === "us") renderScr(SC.us); else renderLog("intra");
   }
-  function intraTabOpened() { if (!native()) return; if (ist.tab === "scr") scrOpen(SC.intra); else { clearTimeout(SC.intra.timer); logUpdate("intra"); } }
+  function intraTabOpened() {
+    if (!native()) return;
+    if (ist.tab !== "scr") clearTimeout(SC.intra.timer);
+    if (ist.tab !== "us") clearTimeout(SC.us.timer);
+    if (ist.tab === "scr") scrOpen(SC.intra); else if (ist.tab === "us") scrOpen(SC.us); else logUpdate("intra");
+  }
   window.mzIntra = {
     show() { const r = intraRoot(); if (!r) return; ist.open = true; r.classList.remove("hidden"); intraRender(); intraTabOpened(); },
-    hide() { ist.open = false; clearTimeout(SC.intra.timer); const r = $("intraRoot"); if (r) r.classList.add("hidden"); },
-    refresh() { if (ist.tab === "log") logUpdate("intra"); else scan(SC.intra); },
-    _test: { scr: SC.intra, logLoad: () => logLoad("intra"), logSave: L => logSave("intra", L) }
+    hide() { ist.open = false; clearTimeout(SC.intra.timer); clearTimeout(SC.us.timer); const r = $("intraRoot"); if (r) r.classList.add("hidden"); },
+    refresh() { if (ist.tab === "log") logUpdate("intra"); else scan(ist.tab === "us" ? SC.us : SC.intra); },
+    _test: { scr: SC.intra, usScr: SC.us, logLoad: () => logLoad("intra"), logSave: L => logSave("intra", L) }
   };
 
   window.mzFno = {
@@ -883,7 +938,7 @@
     refresh() { if (state.tab === "scr") scan(SC.fno); else if (state.tab === "log") logUpdate("fno"); else refresh(true); },
     bgScan,
     _test: { scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad("fno"), logSave: L => logSave("fno", L), logEvalStock: evalStock, scr: SC.fno, intraScr: SC.intra,
-      intraScan: (bars, nb, side) => intra(bars, nb, side), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
+      intraScan: (bars, nb, side, mk) => intra(bars, nb, side, mk ? MK[mk] : MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); });
 })();
