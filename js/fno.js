@@ -32,6 +32,83 @@
   const native = () => !!(window.MoltrixApp && typeof MoltrixApp.mkGet === "function" && typeof MoltrixApp.mkTake === "function");
   const nativeOld = () => !!(window.MoltrixApp && !native());
 
+  // ---------- website relay (03-Dec-2026) ----------
+  // NSE blocks cloud servers and browsers, so only the phone app can scan. After every scan (in the app or the 🔔 Background
+  // scan) the phone saves the screeners' last results + both Logs to the signed-in user's OneDrive (app folder, scr_relay.json);
+  // the website (no MoltrixApp) shows them read-only: Screener + Log of F&O and Intraday (India / USA), no Option chain.
+  const RELAY_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/scr_relay.json:/content";
+  const RELAY_KEY = "scrRelayPacks", RELAY_EVERY = 120000;
+  const relay = { data: null, at: 0, busy: false, err: "", timer: 0 };
+  const relayMode = () => !window.MoltrixApp;
+  let bgMsal = null;
+  async function relayToken() {
+    if (typeof msalInstance !== "undefined" && msalInstance) {   // the Moltrix page (phone app or website) - silent only, never a sign-in page
+      if (typeof msalReady !== "undefined") { try { await msalReady; } catch (e) {} }
+      const a = (typeof account !== "undefined" && account) || msalInstance.getAllAccounts()[0];
+      if (!a) throw new Error("not signed in");
+      try { return (await msalInstance.acquireTokenSilent({ scopes: typeof graphScopes !== "undefined" ? graphScopes : ["Files.ReadWrite", "User.Read"], account: a })).accessToken; }
+      catch (e) { throw new Error("Microsoft sign-in needs renewing - reopen Moltrix"); }
+    }
+    // scr-bg.html (background scan): the app's own Microsoft sign-in, kept in this app's storage
+    if (!window.msal) throw new Error("Microsoft sign-in library not loaded");
+    if (!bgMsal) {
+      bgMsal = new msal.PublicClientApplication({ auth: { clientId: "0602bf34-628d-4364-97a9-ae6f0f2327ce", authority: "https://login.microsoftonline.com/common", redirectUri: location.origin + "/" },
+        cache: { cacheLocation: "localStorage" } });
+      await bgMsal.initialize();
+    }
+    const accs = bgMsal.getAllAccounts(); let id = ""; try { id = localStorage.getItem("lastSignedInAccountId") || ""; } catch (e) {}
+    const a = accs.find(x => x.homeAccountId === id) || accs[0];
+    if (!a) throw new Error("not signed in to Moltrix on this phone");
+    return (await bgMsal.acquireTokenSilent({ scopes: ["Files.ReadWrite", "User.Read"], account: a })).accessToken;
+  }
+  const relayPack = S => ({ at: S.at, universe: S.universe, src: S.src || "", total: S.total, err: S.err || "", nifty: S.nifty || null,
+    list: S.list.filter(x => x.a && (x.a.go || x.a.signal === "WATCH")).map(x => ({ q: x.q, a: x.a, opt: x.opt || null })) });
+  async function relayPush() {
+    if (!native()) return;
+    let P = {}; try { P = JSON.parse(localStorage.getItem(RELAY_KEY) || "{}") || {}; } catch (e) { P = {}; }
+    for (const w of ["fno", "intra", "us"]) { const S = SC[w]; if (S.at && S.at >= ((P[w] && P[w].at) || 0)) P[w] = relayPack(S); }
+    try { localStorage.setItem(RELAY_KEY, JSON.stringify(P)); } catch (e) {}
+    const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: logLoad("fno"), intra: logLoad("intra") } });
+    const tok = await relayToken();
+    const r = await fetch(RELAY_URL, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body });
+    if (!r.ok) throw new Error("OneDrive HTTP " + r.status);
+  }
+  let relayQ = 0;
+  function relayQueue() {
+    if (!native()) return;
+    clearTimeout(relayQ);
+    relayQ = setTimeout(() => relayPush().catch(e => mzErrAdd("Screener → website", String(e && e.message || e))), 2000);
+  }
+  async function relayLoad(force) {
+    if (!relayMode()) return;
+    clearTimeout(relay.timer);
+    const again = () => { relay.timer = setTimeout(() => { if (state.open || ist.open) relayLoad(true); }, RELAY_EVERY); };
+    if (relay.busy) return;
+    if (!force && relay.at && Date.now() - relay.at < RELAY_EVERY) { relayApply(); again(); return; }
+    relay.busy = true; relay.err = ""; relayApply();
+    try {
+      const tok = await relayToken();
+      const r = await fetch(RELAY_URL, { headers: { Authorization: "Bearer " + tok }, cache: "no-store" });
+      if (r.status === 404) { relay.data = null; relay.err = "📱 Nothing from the phone yet"; }
+      else if (!r.ok) throw new Error("OneDrive HTTP " + r.status);
+      else relay.data = await r.json();
+      relay.at = Date.now();
+    } catch (e) { relay.err = "⚠️ " + String(e && e.message || e); }
+    relay.busy = false; relayApply(); again();
+  }
+  function relayApply() {   // the phone's last results into the screeners, then draw what is open
+    const P = (relay.data && relay.data.packs) || {};
+    for (const w of ["fno", "intra", "us"]) Object.assign(SC[w], { at: 0, universe: 0, src: "", total: 0, err: "", nifty: null, list: [] }, P[w] || {}, { busy: false });
+    if (state.open) renderAll();
+    if (ist.open) intraRender();
+  }
+  function relayNote() {
+    if (relay.busy) return "📱 Loading the phone's results…";
+    if (relay.err && !relay.data) return relay.err;
+    const t = relay.data && relay.data.t;
+    return (t ? `📱 From the phone · saved ${istDate(new Date(t)) === istDate() ? "" : istDate(new Date(t)).split("-").reverse().join("-") + " "}${istHM(new Date(t))} IST` : "📱") + (relay.err ? " · " + relay.err : "");
+  }
+
   // ---------- requests through the Android app ----------
   const pend = new Map(); let seq = 0;
   window.mzMkDone = id => {
@@ -258,12 +335,13 @@
     r.addEventListener("click", e => {
       const tab = e.target.closest("[data-ftab]");
       if (tab) { state.tab = tab.dataset.ftab; try { localStorage.setItem("fnoTab", state.tab); } catch (x) {} renderAll();
+        if (relayMode()) { relayLoad(false); return; }
         clearTimeout(SC.fno.timer);
         if (state.tab === "scr") scrOpen(SC.fno);
         else if (state.tab === "log") logUpdate("fno"); else refresh(false); return; }
       if (actClick("fno", e)) return;
       if (e.target.closest("#gwTgl")) { gwToggle(); return; }
-      const row = e.target.closest("[data-scrsym]");
+      const row = !relayMode() && e.target.closest("[data-scrsym]");
       if (row) { state.sel = row.dataset.scrsym; state.tab = "chain"; renderAll(); refresh(false); window.scrollTo({ top: 0, behavior: "instant" }); return; }
       const chip = e.target.closest("[data-fsym]"); if (chip) { state.sel = chip.dataset.fsym; renderAll(); refresh(false); return; }
       if (e.target.id === "fnoStkGo") { const v = ($("fnoStk").value || "").trim().toUpperCase().replace(/[^A-Z0-9&-]/g, ""); if (v) { state.sel = v; renderAll(); refresh(false); } }
@@ -286,8 +364,20 @@
   }
   function renderAll() {
     const r = ensureRoot(); if (!r) return;
-    if (!native()) {
-      r.innerHTML = `<div class="fnoMsg">${nativeOld() ? "📲 Update the Moltrix app: ☰ → Download Android App" : "📱 F&amp;O opens in the Moltrix Android app."}</div>`;
+    if (nativeOld()) { r.innerHTML = `<div class="fnoMsg">📲 Update the Moltrix app: ☰ → Download Android App</div>`; return; }
+    if (relayMode()) {   // website: the phone's Screener + Log (the Option chain needs the phone)
+      if (state.tab === "chain") state.tab = "scr";
+      if (r.dataset.built !== "relay") {
+        r.dataset.built = "relay";
+        r.innerHTML = `<div class="fTabs"><button type="button" data-ftab="scr">🔎 Screener</button><button type="button" data-ftab="log">📒 Log</button></div>
+          <div class="fnoMsg relayNote" data-k="relay"></div><div id="fnoScrView" class="hidden"></div><div id="fnoLogView" class="hidden"></div>`;
+        SC.fno.view = $("fnoScrView"); LV.fno.view = $("fnoLogView");
+      }
+      r.querySelector('[data-k="relay"]').textContent = relayNote();
+      r.querySelectorAll("[data-ftab]").forEach(b => b.classList.toggle("on", b.dataset.ftab === state.tab));
+      $("fnoScrView").classList.toggle("hidden", state.tab !== "scr");
+      $("fnoLogView").classList.toggle("hidden", state.tab !== "log");
+      if (state.tab === "scr") renderScr(SC.fno); else renderLog("fno");
       return;
     }
     if (!r.dataset.built) {
@@ -397,7 +487,7 @@
   const mDay = (m, t) => mDate(m, new Date(t * 1000)), mSlot = (m, t) => mHM(m, new Date(t * 1000));
   const mTick = (m, v) => Math.round(v * (1 / m.tick)) / (1 / m.tick);
   const mkOf = e => MK[e && e.mkt === "us" ? "us" : "in"];
-  const logLoad = (w = "fno") => { try { return JSON.parse(localStorage.getItem(LOGS[w]) || "[]"); } catch (e) { return []; } };
+  const logLoad = (w = "fno") => { if (relayMode() && relay.data) return (relay.data.logs && relay.data.logs[w]) || []; try { return JSON.parse(localStorage.getItem(LOGS[w]) || "[]"); } catch (e) { return []; } };
   const logSave = (w, L) => { try { localStorage.setItem(LOGS[w], JSON.stringify(L.slice(-LOG_MAX))); } catch (e) {} };
   (function splitOldLog() {   // share signals saved before 03-Dec-2026 in the F&O log go to the Intraday log
     try {
@@ -494,7 +584,7 @@
     const X = LV[w]; renderLog(w);
     if (X.busy || !native()) return;
     X.busy = true; renderLog(w);
-    try { if (w === "fno") { await logRefreshOptions(); logCloseOptions(); } else await logEvalStocks(); } finally { X.busy = false; renderLog(w); }
+    try { if (w === "fno") { await logRefreshOptions(); logCloseOptions(); } else await logEvalStocks(); } finally { X.busy = false; renderLog(w); relayQueue(); }
   }
   function stats(list) {
     const done = list.filter(e => /^(SL|T1|T2|SQ OFF)$/.test(e.status));
@@ -524,9 +614,10 @@
     const item = e => `<div class="lRow"><b>${esc(e.sym)}${name(e)}</b><small>${esc(e.day.slice(5).split("-").reverse().join("-"))} ${esc(when(e))}</small>
       <span>${f2(e.entry)} · <span class="fNo">${f2(e.sl)}</span> · <span class="fOk">${f2(e.t1)} / ${f2(e.t2)}</span></span>
       <i class="${cls(e.status)}">${esc(e.status)}${e.r != null && /^(SL|T1|T2|SQ OFF)$/.test(e.status) ? ` ${e.r >= 0 ? "+" : ""}${e.r}R` : ""}</i></div>`;
-    v.innerHTML = `<div class="fBar"><button type="button" data-act="logupd" class="scrGo" ${LV[w].busy ? "disabled" : ""}>${LV[w].busy ? "…" : "⟳ Update results"}</button>
+    const rm = relayMode(), lb = rm ? relay.busy : LV[w].busy;
+    v.innerHTML = `<div class="fBar"><button type="button" data-act="logupd" class="scrGo" ${lb ? "disabled" : ""}>${lb ? "…" : rm ? "⟳ Reload" : "⟳ Update results"}</button>
         <span class="fStatus scrStat"><span>${L.length} calls</span><span class="mzInfoNote fRules" data-info-for="#${v.id} .scrStat">${esc(logRules(w))}</span></span>
-        <button type="button" data-act="logclr" class="scrGo" title="Clear">🗑</button></div>
+        ${rm ? "" : `<button type="button" data-act="logclr" class="scrGo" title="Clear">🗑</button>`}</div>
       ${LOG_PARTS[w].map(part).join("")}
       ${studyHtml(w, logLoad(w))}
       <div class="fBox"><div class="fHead">Calls</div>${L.slice(0, 80).map(item).join("") || "<small>-</small>"}</div>`;
@@ -775,6 +866,7 @@
   }
   const RANK = a => !a ? -1 : a.go === "now" ? 3 : a.go ? 2 : a.signal === "WATCH" ? 1 : 0;
   async function scan(S) {
+    if (relayMode()) { relayLoad(true); return; }
     if (S.busy || !native()) { renderScr(S); return; }
     const C = SCRS[S.w];
     clearTimeout(S.timer);
@@ -813,7 +905,7 @@
         S.evalP = logRefreshOptions().catch(() => {});
       }
     } catch (e) { S.err = e.message || String(e); mzErrAdd(C.name + " Screener", S.err); }
-    finally { S.busy = false; renderScr(S); scheduleScr(S); if (!S.bg && S.w === "fno") widgetPush(); }
+    finally { S.busy = false; renderScr(S); scheduleScr(S); if (!S.bg && S.w === "fno") widgetPush(); if (!S.bg) { if (S.evalP) S.evalP.then(relayQueue); else relayQueue(); } }
   }
   // background scan (Android app: ScrAlarm + ScrService open scr-bg.html every 15 min, 09:30-14:45 on weekdays): F&O, then Intraday
   const T_ = s => (typeof uiT === "function" ? uiT(s) : s);
@@ -844,7 +936,8 @@
       calls += w === "fno" ? S.list.filter(x => x.a && x.a.go === "now" && x.opt && x.opt.p).length : S.list.filter(x => x.a && x.a.go === "now" && x.a.entry).length;
     }
     if (!checked && !errs.length && skips.length) return { skip: skips.join(" · ") };
-    return { checked, buy: calls, err: errs.join(" · ") };
+    let web = "ok"; try { await relayPush(); } catch (e) { web = String(e && e.message || e); mzErrAdd("Screener → website", web); }   // the website's copy
+    return { checked, buy: calls, err: errs.join(" · "), web };
   }
   const scrVisible = S => !!(S.view && S.view.offsetParent !== null);
   function scheduleScr(S) {
@@ -871,7 +964,9 @@
       if (window.mzInfoAttach) window.mzInfoAttach(v);
     }
     const fno = S.w === "fno";
-    v.querySelector('[data-act="scan"]').disabled = S.busy;
+    const sb = v.querySelector('[data-act="scan"]');
+    sb.disabled = relayMode() ? relay.busy : S.busy;
+    if (relayMode()) sb.textContent = relay.busy ? "…" : "⟳ Reload";
     q1(S, "bg").innerHTML = scrBgHtml();
     q1(S, "prog").parentNode.classList.toggle("hidden", !S.busy);
     renderScrProgress(S);
@@ -898,7 +993,7 @@
         ${a.miss ? `<div class="sMiss">missing: ${esc(a.miss.join(", "))}</div>` : ""}</div>`;
     };
     const L = q1(S, "list");
-    if (!S.at) { L.innerHTML = S.busy ? "" : `<div class="fnoMsg">${native() ? "🔎 Scan now" : "📱"}</div>`; return; }
+    if (!S.at) { L.innerHTML = S.busy ? "" : `<div class="fnoMsg">${native() ? "🔎 Scan now" : relay.busy ? "…" : "📱 No scan from the phone yet" + (relay.err && !relay.data ? "" : " for this screener")}</div>`; return; }
     L.innerHTML = (calls.length ? calls.map(card).join("") : `<div class="fnoMsg">No ${fno ? "F&O" : S.w === "us" ? "USA" : "intraday"} call right now</div>`) +
       (watch.length ? `<div class="sHead">WATCH (${watch.length})</div>` + watch.map(card).join("") : "");
   }
@@ -924,6 +1019,7 @@
   function actClick(w, e) {
     const b = e.target.closest("[data-act]"); if (!b) return false;
     const a = b.dataset.act, lw = w === "us" ? "intra" : w;
+    if (relayMode()) { if (a === "scan" || a === "logupd") relayLoad(true); return true; }   // website: only Reload
     if (a === "scan") scan(SC[w]); else if (a === "bg") scrBgToggle(); else if (a === "logupd") logUpdate(lw); else if (a === "logclr") logClear(lw);
     return true;
   }
@@ -944,13 +1040,14 @@
   }
   function intraRender() {
     const r = intraRoot(); if (!r) return;
-    if (!native()) { r.innerHTML = `<div class="fnoMsg">${nativeOld() ? "📲 Update the Moltrix app: ☰ → Download Android App" : "📱 Intraday opens in the Moltrix Android app."}</div>`; return; }
+    if (nativeOld()) { r.innerHTML = `<div class="fnoMsg">📲 Update the Moltrix app: ☰ → Download Android App</div>`; return; }
     if (!r.dataset.built) {
       r.dataset.built = "1";
-      r.innerHTML = `<div class="fTabs"><button type="button" data-itab="scr">🇮🇳 India</button><button type="button" data-itab="us">🇺🇸 USA</button><button type="button" data-itab="log">📒 Log</button></div>
+      r.innerHTML = (relayMode() ? `<div class="fnoMsg relayNote" data-k="relay"></div>` : "") + `<div class="fTabs"><button type="button" data-itab="scr">🇮🇳 India</button><button type="button" data-itab="us">🇺🇸 USA</button><button type="button" data-itab="log">📒 Log</button></div>
         <div id="intraScrView" class="hidden"></div><div id="usScrView" class="hidden"></div><div id="intraLogView" class="hidden"></div>`;
       SC.intra.view = $("intraScrView"); SC.us.view = $("usScrView"); LV.intra.view = $("intraLogView");
     }
+    const rn = r.querySelector('[data-k="relay"]'); if (rn) rn.textContent = relayNote();
     r.querySelectorAll("[data-itab]").forEach(b => b.classList.toggle("on", b.dataset.itab === ist.tab));
     SC.intra.view.classList.toggle("hidden", ist.tab !== "scr");
     SC.us.view.classList.toggle("hidden", ist.tab !== "us");
@@ -958,6 +1055,7 @@
     if (ist.tab === "scr") renderScr(SC.intra); else if (ist.tab === "us") renderScr(SC.us); else renderLog("intra");
   }
   function intraTabOpened() {
+    if (relayMode()) { relayLoad(false); return; }
     if (!native()) return;
     if (ist.tab !== "scr") clearTimeout(SC.intra.timer);
     if (ist.tab !== "us") clearTimeout(SC.us.timer);
@@ -965,18 +1063,19 @@
   }
   window.mzIntra = {
     show() { const r = intraRoot(); if (!r) return; ist.open = true; r.classList.remove("hidden"); intraRender(); intraTabOpened(); },
-    hide() { ist.open = false; clearTimeout(SC.intra.timer); clearTimeout(SC.us.timer); const r = $("intraRoot"); if (r) r.classList.add("hidden"); },
-    refresh() { if (ist.tab === "log") logUpdate("intra"); else scan(ist.tab === "us" ? SC.us : SC.intra); },
+    hide() { ist.open = false; clearTimeout(SC.intra.timer); clearTimeout(SC.us.timer); if (!state.open) clearTimeout(relay.timer); const r = $("intraRoot"); if (r) r.classList.add("hidden"); },
+    refresh() { if (relayMode()) { relayLoad(true); return; } if (ist.tab === "log") logUpdate("intra"); else scan(ist.tab === "us" ? SC.us : SC.intra); },
     _test: { scr: SC.intra, usScr: SC.us, logLoad: () => logLoad("intra"), logSave: L => logSave("intra", L) }
   };
 
   window.mzFno = {
     show() { const r = ensureRoot(); if (!r) return; state.open = true; r.classList.remove("hidden"); renderAll();
+      if (relayMode()) { relayLoad(false); return; }
       if (!native()) return;
       if (state.tab === "scr") scrOpen(SC.fno);
       else if (state.tab === "log") logUpdate("fno"); else refresh(!Object.keys(state.data).length); },
-    hide() { state.open = false; clearTimeout(state.timer); clearTimeout(SC.fno.timer); const r = $("fnoRoot"); if (r) r.classList.add("hidden"); },
-    refresh() { if (state.tab === "scr") scan(SC.fno); else if (state.tab === "log") logUpdate("fno"); else refresh(true); },
+    hide() { state.open = false; clearTimeout(state.timer); clearTimeout(SC.fno.timer); if (!ist.open) clearTimeout(relay.timer); const r = $("fnoRoot"); if (r) r.classList.add("hidden"); },
+    refresh() { if (relayMode()) { relayLoad(true); return; } if (state.tab === "scr") scan(SC.fno); else if (state.tab === "log") logUpdate("fno"); else refresh(true); },
     bgScan,
     _test: { scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad("fno"), logSave: L => logSave("fno", L), logEvalStock: evalStock, scr: SC.fno, intraScr: SC.intra,
       intraScan: (bars, nb, side, mk) => intra(bars, nb, side, mk ? MK[mk] : MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
