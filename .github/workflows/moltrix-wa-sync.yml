@@ -134,14 +134,16 @@ jobs:
                   const vr = await fetch(BURL.replace(/:\/content$/, ":/versions"), { headers: { Authorization: "Bearer " + token } });
                   const vs = vr.ok ? ((await vr.json()).value || []) : [];
                   let got = 0, seen = 0;
-                  for (const v of vs.slice(0, 40)) {
+                  // a file with the history is far bigger (3600 points) - look only at those, newest first
+                  const big = vs.filter(v => (v.size || 0) > 40000).slice(0, 10);
+                  for (const v of big) {
                     seen++;
                     const c = await fetch(BURL.replace(/:\/content$/, ":/versions/" + encodeURIComponent(v.id) + "/content"), { headers: { Authorization: "Bearer " + token } });
                     if (!c.ok) continue;
                     let old = null; try { old = await c.json(); } catch (e) {}
                     if (hl(old) > hl(data)) { mergeHistories(data, old); got = hl(old); break; }
                   }
-                  console.log(`Bullion history: ${vs.length} older version(s) in OneDrive, ${seen} looked at, ` + (got ? `history taken back (${got} points)` : "none had a longer history"));
+                  console.log(`Bullion history: ${vs.length} older version(s) in OneDrive, ${big.length} big, ${seen} looked at, ` + (got ? `history taken back (${got} points)` : "none had a longer history"));
                 } catch (e) { console.log("Bullion history versions: " + e.message); }
               }
               console.log("Bullion page chart data: " + bullionSeriesInfo());
