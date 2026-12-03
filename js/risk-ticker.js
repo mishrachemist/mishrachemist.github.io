@@ -29,7 +29,7 @@
     box.classList.toggle("hidden", !shown || nav.classList.contains("hidden"));
     if (!shown) return;
     const sig = JSON.stringify([data.date, data.gate, data.items.map(x => x.evHi)]);
-    if (sig === lastSig) return;
+    if (sig === lastSig) { requestAnimationFrame(speed); return; }
     lastSig = sig;
     const parts = [`🌐 वैश्विक जोखिम समीक्षा · ${esc(dmy(data.date))}` + (data.pillar != null ? ` · जोखिम स्कोर ${esc(data.pillar)}/100` : "")];
     const g = gateHi(data.gate); if (g) parts.push(esc(g));
@@ -37,11 +37,21 @@
       (x.changed ? ` <span class="rkChg">⚠️ बदला ${esc(x.changed)}</span>` : "") + ` - ${esc(x.evHi)}`));
     const one = parts.map(p => `<span class="rkItem">${p}</span>`).join('<span class="rkSep" aria-hidden="true">✦</span>');
     run.innerHTML = `<span class="rkSet">${one}<span class="rkSep" aria-hidden="true">✦</span></span><span class="rkSet" aria-hidden="true">${one}<span class="rkSep">✦</span></span>`;
-    requestAnimationFrame(() => {   // speed: about 9 px per second (03-Dec-2026: 70, 28 and 16 were too fast to read), whatever the length
-      const w = run.firstElementChild ? run.firstElementChild.scrollWidth : 2000;
-      run.style.animationDuration = Math.max(150, Math.round(w / 9)) + "s";
-    });
+    requestAnimationFrame(speed);
   }
+  // speed: about 9 px per second, whatever the length (03-Dec-2026: 70, 28 and 16 were too fast to read). The width can
+  // only be measured while the line is on screen - in the phone app it was first drawn hidden (width 0), which gave
+  // the 150 s minimum for the whole long line, i.e. a fast run; so it is measured again each time it is shown.
+  let lastW = 0;
+  function speed() {
+    if (box.classList.contains("hidden")) return;
+    const w = run.firstElementChild ? run.firstElementChild.scrollWidth : 0;
+    if (!w || Math.abs(w - lastW) < 2) return;
+    lastW = w;
+    run.style.animationDuration = Math.max(60, Math.round(w / 9)) + "s";
+  }
+  if (window.ResizeObserver) new ResizeObserver(() => speed()).observe(run);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) requestAnimationFrame(speed); });
   async function load(force) {
     if (busy) return;
     const u = link();
