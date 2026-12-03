@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.03.4";
+  const VERSION = "2026.12.03.5";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -1072,6 +1072,143 @@
     return { vr: /^\(/.test(v2 || "(") ? vr : v2, missing: [] };
   }
 
+  /* ================= Check / Correct (03-Dec-2026): the date's production vouchers against the logsheet =================
+     Check (mode verify) only reads: every production voucher of the date is opened in Edit, its billet lines read, and Back
+     (nothing saved). Each ERP line is matched to its heat by the heat number in Batch / Ref No. Shown: lines that differ from
+     the logsheet, lines missing, extra lines (a heat not in the logsheet, or a heat that is also in another voucher).
+     Correct (mode fix, only after the user says yes) checks again and puts the UNAPPROVED vouchers right: wrong lines
+     filled again, missing lines added, extra lines deleted, every line re-checked, Update. Approved vouchers: only shown.
+     RM consumption is not touched. Heats not in any voucher are only shown (Production + RM enters them). */
+  let CAN_FIX = 0;
+  const heatKey = v => { const t = String(v || "").toUpperCase().replace(/\s+/g, ""), m = t.match(/(?:^|[^0-9])(\d+)\/(\d+)\/(\d+)/), f = t.match(/^F-([A-Z])-/);
+    return m ? `${f ? f[1] : ""}${+m[1]}/${+m[2]}/${+m[3]}` : t.replace(/[RC]$/, ""); };
+  const hkDig = x => x.replace(/^[A-Z](?=\d+\/)/, ""), hkFur = x => (x.match(/^([A-Z])(?=\d+\/)/) || [])[1] || "";
+  const sameHeat = (a, b) => !!a && !!b && hkDig(a) === hkDig(b) && (!hkFur(a) || !hkFur(b) || hkFur(a) === hkFur(b));
+  const lineDiff = (l, g) => [g.code !== l.code && `item ${g.code} (want ${l.code})`, g.godown !== "SMS2" && `godown "${g.godown}"`,
+    g.batch !== l.batch && `batch "${g.batch}" (want "${l.batch}")`, g.ref !== l.ref && `Ref "${g.ref}" (want "${l.ref}")`, g.um !== "PCS" && `UOM "${g.um}"`,
+    !near(g.pcs, l.pcs, 1e-9) && `${g.pcs} pcs (want ${l.pcs})`, !near(g.cf, l.cf, 1e-6) && `C/F ${g.cf} (want ${l.cf})`,
+    !near(g.mt, l.mt, 0.0005) && `MT ${g.mt} (want ${l.mt})`, g.st !== "R" && `stock type "${g.st || ""}"`].filter(Boolean).join(", ");
+  const gSig = g => [g.code, g.godown, g.batch, g.ref, g.um, g.pcs, g.cf, g.mt, g.st].join("|");
+  const gTxt = g => `${g.code} ${g.ref || g.batch} ${g.pcs} pcs = ${g.mt}`;
+  function pairUp(L, G) {
+    L = L.slice(); G = G.slice(); const fixes = []; let ok = 0;
+    for (const l of L.slice()) { const j = G.findIndex(g => !lineDiff(l, g)); if (j >= 0) { ok++; G.splice(j, 1); L.splice(L.indexOf(l), 1); } }
+    for (const l of L.slice()) {          // the same item: the line with the nearest pcs
+      let b = -1; G.forEach((g, j) => { if (g.code === l.code && (b < 0 || Math.abs(g.pcs - l.pcs) < Math.abs(G[b].pcs - l.pcs))) b = j; });
+      if (b >= 0) { fixes.push({ l, g: G[b] }); G.splice(b, 1); L.splice(L.indexOf(l), 1); }
+    }
+    while (L.length && G.length) fixes.push({ l: L.shift(), g: G.shift() });   // another item: the line is filled again in full
+    return { ok, fixes, adds: L, dels: G.map(g => ({ g, why: "not in the logsheet for this heat" })) };
+  }
+  // read every voucher, then decide per voucher what is right / to fix / to add / to delete
+  async function verifyRead(date, heats, log) {
+    const dvBox = panel().querySelector("#mzfDayVr"), dvIn = dvBox ? dvBox.value.trim().toUpperCase() : "";
+    let cands;
+    if (dvIn && dvIn !== "NEW") cands = [{ vr: dvIn, approved: Object.values(store(APPROVE_DONE_KEY)).includes(dvIn) }];
+    else { const f = await findDayVoucher(date, log); cands = f.open.map(x => ({ vr: x.vr, approved: false })).concat(f.approved.map(x => ({ vr: x.vr, approved: true }))); }
+    const vs = [];
+    for (const c of cands) {
+      if (STOP) throw new Error("Stopped by user");
+      try { await openVoucherForEdit(c.vr, backToListing, "Checked by Moltrix"); }
+      catch (e) { if (e.noRights || c.approved) { log(`   ${c.vr}${c.approved ? " (approved)" : ""}: could not be opened - not checked (${e.message})`, "err"); await backToListing(); continue; } throw e; }
+      try { prodDateIs(c.vr, date); } catch (e) { if (!e.wrongDate) throw e; log(`   ${c.vr} is of another production date - not this one`, "h"); await backToListing(); continue; }
+      await openTab("Production Received"); await waitFor(() => grid("Production Received"), 10000, "Production Received grid");
+      const hid = prodHiddenRows(); if (hid) throw Object.assign(new Error(`${c.vr}: ${hid} - send me a screenshot of the bottom of the Production Received grid`), { stopAll: true });
+      vs.push({ vr: c.vr, approved: c.approved, rows: prodRowsNow().filter(x => x.code).map(g => Object.assign({}, g, { tr: null })) });
+      await backToListing();
+    }
+    const H = heats.map(h => ({ h, key: heatKey((h.lines[0] || {}).batch || (h.lines[0] || {}).ref) }));
+    const heatOf = g => { const ks = [heatKey(g.batch), heatKey(g.ref)].filter(Boolean); return H.find(x => ks.some(k => sameHeat(k, x.key))) || null; };
+    vs.forEach(v => { v.byHeat = new Map(); v.stray = []; v.rows.forEach(g => { const x = heatOf(g); if (!x) v.stray.push(g); else { if (!v.byHeat.has(x)) v.byHeat.set(x, []); v.byHeat.get(x).push(g); } }); });
+    // a heat in more than one voucher: kept in the approved one, else the one where most of its lines are right
+    const keeper = new Map();
+    H.forEach(x => {
+      const has = vs.filter(v => v.byHeat.has(x)); if (!has.length) return;
+      const score = v => (v.approved ? 1000 : 0) + pairUp(x.h.lines, v.byHeat.get(x)).ok;
+      keeper.set(x, has.slice().sort((a, b) => score(b) - score(a))[0]);
+    });
+    vs.forEach(v => {
+      v.ok = 0; v.fixes = []; v.adds = []; v.dels = v.stray.map(g => ({ g, why: "its heat is not in the logsheet of " + date })); v.want = [];
+      v.byHeat.forEach((G, x) => {
+        if (keeper.get(x) !== v) { G.forEach(g => v.dels.push({ g, why: `heat ${x.h.heat} is also in ${keeper.get(x).vr}` })); return; }
+        const p = pairUp(x.h.lines, G); v.ok += p.ok; v.fixes.push(...p.fixes.map(f => Object.assign(f, { heat: x.h.heat }))); v.adds.push(...p.adds.map(l => ({ l, heat: x.h.heat })));
+        v.dels.push(...p.dels); v.want.push(...x.h.lines);
+      });
+      v.n = v.fixes.length + v.adds.length + v.dels.length;
+    });
+    const missing = H.filter(x => !keeper.has(x)).map(x => x.h.heat);
+    return { vs, missing };
+  }
+  function verifyReport(r, log) {
+    let can = 0;
+    r.vs.forEach(v => {
+      log(`${v.vr}${v.approved ? " (approved)" : ""}: ${v.rows.length} billet line(s) - ${v.ok} right${v.n ? `, ${v.n} to put right` : " ✓"}`, v.n ? "err" : "ok");
+      v.fixes.forEach(f => log(`   ✗ heat ${f.heat} · ${gTxt(f.g)}: ${lineDiff(f.l, f.g)}`, "err"));
+      v.adds.forEach(a => log(`   ✗ heat ${a.heat} · missing: ${a.l.code} ${a.l.ref} ${a.l.len} Mtr ${a.l.pcs} pcs = ${a.l.mt.toFixed(3)} MT`, "err"));
+      v.dels.forEach(d => log(`   ✗ extra line ${gTxt(d.g)} - ${d.why}`, "err"));
+      if (!v.n) return;
+      if (v.approved) log(`   ${v.vr} is approved - not changed (the ERP doesn't open an approved voucher in Edit)`, "err");
+      else if (!v.want.length) log(`   ${v.vr} has no heat of the logsheet - not changed (a voucher can't be left without lines; delete it in the ERP by hand)`, "err");
+      else can += v.n;
+    });
+    if (r.missing.length) log(`Not in any voucher: heat ${r.missing.join(", ")} - enter with Production + RM`, "err");
+    return can;
+  }
+  async function fixVoucher(v, log) {
+    await openVoucherForEdit(v.vr, backToListing, "Corrected by Moltrix (checked with the logsheet)"); prodDateIs(v.vr, data.date);
+    await openTab("Production Received");
+    const pf = await waitFor(() => grid("Production Received"), 10000, "Production Received grid");
+    const now = prodRowsNow().filter(x => x.code);
+    if (now.map(gSig).sort().join("\n") !== v.rows.map(gSig).sort().join("\n")) throw new Error(`${v.vr} changed since the check - press Check again`);
+    const rowOf = g => prodRowsNow().find(x => gSig(x) === gSig(g));
+    for (const f of v.fixes) {
+      const g = rowOf(f.g); if (!g) throw new Error(`line ${gTxt(f.g)} not found again`);
+      await activate(g.tr); await fillProdLine(g.tr, f.l, f.g.code === f.l.code && f.g.godown === "SMS2");
+      log(`   heat ${f.heat} · ${f.l.code} ${f.l.ref} ${f.l.pcs} pcs = ${f.l.mt.toFixed(3)} MT ✓ (was: ${lineDiff(f.l, f.g)})`, "ok");
+    }
+    for (const a of v.adds) {
+      const nl = await lineRow(pf, a.l.code); await fillProdLine(nl.tr, a.l, nl.copied);
+      log(`   heat ${a.heat} · added ${a.l.code} ${a.l.ref} ${a.l.pcs} pcs = ${a.l.mt.toFixed(3)} MT ✓`, "ok");
+    }
+    for (const d of v.dels) {
+      const g = rowOf(d.g); if (!g) throw new Error(`extra line ${gTxt(d.g)} not found again`);
+      await deleteRow(grid("Production Received"), g.tr); log(`   removed ${gTxt(d.g)} ✓`, "ok");
+    }
+    await checkProd(v.want);
+    log(`   all ${v.want.length} billet lines re-checked ✓`, "ok");
+    const v2 = await save(/^Update$/);
+    return /^\(/.test(v2 || "(") ? v.vr : v2;
+  }
+  async function startVerify(fix) {
+    if (MZF.busy || !data) return;
+    keepAwake(true); MZF.busy = true; STOP = false; CAN_FIX = 0; COPY_OFF = false; SPEED = 1;
+    const t0 = Date.now(), heats = data.heats.filter(h => h.lines && h.lines.length);
+    log(`${fix ? "Correct" : "Check"} production of ${data.date}: logsheet ${heats.length} heat(s), ${heats.reduce((x, h) => x + h.lines.length, 0)} billet line(s)`, "h");
+    let done = 0, todo = 0;
+    try {
+      await backToListing();
+      const r = await verifyRead(data.date, heats, log);
+      if (!r.vs.length) log(`No production voucher of ${data.date} in the ERP - nothing to check (enter with Production + RM)`, "err");
+      CAN_FIX = verifyReport(r, log);
+      if (fix) {
+        const go = r.vs.filter(v => v.n && !v.approved && v.want.length); todo = go.length;
+        for (const v of go) {
+          if (STOP) break;
+          log(`Correcting ${v.vr} ...`, "h");
+          try { const vr = await fixVoucher(v, log); done++; log(`   updated ${vr}`, "ok"); }
+          catch (e) { log(`   ✗ ${e.message}${whereOf(e)} - ${v.vr} was NOT updated`, "err"); try { await backToListing(); } catch (e2) {} }
+        }
+        CAN_FIX = 0;
+        log(`Finished: ${done} of ${todo} voucher(s) corrected in ${Math.round((Date.now() - t0) / 1000)} s.`, "h");
+      } else log(CAN_FIX ? `Finished: check - ${CAN_FIX} difference(s) can be put right - press ✔ Correct` : `Finished: check - nothing to correct (${Math.round((Date.now() - t0) / 1000)} s)`, CAN_FIX ? "err" : "ok");
+    } catch (e) {
+      log(`✗ ${e.message}${whereOf(e)} - nothing was changed${fix && done ? " after the vouchers updated above" : ""}`, "err");
+      try { await backToListing(); } catch (e2) {}
+      if (fix) log(`Finished: ${done} of ${Math.max(todo, done + 1)} voucher(s) corrected.`, "h");
+    }
+    keepAwake(false); MZF.busy = false; STOP = false; renderData();
+  }
+
   // Approve: Production Entry Listing → the voucher's row → ✓ in the toolbar → the voucher opens with Approve / Back → Approve
   async function approveVoucher(vr) {
     await backToListing();
@@ -1903,7 +2040,7 @@
       else if (a === "load") loadPasted(p.querySelector("#mzfPasteBox").value);
       else if (a === "pcview") pcView(!pcViewOn());
       else if (a === "min") { const sm = p.dataset.min !== "1"; p.dataset.min = sm ? "1" : ""; ["#mzfBody", "#mzfLog", "#mzfPaste"].forEach(q => { const e = p.querySelector(q); if (e) e.style.display = sm ? "none" : (q === "#mzfPaste" ? "none" : ""); }); }
-      else if (a === "open") openApp(); else if (a === "stop") { STOP = true; log("Stopping after the current step…", "err"); } else if (a === "x") { if (!MZF.busy) p.remove(); } else if (a === "start") start(); });
+      else if (a === "open") openApp(); else if (a === "stop") { STOP = true; log("Stopping after the current step…", "err"); } else if (a === "x") { if (!MZF.busy) p.remove(); } else if (a === "start") start(); else if (a === "fix") { if (confirm("Put the differences right in the ERP now (the vouchers are updated)?")) startVerify(true); } });
     p.querySelector("#mzfSpeed").addEventListener("change", e => { try { localStorage.setItem("mzfSpeed", e.target.value); } catch (x) {} });
     document.body.appendChild(p); return p;
   }
@@ -2051,6 +2188,17 @@
          <span style="color:#8ea3c4;font-size:11px"> Start on the Production QC screen. Keep this tab in front.</span></div>`;
       return;
     }
+    if (mode === "verify" || mode === "fix") {
+      const dv = dayVrOf(data.date);
+      b.innerHTML = `<div style="margin-bottom:6px"><b>${data.date}</b> · Check the production vouchers against the logsheet (billet lines)${mode === "fix" ? " and put them right" : " - only reads, nothing is changed"}</div>` +
+        data.heats.map(h => `<div style="margin:1px 0">Heat ${h.heat} · ${h.lines.length} line(s) · ${h.lines.reduce((x, l) => x + l.pcs, 0)} pcs · ${h.mt.toFixed(3)} MT</div>`).join("") +
+        `<div style="margin-top:8px;padding:6px 8px;border:1px solid #2b3d5c;border-radius:6px">Voucher of ${data.date}:
+          <input id="mzfDayVr" value="${dv}" placeholder="blank - every voucher of the date" style="width:150px;background:#0a1526;color:#e8eef8;border:1px solid #3a4f73;border-radius:4px;padding:2px 6px"></div>` +
+        `<div style="margin-top:8px"><button data-a="start" style="background:#d4a017;color:#10213a;border:0;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer">${mode === "fix" ? "✔ Correct" : "🔍 Check"}</button>` +
+        (mode === "verify" && CAN_FIX ? ` <button data-a="fix" style="background:#2fae5f;color:#fff;border:0;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer">✔ Correct (${CAN_FIX})</button>` : "") +
+        `<span style="color:#8ea3c4;font-size:11px"> Start on Production Entry Listing. Approved vouchers are only checked, not changed.</span></div>`;
+      return;
+    }
     // 28-Nov-2026: ONE production voucher per date - production, Add RM (the day's total) and Approve all work on it
     const all = mode === "cons" || mode === "approve";
     b.innerHTML = `<div style="margin-bottom:6px"><b>${data.date}</b> · ${mode === "full" ? "ONE voucher per date: the ticked heats' billet lines (+ one RM line of 0.001 MT in a new voucher; the day's consumption with Add RM later)" : mode === "cons" ? "Add RM: the TOTAL consumption of all heats of the date into the date's voucher" : mode === "approve" ? "Approve the date's production voucher" : "Production only - ONE voucher per date"}</div>` +
@@ -2101,6 +2249,7 @@
   async function start() {
     if (MZF.busy || !data) return;
     if (data.mode === "indent" || data.mode === "req") return startIrq();
+    if (data.mode === "verify" || data.mode === "fix") return startVerify(data.mode === "fix");
     const m2m = data.mode === "m2m", trialBox = panel().querySelector("#mzfTrial"), trial = (m2m || data.mode === "qc") && !!(trialBox && trialBox.checked), dry0 = window.MZF_DRY;
     let picked = [...panel().querySelectorAll("#mzfBody input[type=checkbox][data-i]")].filter(c => c.checked).map(c => data.heats[+c.dataset.i]);
     if (!picked.length) { log("No heat selected.", "err"); return; }
@@ -2234,7 +2383,7 @@
     appWin = ev.source || appWin; takeData(ev.data.payload, "");
   });
   // phone: Moltrix "Copy for ERP" puts  MOLTRIX-ERP1 {json}  on the clipboard; it is pasted into the panel
-  const MODES = ["full", "prod", "cons", "approve", "qc", "m2m", "indent", "req"];
+  const MODES = ["full", "prod", "cons", "approve", "qc", "m2m", "indent", "req", "verify", "fix"];
   function loadPasted(t) {
     t = String(t || "").trim();
     const m = t.match(/^MOLTRIX-ERP1\s+([\s\S]+)$/);
@@ -2248,7 +2397,7 @@
   let busy0 = false, peekT = 0, over = false;
   const dim = () => { const p = document.getElementById("mzfPanel"); if (!p) return;
     p.style.opacity = busy0 && !over && Date.now() > peekT ? "0.2" : "1"; };
-  window.MZF = { VERSION, events: MZF_EVENTS, get busy() { return busy0; }, set busy(v) { busy0 = !!v; dim(); }, show() { panel(); renderData(); }, _t: { newVoucher, listingRows, prodHiddenRows, waitFor, hasWorker: () => !!TW, rafPatch, lineRow, realRows, addConsumption, fillRm, backToListing, log, setData(d) { data = d; renderData(); }, debug(on) { DEBUG = on; dbgT = Date.now(); },
+  window.MZF = { VERSION, events: MZF_EVENTS, get canFix() { return CAN_FIX; }, get busy() { return busy0; }, set busy(v) { busy0 = !!v; dim(); }, show() { panel(); renderData(); }, _t: { newVoucher, listingRows, prodHiddenRows, waitFor, hasWorker: () => !!TW, rafPatch, lineRow, realRows, addConsumption, fillRm, backToListing, log, setData(d) { data = d; renderData(); }, debug(on) { DEBUG = on; dbgT = Date.now(); },
     grid, realRows, addRow, activate, fillProdLine, fillRmLine, alertBox, lov, pickLov, field, cell, newQc, qcFill, qcAddRest, backToQcListing, qcPickBatch, qcRowsNow, screenTitle,
     newIrq, irqAddItem, backToIrqListing, ngPick, irqGridRows, irqDefaults, loadPasted, doAction, formOpen, onListing, newM2m, backToM2mListing, m2mIssueLine, m2mRecvLine, m2mRowsNow, closeAlert } };
   panel(); renderData();
