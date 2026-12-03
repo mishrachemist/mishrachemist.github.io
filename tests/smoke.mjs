@@ -160,6 +160,16 @@ const NATIVE_MOCK = (today) => {
   await p.evaluate(() => document.querySelector('[data-itab="log"]').click()); await p.waitForTimeout(1500);
   const ilg = await p.evaluate(() => (document.getElementById("intraLogView") || {}).textContent || "");
   if (!/India · BUY/.test(ilg) || !/USA · SELL/.test(ilg)) fails.push("B: intraday log view");
+  // 📊 Study: closed calls with their checks
+  const st = await p.evaluate(async () => {
+    const t = Math.floor(Date.parse("2026-11-19T05:00:00Z") / 1000), L = [];
+    for (let i = 0; i < 24; i++) L.push({ key: "k" + i, kind: "stock", mkt: i % 3 ? "in" : "us", side: i % 4 ? 1 : -1, sym: "S" + i, day: "2026-11-19", t: t + i * 900, entry: 100, sl: 99, t1: 101, t2: 102,
+      status: ["SL", "T1", "T2", "SQ OFF"][i % 4], r: [-1, 1, 2, 0.3][i % 4], final: true, score: 6 + (i % 5), ck: { vwap: 1, ema: 1, st: 1, rsi: i % 2, macd: i % 3 ? 1 : 0, nifty: null }, rsi: 56 + i % 18, rv: 1 + (i % 4) * 0.6, risk: 0.3 + (i % 5) * 0.4 });
+    mzIntra._test.logSave(L);
+    document.querySelector('[data-itab="scr"]').click(); await new Promise(r => setTimeout(r, 300)); document.querySelector('[data-itab="log"]').click(); await new Promise(r => setTimeout(r, 1500));
+    return (document.getElementById("intraLogView") || {}).textContent || "";
+  });
+  if (!/Study/.test(st) || !/Each check/.test(st) || !/RSI ✗/.test(st) || !/Entry time/.test(st)) fails.push("B: intraday study view " + st.slice(0, 200));
   errs.forEach(e => fails.push("B: " + e));
   await p.evaluate(() => document.querySelector('[data-itab="us"]').click()); await p.waitForTimeout(6000);
   const us = await p.evaluate(() => { const S = mzIntra._test.usScr, v = document.getElementById("usScrView"); return { u: S.universe, n: S.list.length, err: S.err, src: S.src, vis: !!v && !v.classList.contains("hidden"), txt: (v && v.textContent || "").slice(0, 200) }; });

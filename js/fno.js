@@ -213,7 +213,8 @@
     if (withTrend) { try { d.tr = trendOf(await yahoo(ySym(sym)), isIndex(sym)); } catch (e) { d.tr = null; } }
     d.sig = signal(ch, a, d.tr);
     logWatchOptions(sym, ch);
-    if (d.sig.sl && /^BUY (CE|PE)$/.test(d.sig.signal)) logAdd({ kind: "opt", sym, exp, strike: d.sig.strike, type: d.sig.type, t: Math.floor(Date.now() / 1000), entry: d.sig.prem, sl: d.sig.sl, t1: d.sig.t1, t2: d.sig.t2 });
+    if (d.sig.sl && /^BUY (CE|PE)$/.test(d.sig.signal)) logAdd({ kind: "opt", src: "chain", sym, exp, strike: d.sig.strike, type: d.sig.type, t: Math.floor(Date.now() / 1000), entry: d.sig.prem, sl: d.sig.sl, t1: d.sig.t1, t2: d.sig.t2,
+      score: d.sig.best.pass, of: d.sig.best.chk.length, ck: ckOf(d.sig.best.chk), pcr: d.a.pcr, dte: dte(exp) });
     state.data[sym] = d;
     return d;
   }
@@ -382,7 +383,7 @@
   // order (SL and a target in the same candle = SL, so results never look better than they were), squared off at 15:15.
   // Options: NSE gives no premium candles here, so the premium is checked each time its chain is read (F&O screen, Screener
   // scan, ⟳ Update results, background scan).
-  const LOGS = { fno: "fnoSigLog", intra: "intraSigLog" }, LOG_MAX = 400, PEND_CANDLES = 3;
+  const LOGS = { fno: "fnoSigLog", intra: "intraSigLog" }, LOG_MAX = 1000, PEND_CANDLES = 3;
   // markets of the share screeners (03-Dec-2026): India (NSE) and USA (Yahoo); times on each market's own clock
   const MK = {
     in: { id: "in", tz: "Asia/Kolkata", open: "09:15", close: "15:30", win: ["09:30", "14:45"], sq: "15:15", sfx: ".NS", tick: 0.05, bias: "^NSEI", biasName: "Nifty", lbl: "" },
@@ -406,6 +407,10 @@
       localStorage.setItem("sigLogSplit", "1");
     } catch (e) {}
   })();
+  (function freshStart() {   // 03-Dec-2026 (the user's choice): both logs emptied once - the study starts with the new rules only
+    try { if (localStorage.getItem("sigLogFresh") === "2026-12-03") return; logSave("fno", []); logSave("intra", []); localStorage.setItem("sigLogFresh", "2026-12-03"); } catch (e) {}
+  })();
+  const ckOf = chk => Object.fromEntries((chk || []).map(x => [x.k || x.name, x.ok === true ? 1 : x.ok === false ? 0 : null]));   // what each check said, for the 📊 Study
   function logAdd(e) {
     if (!e.entry || !e.sl || e.entry === e.sl) return;
     const w = e.kind === "opt" ? "fno" : "intra", L = logLoad(w), day = e.kind === "opt" ? istDate(new Date(e.t * 1000)) : mDay(mkOf(e), e.t);
@@ -523,8 +528,44 @@
         <span class="fStatus scrStat"><span>${L.length} calls</span><span class="mzInfoNote fRules" data-info-for="#${v.id} .scrStat">${esc(logRules(w))}</span></span>
         <button type="button" data-act="logclr" class="scrGo" title="Clear">🗑</button></div>
       ${LOG_PARTS[w].map(part).join("")}
+      ${studyHtml(w, logLoad(w))}
       <div class="fBox"><div class="fHead">Calls</div>${L.slice(0, 80).map(item).join("") || "<small>-</small>"}</div>`;
     if (window.mzInfoAttach) window.mzInfoAttach(v);
+  }
+  // ---------- 📊 Study: which checks, scores, times and sides really worked (closed calls only) ----------
+  const STUDY_MIN = 20;   // fewer closed calls than this in a row = too few to judge
+  const CK_NAME = { vwap: "VWAP", ema: "EMA 9/21", st: "Supertrend", rsi: "RSI", macd: "MACD", orb: "Opening range", piv: "Pivot", rvol: "Volume", d20: "Daily EMA 20", nifty: "Nifty / S&P" };
+  const slotOf = e => { const hm = e.kind === "opt" ? istHM(new Date(e.t * 1000)) : mSlot(mkOf(e), e.t), us = e.mkt === "us";
+    const S = us ? [["10:30", "09:45–10:30"], ["12:00", "10:30–12:00"], ["13:30", "12:00–13:30"], ["99", "13:30–15:15"]] : [["10:30", "09:30–10:30"], ["12:00", "10:30–12:00"], ["13:30", "12:00–13:30"], ["99", "13:30–14:45"]];
+    return (S.find(x => hm < x[0]) || S[S.length - 1])[1] + (us ? " ET" : ""); };
+  function studyHtml(w, L) {
+    const done = L.filter(e => /^(SL|T1|T2|SQ OFF)$/.test(e.status));
+    const expd = L.filter(e => e.status === "EXPIRED").length;
+    const head = `<div class="fHead">📊 Study <small>${done.length} closed call(s)${w === "intra" ? ` · ${expd} EXPIRED (entry not reached)` : ""}</small></div>`;
+    if (!done.length) return `<div class="fBox">${head}<small>No closed call yet - the study fills as calls close (⟳ Update results).</small></div>`;
+    const pct = x => x === null ? "-" : x.toFixed(0) + " %";
+    const row = (name, list) => { const s = stats(list), few = s.n < STUDY_MIN;
+      return `<tr${few ? ' style="opacity:.55"' : ""}><td>${esc(name)}</td><td>${s.n}</td><td class="fOk">${pct(s.t1)}</td><td class="fNo">${pct(s.sl)}</td><td>${s.avgR === null ? "-" : (s.avgR >= 0 ? "+" : "") + s.avgR.toFixed(2)}</td></tr>`; };
+    const table = (title, rows) => rows.length ? `<div class="fSub">${title}</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Closed</th><th>T1+</th><th>SL</th><th>Avg R</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>` : "";
+    const groups = (key) => { const m = new Map(); done.forEach(e => { const k = key(e); if (k === undefined || k === null) return; if (!m.has(k)) m.set(k, []); m.get(k).push(e); }); return [...m.entries()]; };
+    const out = [];
+    out.push(table("All", [row("All closed calls", done)]));
+    if (w === "fno") out.push(table("Where from", groups(e => e.src === "scr" ? "Screener" : "Option chain").map(([k, l]) => row(k, l))));
+    else out.push(table("Market", groups(e => e.mkt === "us" ? "🇺🇸 USA" : "🇮🇳 India").map(([k, l]) => row(k, l))));
+    out.push(table("Side", groups(e => e.kind === "opt" ? "BUY " + e.type : e.side === -1 ? "SELL" : "BUY").map(([k, l]) => row(k, l))));
+    out.push(table("Score", groups(e => e.score == null ? null : e.score + "/" + (e.of || 10)).sort((a, b) => parseInt(b[0]) - parseInt(a[0])).map(([k, l]) => row(k, l))));
+    out.push(table("Entry time", groups(slotOf).sort((a, b) => a[0] < b[0] ? -1 : 1).map(([k, l]) => row(k, l))));
+    // every check: calls where it was ✓ against calls where it was ✗ (the 3 musts are always ✓ in a share / Screener call)
+    const keys = [...new Set([].concat(...done.map(e => Object.keys(e.ck || {}))))];
+    const ckRows = []; keys.forEach(k => { const y = done.filter(e => e.ck && e.ck[k] === 1), n = done.filter(e => e.ck && e.ck[k] === 0);
+      if (!n.length) return; const nm = CK_NAME[k] || k; ckRows.push(row(nm + " ✓", y), row(nm + " ✗", n)); });
+    out.push(table("Each check (✓ / ✗ at the call)", ckRows));
+    if (w === "intra") {
+      out.push(table("RSI at the call", groups(e => e.rsi == null ? null : (e.side === -1 ? (e.rsi < 30 ? "< 30" : e.rsi < 35 ? "30–35" : e.rsi < 40 ? "35–40" : "40–45") : (e.rsi < 60 ? "55–60" : e.rsi < 65 ? "60–65" : e.rsi < 70 ? "65–70" : "70–75")) + (e.side === -1 ? " (SELL)" : " (BUY)")).sort((a, b) => a[0] < b[0] ? -1 : 1).map(([k, l]) => row(k, l))));
+      out.push(table("Volume at the call (× usual)", groups(e => e.rv == null ? null : e.rv < 1 ? "< 1×" : e.rv < 1.5 ? "1–1.5×" : e.rv < 2.5 ? "1.5–2.5×" : "≥ 2.5×").map(([k, l]) => row(k, l))));
+      out.push(table("Risk (SL distance)", groups(e => e.risk == null ? null : e.risk < 0.5 ? "< 0.5 %" : e.risk < 1 ? "0.5–1 %" : e.risk < 2 ? "1–2 %" : "≥ 2 %").map(([k, l]) => row(k, l))));
+    } else out.push(table("Days to expiry", groups(e => e.dte == null ? null : e.dte <= 2 ? "0–2" : e.dte <= 7 ? "3–7" : e.dte <= 15 ? "8–15" : "> 15").map(([k, l]) => row(k, l))));
+    return `<div class="fBox">${head}${out.join("")}<small>Greyed rows: fewer than ${STUDY_MIN} closed calls - too few to judge. T1+ = T1 or T2 reached; Avg R = average profit / risk. Only calls made from 03-Dec-2026 (new rules) are counted.</small></div>`;
   }
   function logRules(w) {
     const end = `T1+ = T1 or T2 reached. R = profit / risk (SL −1R, T1 +1R, T2 +2R). Before brokerage and tax. Saved on this device (included in Backup & Restore).`;
@@ -672,7 +713,7 @@
     add("nifty", "Nifty", nb ? (up ? nb.up : nb.dn) : null, nb ? nb.txt : NF);
     const score = chk.filter(x => x.ok === true).length, must = ["vwap", "ema", "st"].every(k => chk.find(x => x.k === k).ok === true);
     const hm = mHM(m), today = T.d === mDate(m), inWin = today && mOpen(m) && hm >= m.win[0] && hm <= m.win[1];
-    const out = { side: s, chk, score, last: last.c, at: mSlot(m, last.t + C.TF), t: last.t + C.TF, today, rsi, go: null };
+    const out = { side: s, chk, score, last: last.c, at: mSlot(m, last.t + C.TF), t: last.t + C.TF, today, rsi, rv, go: null };
     const extreme = rsi !== null && (up ? rsi > C.RSI_MAX : rsi < C.RSI_MIN);
     if (score >= C.SIGNAL_SCORE && must && !extreme) {
       out.go = inWin ? "now" : "later";
@@ -756,7 +797,7 @@
       S.list = out; S.at = Date.now(); renderScr(S);
       if (S.w !== "fno") {
         const go = out.filter(x => x.a && x.a.go === "now" && x.a.entry);
-        go.forEach(x => logAdd({ kind: "stock", mkt: C.mk, side: x.q.side, sym: x.q.symbol, t: x.a.t, entry: x.a.entry, sl: x.a.sl, t1: x.a.t1, t2: x.a.t2, score: x.a.score }));
+        go.forEach(x => logAdd({ kind: "stock", mkt: C.mk, side: x.q.side, sym: x.q.symbol, t: x.a.t, entry: x.a.entry, sl: x.a.sl, t1: x.a.t1, t2: x.a.t2, score: x.a.score, ck: ckOf(x.a.chk), rsi: x.a.rsi, rv: x.a.rv, ch: x.q.ch, risk: x.a.riskPct }));
         scrNotify(S, go);
         S.evalP = logEvalStocks().catch(() => {});
       } else {
@@ -765,7 +806,7 @@
         for (const r of want) {
           try { r.opt = await optFor(r.q.symbol, r.q.side); } catch (e) { r.opt = { err: e.message }; }
           if (r.a.go === "now" && r.opt && r.opt.p && r.opt.sl)
-            logAdd({ kind: "opt", src: "scr", sym: r.q.symbol, exp: r.opt.exp, strike: r.opt.k, type: r.opt.type, t: Math.floor(Date.now() / 1000), entry: r.opt.p, sl: r.opt.sl, t1: r.opt.t1, t2: r.opt.t2, score: r.a.score });
+            logAdd({ kind: "opt", src: "scr", sym: r.q.symbol, exp: r.opt.exp, strike: r.opt.k, type: r.opt.type, t: Math.floor(Date.now() / 1000), entry: r.opt.p, sl: r.opt.sl, t1: r.opt.t1, t2: r.opt.t2, score: r.a.score, ck: ckOf(r.a.chk), rsi: r.a.rsi, rv: r.a.rv, ch: r.q.ch, dte: dte(r.opt.exp) });
           renderScr(S);
         }
         scrNotify(S, want.filter(r => r.a.go === "now" && r.opt && r.opt.p));
