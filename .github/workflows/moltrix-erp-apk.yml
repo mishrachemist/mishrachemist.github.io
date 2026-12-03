@@ -66,7 +66,7 @@ jobs:
 
       - name: Keep the APK of a branch build (not put on the release)
         if: github.ref != 'refs/heads/main'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: MoltrixERP-test
           path: android-erp/app/build/outputs/apk/release/app-release.apk
