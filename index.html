@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://get.geojs.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "fbe4508c79"; const APP_BUILT = "2026.12.03.2228";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "50a3290af2"; const APP_BUILT = "2026.12.03.2308";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -3227,6 +3227,21 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   .bxCert.silver .bxSeal{ filter:drop-shadow(0 3px 4px rgba(0,0,0,.3)); }
   .bxCt{ font-family:ui-monospace,'SFMono-Regular',Menlo,Consolas,monospace; font-size:11px; color:#3a4a42; margin-top:12px; max-width:70%; }
   body.dark-mode .bxCert{ box-shadow:0 6px 18px rgba(0,0,0,.5); }
+  /* 03-Dec-2026: compact rate cards, half the height - name / unit / time on the left, rate and change on the right */
+  .bxCert{ padding:5px !important; }
+  .bxCi.bxK{ display:flex !important; align-items:center; gap:10px; padding:7px 12px !important; }
+  .bxK .bxRos, .bxCert .bxRos{ width:14px !important; height:14px !important; }
+  .bxK .bxSeal{ position:static !important; flex:0 0 auto; width:34px !important; filter:drop-shadow(0 2px 2px rgba(0,0,0,.25)); }
+  .bxK .bxGuil{ width:110px !important; height:110px !important; right:-20px !important; top:-14px !important; }
+  .bxKL{ flex:1 1 auto; min-width:0; }
+  .bxKR{ flex:0 0 auto; text-align:right; position:relative; z-index:1; }
+  .bxK .bxCn{ font-size:15.5px !important; margin:0 !important; line-height:1.15; white-space:nowrap; }
+  .bxK .bxCu{ font-size:9.5px !important; margin-top:1px !important; letter-spacing:.05em; }
+  .bxK .bxCt{ font-size:9.5px !important; margin-top:2px !important; max-width:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bxK .bxCp{ font-size:22px !important; margin:0 !important; line-height:1.1; white-space:nowrap; }
+  .bxK .bxCp .cur, .bxK .bxCp .dec{ font-size:12px !important; } .bxK .bxCp .cur{ vertical-align:7px !important; }
+  .bxK .bxCpill{ font-size:10px !important; padding:1px 6px !important; margin-top:3px !important; }
+  .bxCerts{ gap:8px !important; }
   .bxBoard{ position:relative; display:grid; grid-template-columns:1fr 1fr; gap:8px; background:#0b0b0b; border:2px solid #c9a24a; border-radius:16px;
     padding:6px; box-shadow:0 8px 18px rgba(0,0,0,.35); animation:mdIn .45s ease-out both; font-family:"Montserrat","Poppins",sans-serif; }
   .bxRow{ position:relative; overflow:hidden; border:0; border-radius:12px; padding:8px 7px 8px; cursor:pointer; display:flex; flex-direction:column; align-items:stretch; gap:6px; text-align:center; }
@@ -3277,7 +3292,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 </style>
 <script src="js/market-health.js?v=f358fd58fc"></script>
 <script src="js/risk-ticker.js?v=3f5c0b9f02"></script>
-<script src="js/gold-silver.js?v=8ec907cda0"></script>
+<script src="js/gold-silver.js?v=ab73251458"></script>
 <script src="js/phone-back.js?v=7c0eecf992"></script>
 <script>
 /* ===== Menu → "Download Android App": the APK kept on the site next to index.html as SMS-Reports.apk ===== */

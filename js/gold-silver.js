@@ -105,16 +105,17 @@
       const pill = chg !== null ? `${ar} ${chg >= 0 ? "+" : "−"}${Math.abs(chg).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${pct >= 0 ? "+" : "−"}${Math.abs(pct).toFixed(2)}%) today` : `${ar} ${pct >= 0 ? "+" : "−"}${Math.abs(pct).toFixed(2)}% today`;
       return `<button type="button" class="bxCert ${m}" data-bx="${m}" aria-label="${m === "gold" ? "Gold 24 Carat" : "Silver 999"} rate ${inr(price)}">
         ${["tl", "tr", "bl", "br"].map(c => `<i class="bxRos ${c}">${ROSETTE}</i>`).join("")}
-        <div class="bxCi">${GUIL}
-          <div class="bxCk">Rate card</div>
-          <div class="bxCn">${m === "gold" ? "Gold 24 Carat" : "Silver 999"}</div>
-          <div class="bxCs">${m === "gold" ? "Fine gold · hallmark 999" : "Fine silver · hallmark 999"}</div>
-          <div class="bxCp"><span class="cur">₹</span>${inr2(price)}<span class="dec">.00</span></div>
-          <div class="bxCu">${m === "gold" ? "Rupees per 10 grams" : "Rupees per 1 kilogram"}</div>
-          <span class="bxCpill ${dir}">${esc(pill)}</span>
-          ${yest ? `<div class="bxCy">Yesterday <b>${inr(yest)}</b></div>` : ""}
+        <div class="bxCi bxK">${GUIL}
           ${seal(m)}
-          <div class="bxCt">Updated ${esc(stampTxt(m))}</div>
+          <div class="bxKL">
+            <div class="bxCn">${m === "gold" ? "Gold 24 Carat" : "Silver 999"}</div>
+            <div class="bxCu">${m === "gold" ? "per 10 grams" : "per 1 kilogram"}</div>
+            <div class="bxCt">${esc(stampTxt(m).replace(/ \d{4},/, ",").replace(/ India time$/, ""))}</div>
+          </div>
+          <div class="bxKR">
+            <div class="bxCp"><span class="cur">₹</span>${inr2(price)}<span class="dec">.00</span></div>
+            <span class="bxCpill ${dir}">${esc(pill)}</span>
+          </div>
         </div></button>`;
     };
     strip.innerHTML = `<div class="bxCerts">${card("gold")}${card("silver")}</div>`;
