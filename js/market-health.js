@@ -8,7 +8,7 @@
     ind: { ls: "marketDashUrl", title: "Swing Market Health · India", help: "Paste the <b>India dashboard website link</b> (Google Sheet → 📊 V5 PRO → 🌐 Dashboard 2 website link). It is saved only on this phone / PC, never in the website code." },
     us: { ls: "marketDashUrlUS", title: "Market Health · USA", help: "Paste the <b>USA dashboard website link</b> (Google Sheet → 📊 V5 PRO → 🌐 USA Dashboard website link). It is saved only on this phone / PC, never in the website code." },
     fno: { ls: "marketDashUrlFno", title: "F&O · NSE", help: "Paste the <b>F&amp;O dashboard website link</b> (Google Apps Script web app link that ends with <b>/exec?key=…</b>). It is saved only on this phone / PC, never in the website code." },
-    intra: { ls: "marketDashUrlIntra", title: "Intraday · NIFTY 500", help: "" }   // 03-Dec-2026: its own Screener (js/fno.js), no dashboard link
+    intra: { ls: "marketDashUrlIntra", title: "Intraday · NSE", help: "" }   // 03-Dec-2026: its own Screener (js/fno.js), no dashboard link
   };
   let cur = "ind";
   const lsKey = () => MKT[cur].ls;

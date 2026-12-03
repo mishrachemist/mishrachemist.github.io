@@ -161,7 +161,7 @@ const NATIVE_MOCK = (today) => {
   if (!/Intraday · BUY/.test(ilg)) fails.push("B: intraday log view");
   errs.forEach(e => fails.push("B: " + e));
   const isrc = await p.evaluate(() => mzIntra._test.scr.src);
-  if (isrc !== "NIFTY500 MULTICAP 50:25:25") fails.push("B: intraday list fallback " + isrc);
+  if (isrc !== "SECURITIES IN F&O") fails.push("B: intraday list fallback " + isrc);
   console.log(`B app: intraday ${isc.n}/${isc.u} from ${isrc}`);
   console.log(`B app: gamma toggle ${gw}, option chain ${chain ? "PCR " + chain.pcr.toFixed(2) + " · max pain " + chain.mp + " · " + chain.sig : "none"}, screener ${sc.n}/${sc.u}, log ${lg}, widget ${wm ? wm.n + " indices" : "none"} / prod ${wp ? wp.mt + " MT " + wp.heats + " heats" : "none"}, ${errs.length} page errors`);
   await ctx.close();
