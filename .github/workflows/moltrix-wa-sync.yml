@@ -117,12 +117,34 @@ jobs:
           await (async () => {
             try {
               const BURL = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/bullion.json:/content";
-              const { parseBullion } = await import((process.env.GITHUB_WORKSPACE || process.cwd()) + "/tools/bullion-parse.mjs");
+              const { parseBullion, mergeHistories, bullionSeriesInfo } = await import((process.env.GITHUB_WORKSPACE || process.cwd()) + "/tools/bullion-parse.mjs");
               const hr = await fetch("https://bullions.co.in/", { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Mobile Safari/537.36", "Accept-Language": "en-IN,en;q=0.9" } });
               if (!hr.ok) throw new Error("page " + hr.status);
-              let prev = null;
-              try { const pr = await fetch(BURL + "?t=" + Date.now(), { headers: { Authorization: "Bearer " + token } }); if (pr.ok) prev = await pr.json(); } catch (e) {}
+              // 03-Dec-2026: the old file must be read (or not exist yet) before saving - on 1-Dec one run could not read it
+              // and saved without the 10-year history. The history now never gets shorter.
+              let prev = null, prevSt = 0;
+              try { const pr = await fetch(BURL + "?t=" + Date.now(), { headers: { Authorization: "Bearer " + token } }); prevSt = pr.status; if (pr.ok) prev = await pr.json(); } catch (e) { prevSt = -1; }
+              if (!prev && prevSt !== 404) throw new Error("the saved file could not be read (" + prevSt + ") - not overwriting it");
               const data = parseBullion(await hr.text(), prev);
+              const hl = x => (x && x.hist ? (x.hist.gold || []).length + (x.hist.silver || []).length : 0);
+              if (prev && hl(data) < hl(prev)) throw new Error("the new file would have less history (" + hl(data) + " < " + hl(prev) + ") - not saved");
+              // history short? take it back from the file's older OneDrive versions (newest first, up to 40 looked at)
+              if (hl(data) < 400) {
+                try {
+                  const vr = await fetch(BURL.replace(/:\/content$/, ":/versions"), { headers: { Authorization: "Bearer " + token } });
+                  const vs = vr.ok ? ((await vr.json()).value || []) : [];
+                  let got = 0, seen = 0;
+                  for (const v of vs.slice(0, 40)) {
+                    seen++;
+                    const c = await fetch(BURL.replace(/:\/content$/, ":/versions/" + encodeURIComponent(v.id) + "/content"), { headers: { Authorization: "Bearer " + token } });
+                    if (!c.ok) continue;
+                    let old = null; try { old = await c.json(); } catch (e) {}
+                    if (hl(old) > hl(data)) { mergeHistories(data, old); got = hl(old); break; }
+                  }
+                  console.log(`Bullion history: ${vs.length} older version(s) in OneDrive, ${seen} looked at, ` + (got ? `history taken back (${got} points)` : "none had a longer history"));
+                } catch (e) { console.log("Bullion history versions: " + e.message); }
+              }
+              console.log("Bullion page chart data: " + bullionSeriesInfo());
               const up = await fetch(BURL, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(data) });
               if (!up.ok) throw new Error("OneDrive " + up.status);
               console.log(`Bullion rates saved (${data.updated || "time n/a"}; ${data.source}; ${data.gold.length} gold, ${data.silver.length} silver rows, ${data.live.length} live, ${data.hist.gold.length}/${data.hist.silver.length} chart days, ${data.news.length} news).`);
