@@ -109,6 +109,7 @@ const NATIVE_MOCK = (today) => {
       const sym = (/symbol=([^&]+)/.exec(path) || [])[1];
       if (/contract-info/.test(path)) return reply(id, 200, JSON.stringify({ expiryDates: ({ NIFTY: [today, "24-Nov-2026"], BANKNIFTY: ["25-Nov-2026", "30-Dec-2026"], FINNIFTY: ["25-Nov-2026"], MIDCPNIFTY: ["25-Nov-2026"] })[decodeURIComponent(sym)] || ["25-Nov-2026", "30-Dec-2026"] }));
       if (/option-chain-v3/.test(path)) return reply(id, 200, JSON.stringify(chain(decodeURIComponent(sym), decodeURIComponent((/expiry=([^&]+)/.exec(path) || [])[1]), window.__bump)));
+      if (/index=NIFTY%20500$/.test(path)) return reply(id, 404, "");   // like NSE on 03-Dec-2026: the Intraday screener must fall back
       if (/equity-stockIndex/.test(path)) { const L = [{ symbol: "SECURITIES IN F&O", priority: 1 }]; for (let n = 0; n < 60; n++) { const base = 500 + n * 37; const up = n % 3 !== 0; L.push({ symbol: n === 0 ? "RELIANCE" : "STK" + n, priority: 0, open: base, dayHigh: base * (up ? 1.03 : 1.01), dayLow: base * 0.995, lastPrice: base * (up ? 1.028 : 0.999), previousClose: base * 0.99, pChange: up ? 3.8 - n * 0.03 : -0.1, totalTradedVolume: 100000 }); } return reply(id, 200, JSON.stringify({ data: L })); }
       if (/allIndices/.test(path)) return reply(id, 200, JSON.stringify({ data: [{ index: "NIFTY 50", last: 25600 }, { index: "INDIA VIX", last: 13.25 }] }));
       reply(id, 404, "");
@@ -159,7 +160,9 @@ const NATIVE_MOCK = (today) => {
   const ilg = await p.evaluate(() => (document.getElementById("intraLogView") || {}).textContent || "");
   if (!/Intraday · BUY/.test(ilg)) fails.push("B: intraday log view");
   errs.forEach(e => fails.push("B: " + e));
-  console.log(`B app: intraday ${isc.n}/${isc.u}`);
+  const isrc = await p.evaluate(() => mzIntra._test.scr.src);
+  if (isrc !== "NIFTY500 MULTICAP 50:25:25") fails.push("B: intraday list fallback " + isrc);
+  console.log(`B app: intraday ${isc.n}/${isc.u} from ${isrc}`);
   console.log(`B app: gamma toggle ${gw}, option chain ${chain ? "PCR " + chain.pcr.toFixed(2) + " · max pain " + chain.mp + " · " + chain.sig : "none"}, screener ${sc.n}/${sc.u}, log ${lg}, widget ${wm ? wm.n + " indices" : "none"} / prod ${wp ? wp.mt + " MT " + wp.heats + " heats" : "none"}, ${errs.length} page errors`);
   await ctx.close();
 }

@@ -529,18 +529,32 @@
     WINDOW: ["09:30", "14:45"], RESCAN_MIN: 15, PARALLEL: 4, TF: 900, NOTIFY_SCORE: 10
   };
   const SCRS = {
-    fno: { name: "F&O", index: "SECURITIES IN F&O", per: 20, optTop: 8 },
-    intra: { name: "Intraday", index: "NIFTY 500", per: 25 }
+    fno: { name: "F&O", index: "SECURITIES IN F&O", per: 20, optTop: 8, lists: [["SECURITIES IN F&O"]] },
+    // NIFTY 500 = NIFTY 100 + MIDCAP 150 + SMALLCAP 250 (same 500 shares): tried in this order until NSE gives one
+    intra: { name: "Intraday", index: "NIFTY 500", per: 25, lists: [["NIFTY 500"], ["NIFTY500 MULTICAP 50:25:25"], ["NIFTY 100", "NIFTY MIDCAP 150", "NIFTY SMALLCAP 250"]] }
   };
   const mkScr = w => ({ w, busy: false, at: 0, done: 0, total: 0, universe: 0, list: [], nifty: null, err: "", timer: 0, bg: false, evalP: null, view: null });
   const SC = { fno: mkScr("fno"), intra: mkScr("intra") };
   async function listOf(index) {
-    let last = null;
+    const errs = [];
     for (const ep of ["equity-stockIndex", "equity-stockIndices"]) {
-      try { const j = await nse(`/api/${ep}?index=${encodeURIComponent(index)}`); const d = (j && j.data || []).filter(x => x && x.symbol && !/\s/.test(x.symbol) && x.priority !== 1); if (d.length > 20) return d; last = "empty list"; }
-      catch (e) { last = e.message; }
+      try { const j = await nse(`/api/${ep}?index=${encodeURIComponent(index)}`); const d = (j && j.data || []).filter(x => x && x.symbol && !/\s/.test(x.symbol) && x.priority !== 1); if (d.length > 20) return d; errs.push(ep + ": empty list"); }
+      catch (e) { errs.push(ep + ": " + String(e.message || e).replace(/^NSE: /, "")); }
     }
-    throw new Error(index + " list: " + (last || "no answer"));
+    throw new Error(index + " (" + errs.join(", ") + ")");
+  }
+  // the scan's shares: the first list (or set of lists) NSE gives; every failed try is shown in the error
+  async function universe(S) {
+    const errs = [];
+    for (const set of SCRS[S.w].lists) {
+      const all = new Map(), got = [];
+      for (const ix of set) {
+        S.loading = ix; renderScrProgress(S);
+        try { (await listOf(ix)).forEach(q => all.set(q.symbol, q)); got.push(ix); } catch (e) { errs.push(e.message); }
+      }
+      if (all.size > 20) { S.src = got.join(" + "); return [...all.values()]; }
+    }
+    throw new Error("NSE list NOT FOUND - " + errs.join(" · "));
   }
   // step 1 (one NSE list): up side = up today, above open, upper 40 % of today's range; down side = the mirror
   function prefilter(list, per) {
@@ -683,7 +697,7 @@
     S.busy = true; S.err = ""; S.done = 0; S.total = 0; renderScr(S);
     try { localStorage.setItem(S.w + "ScanAt", String(Date.now())); } catch (e) {}
     try {
-      const all = await listOf(C.index); S.universe = all.length;
+      const all = await universe(S); S.universe = all.length;
       const cands = prefilter(all, C.per); S.total = cands.length; renderScr(S);
       S.nifty = niftyBias(await yahoo("^NSEI", "15m", "1mo"));
       const out = []; let i = 0;
@@ -760,7 +774,7 @@
   const q1 = (S, k) => S.view && S.view.querySelector(`[data-k="${k}"]`);
   function renderScrProgress(S) {
     const p = q1(S, "prog"); if (p) p.style.width = (S.total ? S.done / S.total * 100 : 5) + "%";
-    const t = q1(S, "stat"); if (t && S.busy) t.textContent = S.total ? `Scanning ${S.done} / ${S.total}…` : `Loading the ${SCRS[S.w].index} list…`;
+    const t = q1(S, "stat"); if (t && S.busy) t.textContent = S.total ? `Scanning ${S.done} / ${S.total}…` : `Loading the ${S.loading || SCRS[S.w].index} list…`;
   }
   const SHORT = { vwap: "VWAP", ema: "EMA", st: "ST", rsi: "RSI", macd: "MACD", orb: "ORB", piv: "PIV", rvol: "VOL", d20: "D20", nifty: "NIFTY" };
   function renderScr(S) {
@@ -778,7 +792,7 @@
     renderScrProgress(S);
     const calls = S.list.filter(x => x.a && x.a.go), watch = S.list.filter(x => x.a && x.a.signal === "WATCH");
     const nUp = calls.filter(x => x.q.side === 1 && x.a.go === "now").length, nDn = calls.filter(x => x.q.side === -1 && x.a.go === "now").length;
-    if (!S.busy) q1(S, "stat").textContent = S.err ? "⚠️ " + S.err : S.at ? `${istHM(new Date(S.at))} · ${S.universe} ${fno ? "F&O" : "NIFTY 500"} · ${S.total} checked · ${nUp} ${fno ? "BUY CE" : "BUY"} · ${nDn} ${fno ? "BUY PE" : "SELL"} · Nifty ${S.nifty ? S.nifty.txt : NF}${marketOpen() ? "" : " · market closed"}` : "";
+    if (!S.busy) q1(S, "stat").textContent = S.err ? "⚠️ " + S.err : S.at ? `${istHM(new Date(S.at))} · ${S.universe} ${fno ? "F&O" : S.src || "NIFTY 500"} · ${S.total} checked · ${nUp} ${fno ? "BUY CE" : "BUY"} · ${nDn} ${fno ? "BUY PE" : "SELL"} · Nifty ${S.nifty ? S.nifty.txt : NF}${marketOpen() ? "" : " · market closed"}` : "";
     const card = r => {
       const a = r.a, q = r.q, o = r.opt, dn = q.side === -1;
       const chips = a.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${SHORT[x.k]}</span>`).join("");
@@ -804,7 +818,7 @@
   }
   function scrRules(w) {
     const c = SCR_CFG, C = SCRS[w], fno = w === "fno";
-    return `Step 1 (NSE list, ${fno ? "all F&O stocks" : "NIFTY 500"}): up side = up today, above today's open, in the upper 40 % of today's range; down side = down today, below today's open, in the lower 40 %; the best ${C.per} of each side go on. ` +
+    return `Step 1 (NSE list, ${fno ? "all F&O stocks" : "NIFTY 500; if NSE does not give it: NIFTY500 Multicap 50:25:25, else NIFTY 100 + Midcap 150 + Smallcap 250 (the same 500 shares)"}): up side = up today, above today's open, in the upper 40 % of today's range; down side = down today, below today's open, in the lower 40 %; the best ${C.per} of each side go on. ` +
       `Step 2 (Yahoo 15-min candles, 1 month): the 10 checks of the V5 PRO Intraday dashboard - VWAP, EMA 9/21, Supertrend 10,3 (these 3 are a must), RSI ${c.RSI_UP[0]}–${c.RSI_UP[1]}, MACD histogram positive and rising, above the opening-range high, above pivot, last candle volume ≥ ${c.RVOL_MIN}× the same time on earlier days (green candle), above the daily EMA 20, Nifty UP; the down side uses the mirror (below, RSI ${c.RSI_DN[0]}–${c.RSI_DN[1]}, red candle, Nifty DOWN). ` +
       `Call = ≥ ${c.SIGNAL_SCORE}/10 with the 3 musts (RSI not above ${c.RSI_MAX} / not below ${c.RSI_MIN}), ${c.WINDOW[0]}–${c.WINDOW[1]}; WATCH = 4–5. ` +
       (fno ? `F&O calls only: up side = BUY CE, down side = BUY PE - the ATM option of the nearest expiry (the next one when it expires today or tomorrow), entry = its last price, SL −${FNO_CFG.SL_PCT} %, T1 +${FNO_CFG.T1_PCT} %, T2 +${FNO_CFG.T2_PCT} % of the premium; options are read for the first ${C.optTop} calls. Tap a call for its option chain. `
