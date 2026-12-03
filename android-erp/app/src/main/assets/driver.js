@@ -14,6 +14,8 @@
     full: PROD,
     cons: PROD,
     approve: PROD,
+    verify: PROD,
+    fix: PROD,
     qc: { search: "production qc", code: "07.01.02.01", name: "Production QC", title: /^Production QC \[NQ:QCPRO\]/i, loose: /^Production QC( Listing)?\b/i },
     m2m: { search: "material transfer", code: "03.03.04.06", name: "Material to Material Transfer", title: /^Material to Material Transfer \[QM:M2M\]/i, loose: /^Material to Material Transfer\b/i },
     req: { search: "store requisition", code: "03.04.02.01", name: "Store Issue Requisition", title: /^Requisition - Store Issue \[NI:REQI\]/i, loose: /^Requisition - Store Issue\b/i },
@@ -294,7 +296,7 @@
     lines.forEach(function (l) { var m = /Finished:\s*(\d+)\s+of\s+(\d+)/i.exec(l.t); if (m) fin = { saved: +m[1], total: +m[2] }; });
     // 03-Dec-2026: the heats that went into the ERP in this run - the app keeps them for Moltrix (Kashvi's pending check)
     var ev = window.MZF && window.MZF.events ? window.MZF.events.slice(S.evN || 0) : [];
-    return { s: "done", ev: ev, ok: lines.filter(isOk).length, err: lines.filter(isErr).length, saved: fin ? fin.saved : -1, total: fin ? fin.total : -1,
+    return { s: "done", ev: ev, fix: (window.MZF && window.MZF.canFix) || 0, ok: lines.filter(isOk).length, err: lines.filter(isErr).length, saved: fin ? fin.saved : -1, total: fin ? fin.total : -1,
       msg: lines.slice(-10).map(function (l) { return l.t; }).join("\n") || "Nothing happened - check the ERP screen." };
   }
 

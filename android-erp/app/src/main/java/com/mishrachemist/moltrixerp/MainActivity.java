@@ -179,7 +179,8 @@ public class MainActivity extends Activity {
 
     private static final String[][] MODES = {
             {"full", "Production + RM"}, {"cons", "RM add (saved vouchers)"}, {"approve", "Approve production"}, {"qc", "Production QC"},
-            {"m2m", "M2M SMS2 → BLRM"}, {"indent", "Indent"}, {"req", "Requisition (store issue)"}};
+            {"m2m", "M2M SMS2 → BLRM"}, {"indent", "Indent"}, {"req", "Requisition (store issue)"},
+            {"verify", "Check production (logsheet)"}, {"fix", "Correct production"}};
 
     /** Shows what will go in and asks once (a link on any website could open this app, so nothing starts unseen). */
     private void offer(String raw, String from) {
@@ -209,7 +210,9 @@ public class MainActivity extends Activity {
         final String fj = json, fm = mode, fl = label;
         new AlertDialog.Builder(this)
                 .setTitle(label)
-                .setMessage(what + (fm.equals("approve") ? "\n\nIt is approved in the ERP straight away." : "\n\nIt is saved in the ERP straight away (no Trial)."))
+                .setMessage(what + (fm.equals("approve") ? "\n\nIt is approved in the ERP straight away."
+                        : fm.equals("verify") ? "\n\nOnly checks the date's production vouchers against the logsheet - nothing is changed. You then choose whether to correct."
+                        : fm.equals("fix") ? "\n\nThe differences are put right in the ERP (vouchers updated)." : "\n\nIt is saved in the ERP straight away (no Trial)."))
                 .setPositiveButton("Start", (x, y) -> {
                     if (!creds.has()) askLogin(() -> startJob(fm, fj, fl)); else startJob(fm, fj, fl);
                 })
@@ -331,6 +334,21 @@ public class MainActivity extends Activity {
                 stopJob(jobLabel + ": finished - " + (saved >= 0 ? saved + " of " + total + " saved" : ok + " ✓" + (err > 0 ? ", " + err + " ✗" : "")));
                 // erpfill's "Finished: X of N" decides (red lines from a first try that worked the 2nd time don't count)
                 boolean allDone = saved >= 0 ? saved == total : err == 0;
+                // 03-Dec-2026 Check: the differences are shown; Correct only when the user says so
+                if ("verify".equals(jobMode)) {
+                    int fix = st.optInt("fix");
+                    String vh = jobLabel + (fix > 0 ? " - " + fix + " difference(s)" : err == 0 ? " - all right" : " - see the list");
+                    RunService.done(this, vh, msg);
+                    if (fix > 0) {
+                        String fj;
+                        try { fj = new JSONObject(jobJson).put("mode", "fix").toString(); } catch (Exception e) { alert(vh, msg); return; }
+                        final String fixJson = fj;
+                        new AlertDialog.Builder(this).setTitle(vh).setMessage(msg + "\n\nPut these right in the ERP now?")
+                                .setPositiveButton("✔ Correct", (x, y) -> { if (!creds.has()) askLogin(() -> startJob("fix", fixJson, "Correct production")); else startJob("fix", fixJson, "Correct production"); })
+                                .setNegativeButton("Not now", null).show();
+                    } else alert(vh, msg);
+                    return;
+                }
                 String head = jobLabel + (allDone ? " - done" : " - some entries did not go in");
                 RunService.done(this, head, msg);
                 alert(head, msg);

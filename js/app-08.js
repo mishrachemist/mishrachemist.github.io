@@ -1185,7 +1185,8 @@ const ERP_MODE_NOTE = {
   cons: "The TOTAL RM consumption of all heats of the date into the date's voucher (only what is missing is added).",
   qc: "BIS Doc Final row - only after the voucher is approved. The tests the ERP has get entered and saved; run it again later and the tests still empty are added to the same QC (needs Edit rights on Production QC in the ERP).",
   approve: "Approves the date's production voucher (✓ → Approve) - needed before Production QC.",
-  m2m: "Hot charging (R) billets, series BL - one voucher per heat and length."
+  m2m: "Hot charging (R) billets, series BL - one voucher per heat and length.",
+  verify: "Reads the date's production vouchers and compares every billet line with the logsheet (item, Batch / Ref, pcs, C/F, MT, UOM, godown). Nothing changes until you press ✔ Correct: wrong lines are filled again, missing lines added, extra lines removed. Approved vouchers are only checked."
 };
 function erpModeNote() { const m = document.getElementById("erpSendMode"), n = document.getElementById("erpSendModeNote"); if (m && n) n.textContent = ERP_MODE_NOTE[m.value] || "";
 }
