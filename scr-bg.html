@@ -12,6 +12,8 @@
 (function () {
   function done(r) { try { MoltrixApp.scrDone(JSON.stringify(r || {})); } catch (e) {} }
   if (!window.MoltrixApp || typeof MoltrixApp.scrDone !== "function") return;   // only inside the app
+  // 03-Dec-2026: Microsoft sign-in library first - the results are also saved to OneDrive for the website
+  function go() {
   var s = document.createElement("script");
   s.src = "js/fno.js?t=" + Date.now();   // always the newest rules (no ?v=: the app's offline copy is not used)
   s.onload = function () {
@@ -20,6 +22,12 @@
   };
   s.onerror = function () { done({ err: "screener code did not load" }); };
   document.body.appendChild(s);
+  }
+  var m = document.createElement("script");
+  m.src = "https://cdn.jsdelivr.net/npm/@azure/msal-browser@5.16.0/lib/msal-browser.min.js";
+  m.integrity = "sha384-mSonlgo4vl4zj262I63GBxmML5MIIf43qPe2z9Q+Q7ha6s9DMw7BCQvvNmGfy37I"; m.crossOrigin = "anonymous";
+  m.onload = go; m.onerror = go;   // without it the scan still runs (only the website copy is missed)
+  document.body.appendChild(m);
 })();
 </script>
 </body>

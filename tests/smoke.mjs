@@ -3,6 +3,7 @@
 // Microsoft sign-in is replaced by a stub (no real login). Fails (exit 1) on any page error. Part A: website as a signed-in owner, every menu item clicked, games opened.
 // Part B: the Android app's bridge mocked (fake NSE / Yahoo data): F&O option chain, Screener, Log.
 // Part C: Moltrix Sheet - formulas incl. Google-style ones, saving to a mocked OneDrive, .xlsx out and in.
+// Part D: the phone saves its F&O / Intraday screener results to (mocked) OneDrive, the website shows them.
 import fs from "node:fs";
 import { EXCEL_CASES } from "./excel-cases.mjs";
 import { createRequire } from "node:module";
@@ -246,6 +247,64 @@ const NATIVE_MOCK = (today) => {
   errs.forEach(e => fails.push("C: " + e));
   console.log(`C sheet: ${JSON.stringify(got)}, saved A1=${saved}, xlsx ${x.size} bytes, list ${listed.length}, Excel functions ${ex.n - ex.bad.length}/${ex.n}, ${errs.length} page errors`);
   await ctx.close();
+}
+// ---------- D: website relay (03-Dec-2026) - the phone saves its screener results to OneDrive, the website shows them ----------
+{
+  let relayBody = null;
+  const graphRelay = async (p, serve) => p.route("https://graph.microsoft.com/**", async r => {
+    const u = decodeURIComponent(r.request().url()), m = r.request().method();
+    if (/scr_relay\.json:\/content/.test(u)) {
+      if (m === "PUT") { relayBody = r.request().postData(); return r.fulfill({ status: 200, contentType: "application/json", body: "{}" }); }
+      return serve ? r.fulfill({ status: 200, contentType: "application/json", body: relayBody }) : r.fulfill({ status: 404, body: "" });
+    }
+    return r.fulfill({ status: 404, body: "{}" });
+  });
+  const openMkt = (p, k) => p.evaluate(k => { account = { username: ALLOWED_EMAILS[0], homeAccountId: "test" }; msalInstance.acquireTokenSilent = async () => ({ accessToken: "tok" });
+    document.body.classList.add("isOwner"); window.canMarket = () => true;
+    document.querySelectorAll(".sectionPanel").forEach(x => x.classList.add("hidden")); let el = document.getElementById("section-marketdash"); while (el) { el.classList && el.classList.remove("hidden"); el = el.parentElement; }
+    const b = document.getElementById("backToMarketMenuBtn"); if (b) b.click();
+    document.querySelector(`#marketSubNav [data-submkt="${k}"]`).click(); }, k);
+  // D1 phone: a Screener scan saves scr_relay.json
+  {
+    const { p, errs, ctx } = await newPage(NATIVE_MOCK);
+    await graphRelay(p, false);
+    await p.evaluate(() => localStorage.setItem("fnoTab", "scr"));
+    await openMkt(p, "fno"); await p.waitForTimeout(1500); await p.evaluate(() => document.querySelector('#fnoRoot [data-ftab="scr"]').click()); await p.waitForTimeout(9000);
+    if (process.env.DBG) console.log(await p.evaluate(() => { const S = mzFno._test.scr; return JSON.stringify({ n: S.list.length, at: S.at, err: S.err, go: S.list.filter(x => x.a && x.a.go).length, w: S.list.filter(x => x.a && x.a.signal === "WATCH").length, sig: S.list.slice(0, 5).map(x => x.a && x.a.signal) }); }), (relayBody || "").slice(0, 300));
+    await p.evaluate(() => localStorage.setItem("intraTab", "scr")); await openMkt(p, "intra"); await p.waitForTimeout(9000);
+    let R = null; try { R = JSON.parse(relayBody || "null"); } catch (e) {}
+    const got = R ? { fno: (R.packs.fno || { list: [] }).list.length, intra: (R.packs.intra || { list: [] }).list.length, lf: R.logs.fno.length, li: R.logs.intra.length } : null;
+    if (!got || !got.fno || !got.intra) fails.push("D: phone did not save the screeners " + JSON.stringify(got));
+    errs.forEach(e => fails.push("D1: " + e));
+    console.log("D phone → OneDrive: " + JSON.stringify(got) + ", " + (relayBody || "").length + " bytes");
+    await ctx.close();
+  }
+  // D2 website: the same file shown read-only
+  {
+    const { p, errs, ctx } = await newPage(null);
+    await graphRelay(p, true);
+    await p.evaluate(() => { localStorage.setItem("fnoTab", "chain"); localStorage.setItem("intraTab", "scr"); });
+    await openMkt(p, "fno"); await p.waitForTimeout(2500);
+    const f = await p.evaluate(() => { const r = document.getElementById("fnoRoot"), v = document.getElementById("fnoScrView");
+      return { note: (r.querySelector(".relayNote") || {}).textContent || "", cards: v ? v.querySelectorAll(".sCard").length : -1, chainTab: !!r.querySelector('[data-ftab="chain"]'), btn: (v && v.querySelector('[data-act="scan"]') || {}).textContent }; });
+    await p.evaluate(() => document.querySelector('#fnoRoot [data-ftab="log"]').click()); await p.waitForTimeout(800);
+    const fl = await p.evaluate(() => (document.getElementById("fnoLogView") || {}).textContent || "");
+    await openMkt(p, "intra"); await p.waitForTimeout(2500);
+    const i = await p.evaluate(() => { const v = document.getElementById("intraScrView"); return { cards: v ? v.querySelectorAll(".sCard").length : -1, note: (document.querySelector("#intraRoot .relayNote") || {}).textContent || "" }; });
+    await p.evaluate(() => document.querySelector('[data-itab="log"]').click()); await p.waitForTimeout(800);
+    const il = await p.evaluate(() => (document.getElementById("intraLogView") || {}).textContent || "");
+    if (!/From the phone/.test(f.note) || f.cards < 1 || f.chainTab || !/Reload/.test(f.btn || "")) fails.push("D: website F&O " + JSON.stringify(f));
+    if (!/Screener · BUY CE/.test(fl) || /🗑/.test(fl)) fails.push("D: website F&O log " + fl.slice(0, 120));
+    if (i.cards < 1 || !/From the phone/.test(i.note)) fails.push("D: website Intraday " + JSON.stringify(i));
+    if (!/India · BUY/.test(il)) fails.push("D: website Intraday log");
+    errs.forEach(e => fails.push("D2: " + e));
+    console.log(`D website: F&O ${f.cards} card(s), Intraday ${i.cards} card(s), "${f.note.slice(0, 60)}"`);
+    if (process.env.SHOT) {   // a picture of the website's Intraday view (the test page's access-check screen moved aside)
+      await p.evaluate(() => { document.querySelector('[data-itab="scr"]').click(); [...document.querySelectorAll("body *")].filter(e => /Access denied/.test(e.textContent || "") && getComputedStyle(e).position === "fixed").forEach(e => e.style.display = "none"); });
+      await p.waitForTimeout(500); await p.locator("#intraRoot").screenshot({ path: process.env.SHOT.replace(".png", "-relay.png") });
+    }
+    await ctx.close();
+  }
 }
 await browser.close();
 if (fails.length) { console.log("\nFAILED:\n- " + fails.join("\n- ")); process.exit(1); }
