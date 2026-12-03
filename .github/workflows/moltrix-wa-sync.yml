@@ -44,7 +44,7 @@ jobs:
           node-version: 22
 
       # only the gold / silver page reader (tools/bullion-parse.mjs) - a tiny sparse checkout
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: tools/bullion-parse.mjs
           sparse-checkout-cone-mode: false
