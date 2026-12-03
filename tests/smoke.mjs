@@ -149,7 +149,17 @@ const NATIVE_MOCK = (today) => {
     return await mzWidgetProd();
   });
   if (!wp || wp.mt !== 90 || wp.heats !== 3 || wp.days.length !== 7 || wp.days[6].mt !== 90 || (wp.yMt !== 42 && new Date().getDate() !== 1)) fails.push("B: production widget " + JSON.stringify(wp));
+  // Intraday: its own Screener (NIFTY 500 share calls) + Log, the F&O screen hidden
+  await p.evaluate(() => { document.getElementById("backToMarketMenuBtn").click(); localStorage.setItem("intraTab", "scr"); document.querySelector('#marketSubNav [data-submkt="intra"]').click(); });
+  await p.waitForTimeout(6000);
+  const isc = await p.evaluate(() => { const S = mzIntra._test.scr, r = document.getElementById("intraRoot"), f = document.getElementById("fnoRoot");
+    return { u: S.universe, n: S.list.length, err: S.err, vis: !!r && !r.classList.contains("hidden"), fnoHidden: !f || f.classList.contains("hidden"), optInLog: mzIntra._test.logLoad().some(e => e.kind === "opt"), stockInFno: mzFno._test.logLoad().some(e => e.kind === "stock") }; });
+  if (!(isc.u > 0 && isc.n > 0) || isc.err || !isc.vis || !isc.fnoHidden || isc.optInLog || isc.stockInFno) fails.push("B: intraday screener " + JSON.stringify(isc));
+  await p.evaluate(() => document.querySelector('[data-itab="log"]').click()); await p.waitForTimeout(1500);
+  const ilg = await p.evaluate(() => (document.getElementById("intraLogView") || {}).textContent || "");
+  if (!/Intraday · BUY/.test(ilg)) fails.push("B: intraday log view");
   errs.forEach(e => fails.push("B: " + e));
+  console.log(`B app: intraday ${isc.n}/${isc.u}`);
   console.log(`B app: gamma toggle ${gw}, option chain ${chain ? "PCR " + chain.pcr.toFixed(2) + " · max pain " + chain.mp + " · " + chain.sig : "none"}, screener ${sc.n}/${sc.u}, log ${lg}, widget ${wm ? wm.n + " indices" : "none"} / prod ${wp ? wp.mt + " MT " + wp.heats + " heats" : "none"}, ${errs.length} page errors`);
   await ctx.close();
 }

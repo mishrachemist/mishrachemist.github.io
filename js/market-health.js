@@ -8,7 +8,7 @@
     ind: { ls: "marketDashUrl", title: "Swing Market Health · India", help: "Paste the <b>India dashboard website link</b> (Google Sheet → 📊 V5 PRO → 🌐 Dashboard 2 website link). It is saved only on this phone / PC, never in the website code." },
     us: { ls: "marketDashUrlUS", title: "Market Health · USA", help: "Paste the <b>USA dashboard website link</b> (Google Sheet → 📊 V5 PRO → 🌐 USA Dashboard website link). It is saved only on this phone / PC, never in the website code." },
     fno: { ls: "marketDashUrlFno", title: "F&O · NSE", help: "Paste the <b>F&amp;O dashboard website link</b> (Google Apps Script web app link that ends with <b>/exec?key=…</b>). It is saved only on this phone / PC, never in the website code." },
-    intra: { ls: "marketDashUrlIntra", title: "Intraday · NSE F&O", help: "Paste the <b>Intraday dashboard website link</b> (Google Sheet → 📊 V5 PRO → ⚡ Intraday Dashboard → 🌐 Intraday Dashboard website link — it ends with <b>?view=intra&amp;key=…</b>). It is saved only on this phone / PC, never in the website code." }
+    intra: { ls: "marketDashUrlIntra", title: "Intraday · NIFTY 500", help: "" }   // 03-Dec-2026: its own Screener (js/fno.js), no dashboard link
   };
   let cur = "ind";
   const lsKey = () => MKT[cur].ls;
@@ -32,9 +32,9 @@
     let key = ""; try { key = localStorage.getItem("accessKey") || ""; } catch (e) {}
     if (!key) return;
     const mine = {};
-    for (const k of ["ind", "us", "intra"]) { let u = ""; try { u = localStorage.getItem(MKT[k].ls) || ""; } catch (e) {} if (u && valid(u)) mine[k] = await viewLink(u); }
+    for (const k of ["ind", "us"]) { let u = ""; try { u = localStorage.getItem(MKT[k].ls) || ""; } catch (e) {} if (u && valid(u)) mine[k] = await viewLink(u); }
     const now = have || shared();
-    if (["ind", "us", "intra"].every(k => (mine[k] || "") === (now[k] || ""))) return;
+    if (["ind", "us"].every(k => (mine[k] || "") === (now[k] || ""))) return;
     try {
       const j = await authCall({ action: "dash", key, dash: JSON.stringify(mine) });
       if (j && j.ok) { try { localStorage.setItem("mktDashShared", JSON.stringify(mine)); } catch (e) {} }
@@ -55,16 +55,21 @@
   };
   const valid = u => !why(u);
   let loaded = false, loadedUrl = "";
-  // F&O: its own screen (js/fno.js, data from NSE through the Android app) instead of a dashboard link
-  const fnoMode = on => {
+  // F&O and Intraday: their own screens (js/fno.js, data from NSE through the Android app) instead of a dashboard link
+  const own = k => k === "fno" || k === "intra";
+  const ownMode = k => {
+    const on = own(k);
     ["mdWideBtn", "mdFsBtn", "mdSetupBtn", "mdPan"].forEach(id => { const el = $(id); if (el) el.classList.toggle("fnoHide", on); });
     const w = document.querySelector("#section-marketdash .mdWrap"); if (w) w.classList.toggle("hidden", on);
-    if (on) { $("mdEmpty").classList.add("hidden"); $("mdSetup").classList.add("hidden"); $("mdLoading").classList.add("hidden"); $("mdSub").textContent = "Option chain · NSE"; if (window.mzFno) window.mzFno.show(); }
-    else if (window.mzFno) window.mzFno.hide();
+    if (on) { $("mdEmpty").classList.add("hidden"); $("mdSetup").classList.add("hidden"); $("mdLoading").classList.add("hidden"); $("mdSub").textContent = k === "fno" ? "Option chain · NSE" : "Screener · NSE"; }
+    if (k !== "fno" && window.mzFno) window.mzFno.hide();
+    if (k !== "intra" && window.mzIntra) window.mzIntra.hide();
+    if (k === "fno" && window.mzFno) window.mzFno.show();
+    if (k === "intra" && window.mzIntra) window.mzIntra.show();
   };
   function load(force) {
-    if (cur === "fno") { fnoMode(true); if (force && window.mzFno) window.mzFno.refresh(); return; }
-    fnoMode(false);
+    if (own(cur)) { ownMode(cur); const m = cur === "fno" ? window.mzFno : window.mzIntra; if (force && m) m.refresh(); return; }
+    ownMode(null);
     const u = getUrl(), f = $("mdFrame");
     if (!(typeof canMarket === "function" ? canMarket() : isOwner())) { f.removeAttribute("src"); $("mdEmpty").textContent = "Owner only."; $("mdEmpty").classList.remove("hidden"); return; }
     if (!u) { f.classList.add("hidden"); f.removeAttribute("src"); loaded = false; loadedUrl = ""; $("mdLoading").classList.add("hidden"); $("mdReload").classList.remove("spin");
@@ -104,6 +109,7 @@
   document.querySelectorAll("#marketSubNav .navItem").forEach(b => b.addEventListener("click", () => openMarket(b.dataset.submkt)));
   $("backToMarketMenuBtn").addEventListener("click", () => {
     if (window.mzFno) window.mzFno.hide();
+    if (window.mzIntra) window.mzIntra.hide();
     { const w = document.querySelector("#section-marketdash .mdWrap"); if (w && w.classList.contains("mdFs")) document.getElementById("mdFsExit").click(); }
     $("marketSubContent").classList.add("hidden");
     $("marketSubNav").classList.remove("hidden");
