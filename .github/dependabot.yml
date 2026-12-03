@@ -1,0 +1,12 @@
+# 03-Dec-2026: GitHub checks the actions used by the workflows once a week and opens a pull request when a newer
+# (or security-fixed) version exists. The site itself has no npm packages; its libraries come from fixed CDN versions.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+      time: "10:00"
+      timezone: "Asia/Kolkata"
+    open-pull-requests-limit: 5

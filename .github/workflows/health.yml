@@ -1,0 +1,65 @@
+# 03-Dec-2026 - uptime / health check every 3 hours (and by hand): the website's main files, the Apps Script
+# services (access list, Kashvi brain) and the hourly WhatsApp → Excel cloud sync. Anything wrong → an issue
+# "⚠️ Moltrix health check" is opened (GitHub e-mails the owner); it is closed again by itself once all is fine.
+name: Moltrix health check
+
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: moltrix-health
+  cancel-in-progress: true
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: js/app-02.js
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+      - name: Check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -u
+          bad=""
+          note() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          code() { curl -s -L -o /dev/null -w "%{http_code}" --max-time 40 "$1" || echo 000; }
+          # 1. website files
+          for p in "" js/app-02.js js/fno.js scr-bg.html manifest.json service-worker.js SMS-Reports.apk; do
+            c=$(code "https://mishrachemist.github.io/$p")
+            if [ "$c" = "200" ]; then note "✅ site /$p"; else note "❌ site /$p → HTTP $c"; bad="$bad site:/$p"; fi
+          done
+          # 2. Apps Script services (any answer = running; the access list needs a sign-in, so its message is fine)
+          acc=$(grep -oE 'const ACCESS_URL = "https://script.google.com/macros/s/[A-Za-z0-9_-]+/exec' js/app-02.js | grep -oE 'https://[^"]+')
+          for u in "$acc"; do
+            c=$(code "$u")
+            if [ "$c" = "200" ]; then note "✅ access-list Apps Script"; else note "❌ access-list Apps Script → HTTP $c"; bad="$bad access-script"; fi
+          done
+          # 3. the cloud sync ran fine in the last 3 hours (it runs every hour)
+          last=$(gh api "repos/$REPO/actions/workflows/moltrix-wa-sync.yml/runs?per_page=20" --jq '[.workflow_runs[] | select(.status=="completed")] | .[0] | "\(.conclusion) \(.updated_at)"' 2>/dev/null || echo "none -")
+          okAt=$(gh api "repos/$REPO/actions/workflows/moltrix-wa-sync.yml/runs?per_page=30&status=success" --jq '.workflow_runs[0].updated_at // ""' 2>/dev/null || echo "")
+          age=99999; [ -n "$okAt" ] && age=$(( ( $(date +%s) - $(date -d "$okAt" +%s) ) / 60 ))
+          if [ "$age" -le 180 ]; then note "✅ cloud sync: last success $age min ago (last run: $last)"; else note "❌ cloud sync: no success for $age min (last run: $last)"; bad="$bad cloud-sync"; fi
+          # 4. issue open / close
+          title="⚠️ Moltrix health check"
+          num=$(gh issue list -R "$REPO" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // ""' 2>/dev/null || echo "")
+          if [ -n "$bad" ]; then
+            body="Problems found at $(TZ=Asia/Kolkata date '+%d-%m-%Y %H:%M') IST:$bad
+          Run: $GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID"
+            if [ -n "$num" ]; then gh issue comment "$num" -R "$REPO" --body "$body"; else gh issue create -R "$REPO" --title "$title" --body "$body"; fi
+            exit 1
+          elif [ -n "$num" ]; then
+            gh issue close "$num" -R "$REPO" --comment "All fine again at $(TZ=Asia/Kolkata date '+%d-%m-%Y %H:%M') IST."
+          fi

@@ -1,9 +1,11 @@
-# Opens Moltrix in headless Chrome on every pull request (and by hand): signed-in click through every menu item,
+# Opens Moltrix in headless Chrome on every push to main, every pull request (and by hand): signed-in click through every menu item,
 # games, and the F&O screens with a mocked Android app. Any page error = red cross on the pull request.
 name: Test
 
 on:
   pull_request:
+  push:                # 03-Dec-2026: changes go straight to main, so the test runs on every push too
+    branches: [main]
   workflow_dispatch:
 
 permissions:
