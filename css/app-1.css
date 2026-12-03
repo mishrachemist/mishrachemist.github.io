@@ -2902,3 +2902,21 @@
 #langPickOv .langPickNote{font-size:11.5px;padding:8px 12px}
 #langPickOv .langPickBtns{gap:8px;padding:4px 12px 12px}
 #langPickOv .langPickBtns button{height:38px;border-radius:10px;font-size:14px}
+
+/* ===== Risk review ticker (Market screen, 03-Dec-2026) ===== */
+.rkTicker{ margin:6px 4px 12px; border:1.5px solid #2f6b4f; border-radius:10px; background:linear-gradient(180deg,#fbf6e6,#f3ead2);
+  box-shadow:0 1px 4px rgba(0,0,0,.08); overflow:hidden; }
+.rkWin{ overflow:hidden; white-space:nowrap; padding:9px 0;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent); mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent); }
+.rkRun{ display:inline-flex; white-space:nowrap; animation:rkScroll 120s linear infinite; will-change:transform; }
+.rkRun.rkPaused{ animation-play-state:paused; }
+.rkSet{ display:inline-flex; align-items:center; }
+.rkItem{ font-family:'Noto Sans Devanagari','Nirmala UI','Mangal',system-ui,sans-serif; font-size:15.5px; line-height:1.5; color:#1f3d2f; padding:0 4px; }
+.rkItem b{ color:#7a3b10; font-weight:700; }
+.rkChg{ color:#b42318; font-weight:700; }
+.rkSep{ color:#c9a227; padding:0 14px; font-size:13px; }
+@keyframes rkScroll{ from{ transform:translateX(0); } to{ transform:translateX(-50%); } }
+body.dark-mode .rkTicker{ background:linear-gradient(180deg,#1f2a24,#18211c); border-color:#4f8f6f; }
+body.dark-mode .rkItem{ color:#e8efe9; }
+body.dark-mode .rkItem b{ color:#f3b67a; }
+

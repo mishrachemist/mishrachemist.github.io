@@ -342,6 +342,31 @@ const NATIVE_MOCK = (today) => {
     await p.locator("#substock-lot .card").screenshot({ path: process.env.SHOT.replace(".png", "-lot.png") }); }
   await ctx.close();
 }
+// ---------- F: risk review ticker on the Market screen (03-Dec-2026) ----------
+{
+  const { p, errs, ctx } = await newPage(null);
+  let asked = "";
+  await p.route("https://script.google.com/**", r => { asked = r.request().url();
+    return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ date: "2026-12-03", pillar: 23.25, gate: "🔴 Geopolitical / Policy Shock (Freeze)",
+      items: [{ icon: "⚔️", name: "War / Geopolitical Conflict", nameHi: "युद्ध / भू-राजनीतिक तनाव", word: "Elevated", wordHi: "ऊँचा", score: 2.5, changed: "", evHi: "होर्मुज़ में नाकेबंदी जारी" },
+              { icon: "🌐", name: "Global Trade War", nameHi: "वैश्विक व्यापार युद्ध / टैरिफ / प्रतिबंध", word: "Elevated", wordHi: "ऊँचा", score: 2.5, changed: "5 → 2.5", evHi: "नए टैरिफ <b>प्रस्तावित</b>" }] }) }); });
+  await signIn(p); await p.waitForTimeout(800);
+  const r = await p.evaluate(async () => {
+    localStorage.setItem("marketDashUrl", "https://script.google.com/macros/s/TESTID/exec?key=abcdefabcdefabcdefabcdef");
+    account = { username: ALLOWED_EMAILS[0], homeAccountId: "test" };
+    document.querySelectorAll(".sectionPanel").forEach(x => x.classList.add("hidden")); let el = document.getElementById("section-marketdash"); while (el) { el.classList && el.classList.remove("hidden"); el = el.parentElement; }
+    await new Promise(r => setTimeout(r, 1500));
+    const t = document.getElementById("rkTicker"), shown = !t.classList.contains("hidden"), txt = t.textContent;
+    const before = document.getElementById("marketSubNav").previousElementSibling === t;
+    document.querySelector('#marketSubNav [data-submkt="fno"]').click(); await new Promise(r => setTimeout(r, 300));
+    const hiddenInTile = t.classList.contains("hidden");
+    return { shown, before, hiddenInTile, txt: txt.slice(0, 400), html: document.getElementById("rkRun").innerHTML.includes("<b>प्रस्तावित") };
+  });
+  if (!r.shown || !r.before || !r.hiddenInTile || !/युद्ध/.test(r.txt) || !/बदला 5 → 2.5/.test(r.txt) || !/फ़्रीज़/.test(r.txt) || r.html || !/api=risknews/.test(asked)) fails.push("F: risk ticker " + JSON.stringify(r) + " " + asked);
+  errs.forEach(e => fails.push("F: " + e));
+  console.log(`F risk ticker: shown ${r.shown}, above tiles ${r.before}, hidden inside a tile ${r.hiddenInTile}`);
+  await ctx.close();
+}
 await browser.close();
 if (fails.length) { console.log("\nFAILED:\n- " + fails.join("\n- ")); process.exit(1); }
 console.log("\nAll checks passed.");
