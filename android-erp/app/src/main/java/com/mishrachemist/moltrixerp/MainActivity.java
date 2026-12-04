@@ -229,8 +229,9 @@ public class MainActivity extends Activity {
     }
 
     private void startStock(String json) {
+        // 04-Dec-2026: stays in front while it works - sent behind Moltrix the ERP page stopped moving between its screens
+        // (the screen was never opened); Moltrix comes back by itself when the stock is read
         startJob("stock", json, "ERP Stock");
-        h.postDelayed(() -> { if (running && "stock".equals(jobMode)) moveTaskToBack(true); }, 2500);   // back to Moltrix; the ERP page keeps working
     }
 
     /** ERP Stock: progress / result for Moltrix (SharedPreferences "erpStock": data = the last result, status = what is going on now) */
