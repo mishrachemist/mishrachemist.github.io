@@ -375,6 +375,28 @@
     }
     return null;
   }
+  function clearSign(host) {   // the × next to a date box (it empties the box; then a date can be typed - 04-Dec-2026, phone)
+    for (var b = host.parentElement, k = 0; b && k < 3; k++, b = b.parentElement) {
+      var c = Array.prototype.slice.call(b.querySelectorAll("ion-icon, i, img, svg, span, button, ion-button, a")).filter(function (e) {
+        if (!vis(e) || e === host) return false;
+        var other = e.closest("#F_FROM_DATE, #F_TO_DATE"); if (other && other !== host) return false;
+        var a = [e.getAttribute("name"), e.getAttribute("icon"), e.getAttribute("class"), e.getAttribute("title"), e.getAttribute("aria-label")].join(" ");
+        return (/close|clear|cross|remove/i.test(a) || (e.children.length === 0 && /^[×✕xX]$/.test(txt(e)))) && !/calendar/i.test(a);
+      });
+      // the nearest one after the box
+      c = c.filter(function (e) { return host.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING || host.contains(e); });
+      if (c.length) return c[0].closest("ion-button, button, [role=button]") || c[0];
+    }
+    return null;
+  }
+  function typeDate(inp, shown) {   // as a person types it: the text, then leaves the box
+    try { inp.focus(); } catch (e) {}
+    setVal(inp, shown);
+    try { inp.dispatchEvent(new CustomEvent("ionInput", { bubbles: true, detail: { value: shown } })); } catch (e) {}
+    try { inp.dispatchEvent(new CustomEvent("ionChange", { bubbles: true, detail: { value: shown } })); } catch (e) {}
+    ["blur", "focusout"].forEach(function (t) { try { inp.dispatchEvent(new FocusEvent(t, { bubbles: t === "focusout" })); } catch (e) {} });
+    try { inp.blur(); } catch (e) {}
+  }
   function openPicker() { return Array.prototype.slice.call(document.querySelectorAll("ngb-datepicker")).filter(vis)[0] || null; }
   // opens the date picker of From / To and chooses the day. 04-Dec-2026 (phone): a plain tap did not open it, so
   // several ways are tried in turn, each given 2.5 s: tap, the calendar sign, focus, Enter, double tap
@@ -382,8 +404,19 @@
     var host = dateHost(id), inp = dateInput(id), p = iso.split("-");
     if (!host || !inp) { done("no " + id); return; }
     try { inp.scrollIntoView({ block: "center" }); } catch (e) {}
-    var names = ["tap", "calendar sign", "focus", "Enter", "double tap"], tried = [], k = 0;
+    var shown = p[2] + "-" + MONL[+p[1] - 1].slice(0, 3) + "-" + p[0];   // 01-Dec-2026, as the ERP shows dates
+    var names = ["× then type", "tap", "calendar sign", "focus", "Enter", "double tap"], tried = [], k = 0;
     var ways = [
+      function () {   // what works by hand on the phone: × empties the box, then the date is typed
+        var x = clearSign(host);
+        if (x) click(x); else tried[tried.length - 1] += " (no ×)";
+        setTimeout(function () {
+          if (openPicker()) return;                       // the × opened the calendar: it is used below
+          var i2 = dateInput(id) || inp;
+          i2.disabled = false;
+          typeDate(i2, shown);
+        }, 500);
+      },
       function () { click(inp); try { inp.focus(); } catch (e) {} },
       function () { var ic = calIcon(host); if (ic) click(ic); else { tried[tried.length - 1] += " (none)"; click(host); } },
       function () { try { inp.blur(); } catch (e) {} setTimeout(function () { try { inp.focus(); } catch (e) {} ["focus", "focusin"].forEach(function (t) { inp.dispatchEvent(new FocusEvent(t, { bubbles: t === "focusin" })); }); }, 60); },
@@ -413,6 +446,8 @@
       (function wait() {
         var dp = openPicker();
         if (dp) { SK.pickWay = tried[tried.length - 1]; choose(dp); return; }
+        var cur = dateInput(id);
+        if (cur && norm(cur.value) === norm(shown) && Date.now() - t0 > 1200) { SK.pickWay = tried[tried.length - 1]; done(""); return; }
         if (Date.now() - t0 > 2500) { next(); return; }
         setTimeout(wait, 250);
       })();
