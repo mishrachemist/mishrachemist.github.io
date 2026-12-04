@@ -28,7 +28,7 @@
   // WebStorage.deleteAllData() + removeAllCookies(), which wipe the whole APP - also Moltrix's own sign-in, access
   // and settings (29-Nov-2026: on for an hour -> "Access denied" in Moltrix). Not again without a per-site wipe.
   var FRESH_LOGIN = false;
-  function reset() { SK = { args: null, phase: "period", t: 0, tries: 0, busy: false, showT: 0, n0: 0, res: null, dt: 0 }; S = { loadErr: "", navT0: 0, lastAct: 0, tries: 0, fillerT: 0, loadT: 0, started: false, startT: 0, sawBusy: false, logN: 0, paramsT: 0, paramsT0: 0, divT: 0, divTry: 0, openT: 0, loadingT: 0 }; }
+  function reset() { SK = { args: null, phase: "period", t: 0, tries: 0, unlock: 0, busy: false, showT: 0, n0: 0, res: null, dt: 0 }; S = { loadErr: "", navT0: 0, lastAct: 0, tries: 0, fillerT: 0, loadT: 0, started: false, startT: 0, sawBusy: false, logN: 0, paramsT: 0, paramsT0: 0, divT: 0, divTry: 0, openT: 0, loadingT: 0 }; }
   reset();
 
   function vis(e) {
@@ -442,7 +442,27 @@
     if (SK.phase === "dates") {
       var wf = erpDate(A.from), wt = erpDate(A.to);
       if (norm(fromI.value) === norm(wf) && norm(toI.value) === norm(wt)) { SK.phase = "show"; SK.tries = 0; return { s: "stock", msg: "ERP Stock: " + wf + " to " + wt }; }
-      if (++SK.tries > 6) return { s: "error", msg: "The dates did not go in (From " + fromI.value + ", To " + toI.value + ")." };
+      // 04-Dec-2026 (phone): after "Custom Date" the From / To boxes stay greyed until the Period Type box is left
+      // (on the PC a tap elsewhere did it) - leave it the way a person does, then wait for the boxes to open
+      if (fromI.disabled || toI.disabled) {
+        if (now - SK.t < 1500) return { s: "stock", msg: "ERP Stock: waiting for the date boxes…" };
+        SK.t = now;
+        if (++SK.unlock > 10) return { s: "error", msg: "The From / To boxes stayed greyed after \"Custom Date\" (Period Type shows \"" + ((periodBox() || {}).input || {}).value + "\")." };
+        var pb2 = periodBox(), pi = pb2 && pb2.input;
+        if (pi) {
+          ["change", "ionChange", "blur", "ionBlur", "focusout"].forEach(function (k) { try { pi.dispatchEvent(new Event(k, { bubbles: k !== "blur" })); } catch (e) {} });
+          try { pi.blur(); } catch (e) {}
+        }
+        var hd = leaves().filter(function (e) { return /^Stock Sheet Engine Matrix$/i.test(txt(e)) && vis(e); })[0];
+        if (hd) click(hd);
+        if (SK.unlock % 3 === 0) click(fromI.disabled ? (dateHost("F_FROM_DATE").querySelector("label") || dateHost("F_FROM_DATE")) : fromI);
+        if (SK.unlock >= 7) [fromI, toI].forEach(function (i) {   // last try: open the boxes directly
+          i.disabled = false; i.removeAttribute("disabled");
+          var hh = i.closest("ion-input"); if (hh) { hh.removeAttribute("disabled"); try { hh.disabled = false; } catch (e) {} }
+        });
+        return { s: "stock", msg: "ERP Stock: opening the date boxes… (" + SK.unlock + ")" };
+      }
+      if (++SK.tries > 6) return { s: "error", msg: "The dates did not go in (From " + fromI.value + ", To " + toI.value + ")" + (SK.dateErr ? " - " + SK.dateErr : "") + "." };
       var id = norm(fromI.value) !== norm(wf) ? "F_FROM_DATE" : "F_TO_DATE", iso = id === "F_FROM_DATE" ? A.from : A.to;
       SK.busy = (id === "F_FROM_DATE" ? "From" : "To") + " date…";
       pickDate(id, iso, function (err) { SK.busy = false; if (err) SK.dateErr = err; });
