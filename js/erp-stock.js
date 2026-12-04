@@ -92,9 +92,12 @@
     if (!app()) { if (!window.MoltrixApp) loadWeb(false); return; }
     const o = readApp();
     if (o.data && (!shown || !shown.data || o.data.at !== shown.data.at)) { shown = { data: o.data }; render(); pushWeb(o.data); }
-    const st = o.status || "", fresh = Date.now() - (o.statusAt || 0) < 10 * 60000;
-    busy = !!st && fresh && !/^✗/.test(st);
-    status(st && fresh ? (busy ? "⏳ " + st : st) : "", /^✗/.test(st));
+    // the ERP part writes its progress every 1-3 s while it works: older than 90 s = it stopped (screen closed, phone
+    // killed it) without saying so - not "busy" any more
+    const st = o.status || "", age = Date.now() - (o.statusAt || 0), recent = age < 10 * 60000, err = /^✗/.test(st);
+    const stale = !!st && !err && age > 90000;
+    busy = !!st && !err && !stale;
+    status(!st || !recent ? "" : stale ? "✗ The ERP part stopped before finishing - press Fetch again." : busy ? "⏳ " + st : st, err || stale);
     $("esFetch").disabled = busy;
     clearTimeout(poll);
     if (busy && !$("substock-erp").classList.contains("hidden")) poll = setTimeout(refresh, 2000);
