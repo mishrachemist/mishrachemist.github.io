@@ -363,33 +363,60 @@
   function lookupRow(re) {
     return Array.prototype.slice.call(document.querySelectorAll("td")).filter(function (td) { return re.test(txt(td)) && vis(td); })[0] || null;
   }
-  function pickDate(id, iso, done) {   // opens the date picker of From / To and chooses the day
-    var inp = dateInput(id), p = iso.split("-");
-    if (!inp) { done("no " + id); return; }
+  function calIcon(host) {   // the small calendar sign next to a date box (not its × clear sign)
+    for (var b = host.parentElement, k = 0; b && k < 3; k++, b = b.parentElement) {
+      var c = Array.prototype.slice.call(b.querySelectorAll("ion-icon, i, img, svg, span, button, ion-button")).filter(function (e) {
+        if (!vis(e) || e === host || host.contains(e) && e.tagName !== "ION-ICON") return false;
+        var other = e.closest("#F_FROM_DATE, #F_TO_DATE"); if (other && other !== host) return false;
+        var a = [e.getAttribute("name"), e.getAttribute("icon"), e.getAttribute("class"), e.getAttribute("title"), e.getAttribute("src"), e.getAttribute("aria-label")].join(" ");
+        return /calendar|date|event|today/i.test(a) && !/close|clear|cross|remove/i.test(a);
+      });
+      if (c.length) return c[0].closest("ion-button, button, [role=button]") || c[0];
+    }
+    return null;
+  }
+  function openPicker() { return Array.prototype.slice.call(document.querySelectorAll("ngb-datepicker")).filter(vis)[0] || null; }
+  // opens the date picker of From / To and chooses the day. 04-Dec-2026 (phone): a plain tap did not open it, so
+  // several ways are tried in turn, each given 2.5 s: tap, the calendar sign, focus, Enter, double tap
+  function pickDate(id, iso, done) {
+    var host = dateHost(id), inp = dateInput(id), p = iso.split("-");
+    if (!host || !inp) { done("no " + id); return; }
     try { inp.scrollIntoView({ block: "center" }); } catch (e) {}
-    click(inp.disabled ? dateHost(id) : inp); try { inp.focus(); } catch (e) {}   // a disabled box takes no click: its frame then
-    setTimeout(function () {
-      var dp = document.querySelector("ngb-datepicker");
-      if (!dp) { var ic = dateHost(id).parentElement && dateHost(id).parentElement.querySelector("ion-icon, i, img, button"); if (ic) click(ic); }
+    var names = ["tap", "calendar sign", "focus", "Enter", "double tap"], tried = [], k = 0;
+    var ways = [
+      function () { click(inp); try { inp.focus(); } catch (e) {} },
+      function () { var ic = calIcon(host); if (ic) click(ic); else { tried[tried.length - 1] += " (none)"; click(host); } },
+      function () { try { inp.blur(); } catch (e) {} setTimeout(function () { try { inp.focus(); } catch (e) {} ["focus", "focusin"].forEach(function (t) { inp.dispatchEvent(new FocusEvent(t, { bubbles: t === "focusin" })); }); }, 60); },
+      function () { ["keydown", "keyup"].forEach(function (t) { inp.dispatchEvent(new KeyboardEvent(t, { bubbles: true, key: "Enter", code: "Enter", keyCode: 13, which: 13 })); }); },
+      function () { inp.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, view: window })); click(host.querySelector("label") || host); }
+    ];
+    function choose(dp) {
+      var sel = dp.querySelectorAll("select");
+      if (sel.length < 2) { done("the date picker has no month / year list"); return; }
+      var m = sel[0], y = sel[1];
+      y.value = String(+p[0]); y.dispatchEvent(new Event("change", { bubbles: true }));
       setTimeout(function () {
-        dp = document.querySelector("ngb-datepicker");
-        if (!dp) { done("the date picker did not open"); return; }
-        var sel = dp.querySelectorAll("select");
-        if (sel.length < 2) { done("the date picker has no month / year list"); return; }
-        var m = sel[0], y = sel[1];
-        y.value = String(+p[0]); y.dispatchEvent(new Event("change", { bubbles: true }));
+        m.value = String(+p[1]); m.dispatchEvent(new Event("change", { bubbles: true }));
         setTimeout(function () {
-          m.value = String(+p[1]); m.dispatchEvent(new Event("change", { bubbles: true }));
-          setTimeout(function () {
-            var want = MONL[+p[1] - 1] + " " + (+p[2]) + ", " + (+p[0]);
-            var cell = Array.prototype.slice.call(dp.querySelectorAll("[role=gridcell]")).filter(function (c) { return String(c.getAttribute("aria-label") || "").slice(-want.length) === want; })[0];
-            if (!cell) { done("day " + want + " not in the date picker"); return; }
-            click(cell.querySelector("div") || cell);
-            setTimeout(function () { done(""); }, 500);
-          }, 400);
-        }, 250);
-      }, 700);
-    }, 600);
+          var want = MONL[+p[1] - 1] + " " + (+p[2]) + ", " + (+p[0]);
+          var cell = Array.prototype.slice.call(dp.querySelectorAll("[role=gridcell]")).filter(function (c) { return String(c.getAttribute("aria-label") || "").slice(-want.length) === want; })[0];
+          if (!cell) { done("day " + want + " not in the date picker"); return; }
+          click(cell.querySelector("div") || cell);
+          setTimeout(function () { done(""); }, 500);
+        }, 400);
+      }, 250);
+    }
+    (function next() {
+      if (k >= ways.length) { done("the date picker did not open (tried: " + tried.join(", ") + ")"); return; }
+      tried.push(names[k]); ways[k++]();
+      var t0 = Date.now();
+      (function wait() {
+        var dp = openPicker();
+        if (dp) { SK.pickWay = tried[tried.length - 1]; choose(dp); return; }
+        if (Date.now() - t0 > 2500) { next(); return; }
+        setTimeout(wait, 250);
+      })();
+    })();
   }
   function stockParse(texts) {   // the ERP replies after Show -> the report's column names + rows
     var best = null;
@@ -464,7 +491,7 @@
       }
       if (++SK.tries > 6) return { s: "error", msg: "The dates did not go in (From " + fromI.value + ", To " + toI.value + ")" + (SK.dateErr ? " - " + SK.dateErr : "") + "." };
       var id = norm(fromI.value) !== norm(wf) ? "F_FROM_DATE" : "F_TO_DATE", iso = id === "F_FROM_DATE" ? A.from : A.to;
-      SK.busy = (id === "F_FROM_DATE" ? "From" : "To") + " date…";
+      SK.busy = (id === "F_FROM_DATE" ? "From" : "To") + " date…" + (SK.pickWay ? " (" + SK.pickWay + ")" : "");
       pickDate(id, iso, function (err) { SK.busy = false; if (err) SK.dateErr = err; });
       return { s: "stock", msg: "ERP Stock: " + SK.busy + (SK.dateErr ? " (" + SK.dateErr + ")" : "") };
     }
