@@ -99,6 +99,9 @@
     busy = !!st && !err && !stale;
     status(!st || !recent ? "" : stale ? "✗ The ERP part stopped before finishing - press Fetch again." : busy ? "⏳ " + st : st, err || stale);
     $("esFetch").disabled = busy;
+    const inside = typeof MoltrixApp.erpStockShow === "function";
+    $("esErpRow").classList.toggle("hidden", !inside || !(busy || err || stale));
+    $("esStop").classList.toggle("hidden", !busy);
     clearTimeout(poll);
     if (busy && !$("substock-erp").classList.contains("hidden")) poll = setTimeout(refresh, 2000);
   }
@@ -115,10 +118,18 @@
     if (typeof erpAppOpen !== "function") { alert("ERP part not loaded yet - try again in a moment."); return; }
     status("⏳ Starting the ERP…");
     $("esFetch").disabled = true;
-    await erpAppOpen({ mode: "stock", from, to }, null);
-    clearTimeout(poll); poll = setTimeout(refresh, 3000);
+    // 04-Dec-2026: inside Moltrix (an ERP page behind this one) when the app can; else the separate ERP screen,
+    // which also asks for the ERP login / address the first time
+    let r = "old";
+    try { if (typeof MoltrixApp.erpStockStart === "function") r = MoltrixApp.erpStockStart(JSON.stringify({ mode: "stock", from, to })); } catch (e) {}
+    if (r === "busy") { refresh(); return; }
+    if (r !== "ok") await erpAppOpen({ mode: "stock", from, to }, null);
+    clearTimeout(poll); poll = setTimeout(refresh, 2000);
   });
   $("esReload").addEventListener("click", () => app() ? refresh() : loadWeb(true));
+  $("esShow").addEventListener("click", () => { try { MoltrixApp.erpStockShow(true); } catch (e) {} });
+  $("esStop").addEventListener("click", () => { try { MoltrixApp.erpStockStop(); } catch (e) {} setTimeout(refresh, 600); });
+  window.mzErpStockChanged = () => refresh();
 
   // ---- PDF ----
   $("esPdf").addEventListener("click", () => {
