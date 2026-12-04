@@ -78,10 +78,7 @@
   }
   const ROSETTE = '<svg viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.1">' +
     Array.from({ length: 8 }, (_, i) => `<ellipse cx="20" cy="20" rx="17" ry="6.5" transform="rotate(${i * 22.5} 20 20)"/>`).join("") + '<circle cx="20" cy="20" r="4"/></g></svg>';
-  // 04-Dec-2026: the same corner rosettes on the four Market tiles (IND MKT, US MKT, INTRADAY, F&O)
-  document.querySelectorAll("#marketSubNav > .navItem").forEach(b => {
-    if (!b.querySelector(".bxRos")) b.insertAdjacentHTML("afterbegin", ["tl", "tr", "bl", "br"].map(c => `<i class="bxRos mkRos ${c}">${ROSETTE}</i>`).join(""));
-  });
+
   const GUIL = '<svg class="bxGuil" viewBox="0 0 200 200" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width=".7">' +
     Array.from({ length: 18 }, (_, i) => `<ellipse cx="100" cy="100" rx="92" ry="34" transform="rotate(${i * 10} 100 100)"/>`).join("") +
     Array.from({ length: 12 }, (_, i) => `<circle cx="${100 + 46 * Math.cos(i * Math.PI / 6)}" cy="${100 + 46 * Math.sin(i * Math.PI / 6)}" r="46"/>`).join("") + '</g></svg>';
