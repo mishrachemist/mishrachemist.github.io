@@ -280,6 +280,21 @@
       if (b) click(b);
       return "search";
     }
+    // 04-Dec-2026: Quick Search did not open from its icon (inside Moltrix, with the ERP's "Loading" up) - the three
+    // ways a person has are tried in turn: the 🔍 icon, the words "Quick Search", and the ERP's own key Alt + Q
+    S.qsTry = (S.qsTry || 0) + 1;
+    var way = S.qsTry % 3;
+    if (way === 2) {
+      ["keydown", "keyup"].forEach(function (t) {
+        var o = { bubbles: true, cancelable: true, key: "q", code: "KeyQ", keyCode: 81, which: 81, altKey: true };
+        try { document.dispatchEvent(new KeyboardEvent(t, o)); document.body.dispatchEvent(new KeyboardEvent(t, o)); } catch (e) {}
+      });
+      return "Alt+Q";
+    }
+    if (way === 0) {
+      var qs = leaves().filter(function (e) { return /^Quick Search$/i.test(txt(e)) && vis(e) && e.getBoundingClientRect().top < 140; })[0];
+      if (qs) { click(qs.closest("ion-button, button, a, [role=button]") || qs.parentElement || qs); return "Quick Search words"; }
+    }
     var ic = searchIcon();
     if (ic) { click(ic); return "icon"; }
     return "no-icon";
@@ -539,9 +554,11 @@
     }
     if (SK.phase === "wait") {
       var secs = Math.round((now - SK.showT) / 1000);
-      var spin = leaves().some(function (e) { return /^Loading$/i.test(txt(e)) && vis(e); }) || !!Array.prototype.slice.call(document.querySelectorAll("ion-spinner, .spinner, .loader")).filter(vis).length;
-      var quiet = H.pend === 0 && H.cap.length > 0 && now - H.last > 3000 && now - SK.showT > 5000;
-      if (!quiet || (spin && secs < 240)) {
+      // done when the ERP has gone quiet: no reply pending for 3 s and the report's reply is in - or 15 s of quiet
+      // when no report reply came (an empty report). The ERP's "Loading" box is not waited for: it can stay up for ever.
+      var quietFor = H.pend === 0 && H.cap.length > 0 ? now - H.last : 0;
+      var gotRep = !!stockParse(H.cap);
+      if (now - SK.showT < 5000 || !(quietFor > 3000 && gotRep || quietFor > 15000)) {
         if (secs > 300) return { s: "error", msg: "The ERP did not finish the report in 5 minutes." };
         return { s: "stock", msg: "ERP Stock: the ERP is making the report… " + secs + " s" };
       }
@@ -618,7 +635,23 @@
           x = Array.prototype.slice.call(box.querySelectorAll("ion-icon, button, ion-button, span, div")).filter(function (e) {
             return vis(e) && (/close/i.test((e.getAttribute("name") || "") + " " + (e.getAttribute("class") || "")) || /^[×✕xX]$/.test(txt(e)));
           })[0] || null;
-        if (x) { click(x.closest("ion-button, button") || x); S.loadingT = now; return { s: "nav", msg: t.name + " - closed the ERP's stuck Loading box" }; }
+        if (!x) for (box = ld.parentElement, k = 0; k < 4 && box && !x; k++, box = box.parentElement)   // wider: i / svg / img / a, "times" / "cancel" / "dismiss"
+          x = Array.prototype.slice.call(box.querySelectorAll("*")).filter(function (e) {
+            if (!vis(e) || e === ld) return false;
+            var a = [e.getAttribute("name"), e.getAttribute("class"), e.getAttribute("title"), e.getAttribute("aria-label"), e.getAttribute("icon")].join(" ");
+            return /close|times|cancel|dismiss/i.test(a) || (e.children.length === 0 && /^[×✕✖xX]$/.test(txt(e)));
+          })[0] || null;
+        if (x) { click(x.closest("ion-button, button, a, [role=button]") || x); S.loadingT = now; S.ldClicks = (S.ldClicks || 0) + 1;
+          if (S.ldClicks < 4) return { s: "nav", msg: t.name + " - closed the ERP's stuck Loading box" }; }
+        if (now - S.loadingT > 25000 || (S.ldClicks || 0) >= 4) {   // no × that works: the box (and a dark layer over the page) is put away
+          var fx = ld; for (var q = 0; q < 6 && fx && fx !== document.body; q++, fx = fx.parentElement) if (getComputedStyle(fx).position === "fixed") break;
+          if (fx && fx !== document.body) fx.style.display = "none";
+          Array.prototype.slice.call(document.querySelectorAll("ion-backdrop, .loading-backdrop, .backdrop, [class*=overlay]")).forEach(function (o) {
+            if (vis(o) && !txt(o) && o.getBoundingClientRect().width > innerWidth * 0.8) o.style.pointerEvents = "none";
+          });
+          S.loadingT = now; S.ldClicks = 0;
+          return { s: "nav", msg: t.name + " - put away the ERP's stuck Loading box" };
+        }
       }
     } else S.loadingT = 0;
     if (!S.navT0) S.navT0 = now;
@@ -629,6 +662,7 @@
     // 03-Dec-2026: no automatic ERP Logout / fresh login when the Quick Search icon is late - the ERP page sometimes
     // just opens slowly, and the Logout then broke a login that was fine. The app waits (2 min, then asks to open by hand).
     var did = nav(t);
+    if (/^(icon|Quick Search words|Alt\+Q)$/.test(did)) S.lastAct = now + 2000;   // give Quick Search 4.5 s to open (a 2nd tap would close it)
     return { s: "nav", msg: t.name + ": opening… (" + did + ")" };
   }
 
