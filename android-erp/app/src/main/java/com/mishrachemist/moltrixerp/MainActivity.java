@@ -180,7 +180,7 @@ public class MainActivity extends Activity {
     private static final String[][] MODES = {
             {"full", "Production + RM"}, {"cons", "RM add (saved vouchers)"}, {"approve", "Approve production"}, {"qc", "Production QC"},
             {"m2m", "M2M SMS2 → BLRM"}, {"indent", "Indent"}, {"req", "Requisition (store issue)"},
-            {"verify", "Check production (logsheet)"}, {"fix", "Correct production"}};
+            {"verify", "Check production (logsheet)"}, {"fix", "Correct production"}, {"stock", "ERP Stock"}};
 
     /** Shows what will go in and asks once (a link on any website could open this app, so nothing starts unseen). */
     private void offer(String raw, String from) {
@@ -204,6 +204,14 @@ public class MainActivity extends Activity {
         String mode = d.optString("mode", ""), label = null;
         for (String[] m : MODES) if (m[0].equals(mode)) label = m[1];
         if (label == null) { alert("Unknown task", "mode: " + mode); return; }
+        // 04-Dec-2026 ERP Stock: only reads the stock report (nothing is saved in the ERP) - starts without asking and
+        // runs behind Moltrix; Moltrix reads the progress and the result (bridge erpStock())
+        if (mode.equals("stock")) {
+            final String sj = json;
+            stockSave(this, null, "Starting…");
+            if (!creds.has()) askLogin(() -> startStock(sj)); else startStock(sj);
+            return;
+        }
         JSONArray heats = d.optJSONArray("heats"), items = d.optJSONArray("items");
         String what = heats != null ? heats.length() + (mode.equals("m2m") ? " voucher" : " heat") + " · " + d.optString("date", "")
                 : items != null ? items.length() + " item" : "";
@@ -218,6 +226,28 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private void startStock(String json) {
+        startJob("stock", json, "ERP Stock");
+        h.postDelayed(() -> { if (running && "stock".equals(jobMode)) moveTaskToBack(true); }, 2500);   // back to Moltrix; the ERP page keeps working
+    }
+
+    /** ERP Stock: progress / result for Moltrix (SharedPreferences "erpStock": data = the last result, status = what is going on now) */
+    static void stockSave(Context c, String data, String status) {
+        SharedPreferences.Editor e = c.getSharedPreferences("erpStock", MODE_PRIVATE).edit();
+        if (data != null) e.putString("data", data);
+        e.putString("status", status == null ? "" : status).putLong("statusAt", System.currentTimeMillis()).apply();
+    }
+    static String stockRead(Context c) {
+        SharedPreferences p = c.getSharedPreferences("erpStock", MODE_PRIVATE);
+        try {
+            JSONObject o = new JSONObject();
+            o.put("status", p.getString("status", "")).put("statusAt", p.getLong("statusAt", 0));
+            String d = p.getString("data", null);
+            if (d != null) o.put("data", new JSONObject(d));
+            return o.toString();
+        } catch (Exception e) { return "{}"; }
     }
 
     // ---------------- the job ----------------
@@ -315,13 +345,18 @@ public class MainActivity extends Activity {
         String s = st.optString("s"), msg = st.optString("msg");
         switch (s) {
             case "login":
+                if ("stock".equals(jobMode)) stockSave(this, null, "ERP login…");
                 if (System.currentTimeMillis() - lastLoginAt < 8000) { setStatus(jobLabel + ": logging in…"); break; }
-                if (++loginTries > 3) { stopJob("Login failed - check the ERP ID / password in ⚙."); alert("Login failed", "Check the ERP ID / password (⚙)."); return; }
+                if (++loginTries > 3) { if ("stock".equals(jobMode)) stockSave(this, null, "✗ ERP login failed - check the ID / password in the ERP app (⚙)"); stopJob("Login failed - check the ERP ID / password in ⚙."); alert("Login failed", "Check the ERP ID / password (⚙)."); return; }
                 lastLoginAt = System.currentTimeMillis();
                 setStatus(jobLabel + ": login…");
                 web.evaluateJavascript(driverJs + "\n;window.MOLTRIX_DRIVER.login(" + JSONObject.quote(creds.id()) + "," + JSONObject.quote(creds.pw()) + ")", null);
                 break;
             case "need-data":
+                if ("stock".equals(jobMode)) {      // the From / To dates (asked again after a new ERP login - the page forgot them)
+                    web.evaluateJavascript(driverJs + "\n;window.MOLTRIX_DRIVER.stockArgs(" + JSONObject.quote(jobJson) + ")", null);
+                    break;
+                }
                 if (!dataSent) {
                     dataSent = true;
                     setStatus(jobLabel + ": data load…");
@@ -354,13 +389,24 @@ public class MainActivity extends Activity {
                 alert(head, msg);
                 return;
             }
+            case "stock-done": {
+                JSONObject data = st.optJSONObject("data");
+                stockSave(this, data == null ? null : data.toString(), data == null ? "✗ No result" : "");
+                int n = data != null && data.optJSONArray("rows") != null ? data.optJSONArray("rows").length() : 0;
+                stopJob(jobLabel + ": done - " + n + " row(s)");
+                RunService.done(this, "ERP Stock ready", n + " row(s)");
+                try { startActivity(new Intent(this, MoltrixActivity.class).putExtra("open", "erpstock").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
+                return;
+            }
             case "error":
+                if ("stock".equals(jobMode)) stockSave(this, null, "✗ " + msg);
                 stopJob(jobLabel + ": ✗ " + msg);
                 RunService.done(this, jobLabel + " - stopped", msg);
                 alert(jobLabel + " - stopped", msg);
                 return;
-            default:   // params, nav, manual, loading-filler, loading-data, running
+            default:   // params, nav, manual, loading-filler, loading-data, running, stock
                 setStatus(jobLabel + (msg.isEmpty() ? ": " + s + "…" : ": " + msg));
+                if ("stock".equals(jobMode)) stockSave(this, null, msg.isEmpty() ? s + "…" : msg.replaceFirst("^ERP Stock: ", ""));
                 if ("running".equals(s)) next = 2500;
         }
         h.postDelayed(tick, next);

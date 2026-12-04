@@ -374,7 +374,9 @@ public class MoltrixActivity extends FragmentActivity {
 
     /** window.MoltrixApp - what the Moltrix page may ask this app to do */
     final class Bridge {
-        @JavascriptInterface public String version() { return "6"; }
+        @JavascriptInterface public String version() { return "7"; }
+        /** 04-Dec-2026 ERP Stock: {status, statusAt, data:{from, to, cols, rows, …}} - the last result and what the ERP job is doing now */
+        @JavascriptInterface public String erpStock() { return MainActivity.stockRead(getApplicationContext()); }
         /** heats the Moltrix ERP app put into the ERP since the last call (JSON array of {mode, date, heat, vr}); read once */
         @JavascriptInterface public String erpEvents() { return MainActivity.takeEvents(getApplicationContext()); }
         @JavascriptInterface public void widgetSet(String kind, String json) { Widgets.set(getApplicationContext(), kind, json); }
