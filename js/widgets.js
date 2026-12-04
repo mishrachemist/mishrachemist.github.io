@@ -94,6 +94,7 @@
     reports: () => click(document.querySelector('.bottomTabItem[data-tab-section="reports"]')),
     dashboard: () => click(document.querySelector('.bottomTabItem[data-tab-section="dashboard"]')),
     stock: () => section("stock"),
+    erpstock: () => { const ok = section("stock") && click(document.querySelector('#stockSubNav [data-substock="erp"]')); setTimeout(() => window.mzErpStock && mzErpStock.refresh(), 400); return ok; },   // the ERP Stock job finished
     oos: () => section("outofspec"),
     trends: () => section("trends"),
     fno: () => { try { localStorage.setItem("fnoTab", "chain"); } catch (e) {} return section("marketdash") && click(document.querySelector('#marketSubNav [data-submkt="fno"]')); },

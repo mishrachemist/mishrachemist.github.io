@@ -367,6 +367,38 @@ const NATIVE_MOCK = (today) => {
   console.log(`F risk ticker: shown ${r.shown}, above tiles ${r.before}, hidden inside a tile ${r.hiddenInTile}`);
   await ctx.close();
 }
+// ---------- G: ERP Stock (04-Dec-2026) - the phone app's result shown as a table, Fetch hands over to the ERP part ----------
+{
+  const { p, errs, ctx } = await newPage(null);
+  await signIn(p); await p.waitForTimeout(800);
+  const r = await p.evaluate(async () => {
+    let sent = null;
+    const data = { v: 1, at: Date.now(), from: "2026-12-01", to: "2026-12-04", status: "success",
+      cols: ["WS_SEQID", "ITEM_NAME", "UM", "OPENING_QTY", "RECEIPT_QTY", "ISSUE_QTY", "CLOSING_QTY", "EMPTY_COL"],
+      rows: [["1", "SPONGE IRON LUMPS", "MT", "1234.5", "300", "280.25", "1254.25", null], ["2", "PIG IRON", "MT", "10", "0", "5", "5", ""]] };
+    window.MoltrixApp = { erpStock: () => JSON.stringify({ status: "", statusAt: 0, data }), version: () => "7" };
+    window.erpAppOpen = async payload => { sent = payload; };
+    document.querySelectorAll(".sectionPanel").forEach(x => x.classList.add("hidden")); let el = document.getElementById("section-stock"); while (el) { el.classList && el.classList.remove("hidden"); el = el.parentElement; }
+    document.querySelector('[data-substock="erp"]').click(); await new Promise(r => setTimeout(r, 400));
+    const t = document.getElementById("esTable");
+    const head = [...t.querySelectorAll("th")].map(x => x.textContent), first = [...t.querySelectorAll("tr")[1].children].map(x => x.textContent);
+    document.getElementById("esFrom").value = "2026-12-01"; document.getElementById("esTo").value = "2026-12-03";
+    document.getElementById("esFetch").click(); await new Promise(r => setTimeout(r, 300));
+    document.getElementById("esFind").value = "pig"; document.getElementById("esFind").dispatchEvent(new Event("input"));
+    const found = t.querySelectorAll("tr").length - 1;
+    document.getElementById("esFind").value = ""; document.getElementById("esFind").dispatchEvent(new Event("input"));
+    document.getElementById("esPdf").click(); await new Promise(r => setTimeout(r, 2000));
+    return { head, first, sent, found, meta: document.getElementById("esMeta").textContent, fetchShown: !document.getElementById("esFetchRow").classList.contains("hidden") };
+  });
+  const okHead = JSON.stringify(r.head) === JSON.stringify(["#", "Item Name", "UM", "Opening Qty", "Receipt Qty", "Issue Qty", "Closing Qty"]);
+  if (!okHead || r.first[3] !== "1,234.5" || !r.sent || r.sent.mode !== "stock" || r.sent.from !== "2026-12-01" || r.sent.to !== "2026-12-03" || r.found !== 1 || !/2 row/.test(r.meta) || !r.fetchShown)
+    fails.push("G: ERP stock " + JSON.stringify(r));
+  errs.forEach(e => fails.push("G: " + e));
+  console.log(`G ERP stock: columns ${r.head.length - 1}, first row ${r.first.slice(1, 3).join(" / ")}, fetch → ${JSON.stringify(r.sent)}`);
+  if (process.env.SHOT) { await p.evaluate(() => { [...document.querySelectorAll("body *")].filter(e => /Access denied/.test(e.textContent || "") && getComputedStyle(e).position === "fixed").forEach(e => e.style.display = "none"); document.querySelectorAll(".pdfPrevOverlay, #pdfPreviewOverlay, .mzBkOv").forEach(x => x.remove()); });
+    await p.locator("#substock-erp .card").screenshot({ path: process.env.SHOT.replace(".png", "-erpstock.png") }); }
+  await ctx.close();
+}
 await browser.close();
 if (fails.length) { console.log("\nFAILED:\n- " + fails.join("\n- ")); process.exit(1); }
 console.log("\nAll checks passed.");

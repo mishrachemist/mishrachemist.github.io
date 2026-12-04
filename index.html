@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://get.geojs.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "c142df5e65"; const APP_BUILT = "2026.12.04.1223";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "1f8d3c7233"; const APP_BUILT = "2026.12.04.2057";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -1308,6 +1308,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
             <button class="navItem" data-substock="rm"><span class="navIcon">📦</span> Raw Material Stock</button>
             <button class="navItem" data-substock="psv"><span class="navIcon">📝</span> Physical Stock Verification</button>
             <button class="navItem" data-substock="lot"><span class="navIcon">📐</span> Stock Lot Calculator</button>
+            <button class="navItem" data-substock="erp"><span class="navIcon">🏭</span> ERP Stock</button>
           </div>
           <div class="contentArea hidden" id="stockSubContent">
           <div class="backBar">
@@ -1344,6 +1345,35 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
               </div>
             </div>
           </div>
+          </div>
+
+          <div class="sub-sectionPanel hidden" id="substock-erp">
+          <div class="card">
+            <h2>🏭 ERP Stock</h2>
+            <div class="scGrid">
+              <div><label for="esFrom">From Date</label><input type="date" id="esFrom"></div>
+              <div><label for="esTo">To Date</label><input type="date" id="esTo"></div>
+            </div>
+            <div class="btnRow" id="esFetchRow">
+              <button class="primary" id="esFetch">Fetch from ERP</button>
+            </div>
+            <div class="esStatus hidden" id="esStatus"></div>
+            <div id="esWrap" class="hidden" style="margin-top:14px;">
+              <div class="esTop"><small id="esMeta"></small><button class="secondary" id="esReload" title="Reload">⟳</button></div>
+              <input type="text" id="esFind" placeholder="Search item" autocomplete="off">
+              <div class="tableScroll"><table class="matrixTable stockTable esTable" id="esTable"></table></div>
+              <div class="btnRow" style="margin-top:14px;"><button class="secondary" id="esPdf">Download PDF</button></div>
+            </div>
+          </div>
+          <style>
+            #substock-erp .esStatus{ margin-top:12px; padding:9px 12px; border-radius:10px; background:rgba(37,99,235,.08); border:1px solid rgba(37,99,235,.25); font-size:13.5px; font-weight:600; }
+            #substock-erp .esStatus.esErr{ background:rgba(220,38,38,.08); border-color:rgba(220,38,38,.35); color:#b91c1c; }
+            #substock-erp .esTop{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+            #substock-erp .esTop button{ width:auto !important; min-height:0 !important; padding:4px 12px !important; }
+            #substock-erp #esFind{ margin-bottom:8px; }
+            #substock-erp .esTable td.esNum{ text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+            #substock-erp .esTable th{ position:sticky; top:0; z-index:1; }
+          </style>
           </div>
 
           <div class="sub-sectionPanel hidden" id="substock-lot">
@@ -3083,6 +3113,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 <script src="js/sticky-sponge-iron.js?v=ad998a7ea8"></script>
 <script src="js/solution-calc.js?v=cd91b6208e"></script>
 <script src="js/stock-lot.js?v=1630e2888c"></script>
+<script src="js/erp-stock.js?v=e22af37dd6"></script>
 <script type="text/plain" class="mzLazy" data-src="js/element-periodic-table.js?v=29d33d3948"></script>
 <script type="text/plain" class="mzLazy" data-src="js/element-safety-posters.js?v=05f718ea55"></script>
 <script type="text/plain" class="mzLazy" data-src="js/element-sds.js?v=2ef660d9ae"></script>
@@ -3442,7 +3473,7 @@ async function downloadAndroidApk() {
 <script src="js/fingerprint-lock.js?v=d25e33d8d0"></script>
 <script src="js/backup.js?v=6af640e8be"></script>
 <script src="js/error-log.js?v=52373c776e"></script>
-<script src="js/widgets.js?v=da4d544a69"></script>
+<script src="js/widgets.js?v=81dbe612b1"></script>
 <script src="js/info-notes.js?v=133c976721"></script>
 <script src="js/fno.js?v=5fbb40de8a"></script>
 <script src="js/sheet-fns.js?v=640bfbf43e"></script>
