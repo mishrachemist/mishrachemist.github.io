@@ -146,6 +146,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (running && "stock".equals(jobMode) && !stockDone) stockSave(this, null, "✗ Stopped - the ERP screen was closed");
         RunService.stop(this);
         super.onDestroy();
     }
@@ -228,7 +229,10 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private boolean stockDone = false;
+
     private void startStock(String json) {
+        stockDone = false;
         // 04-Dec-2026: stays in front while it works - sent behind Moltrix the ERP page stopped moving between its screens
         // (the screen was never opened); Moltrix comes back by itself when the stock is read
         startJob("stock", json, "ERP Stock");
@@ -315,6 +319,8 @@ public class MainActivity extends Activity {
 
     private void stopJob(String msg) {
         boolean was = running;
+        // ERP Stock stopped without a result (■, an error, the screen closed): Moltrix must not keep showing "opening…"
+        if (was && "stock".equals(jobMode) && !stockDone) stockSave(this, null, "✗ Stopped: " + msg.replaceFirst("^ERP Stock: ?", "").replaceFirst("^✗ ?", ""));
         running = false;
         h.removeCallbacks(tick);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -392,6 +398,7 @@ public class MainActivity extends Activity {
             }
             case "stock-done": {
                 JSONObject data = st.optJSONObject("data");
+                stockDone = true;
                 stockSave(this, data == null ? null : data.toString(), data == null ? "✗ No result" : "");
                 int n = data != null && data.optJSONArray("rows") != null ? data.optJSONArray("rows").length() : 0;
                 stopJob(jobLabel + ": done - " + n + " row(s)");
