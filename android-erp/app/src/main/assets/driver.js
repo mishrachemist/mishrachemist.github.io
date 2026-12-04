@@ -540,7 +540,7 @@
       }
     } else S.loadingT = 0;
     if (!S.navT0) S.navT0 = now;
-    if (now - S.navT0 > 120000) return { s: "manual", msg: "Open the \"" + t.name + "\" screen yourself - the entry starts as soon as it is open." };
+    if (now - S.navT0 > 120000) return { s: "manual", msg: "Open the \"" + t.name + "\" screen yourself - " + (mode === "stock" ? "the stock is read" : "the entry starts") + " as soon as it is open." };
     if (now - S.lastAct < 2500) return { s: "nav", msg: t.name + ": opening…" };
     if (S.openT && now - S.openT < 20000 && !searchOpen()) return { s: "nav", msg: t.name + ": opening…" };   // Open pressed - let the page come up
     S.lastAct = now;
