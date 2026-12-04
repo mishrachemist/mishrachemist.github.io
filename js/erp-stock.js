@@ -97,10 +97,13 @@
     const st = o.status || "", age = Date.now() - (o.statusAt || 0), recent = age < 10 * 60000, err = /^✗/.test(st);
     const stale = !!st && !err && age > 90000;
     busy = !!st && !err && !stale;
-    status(!st || !recent ? "" : stale ? "✗ The ERP part stopped before finishing - press Fetch again." : busy ? "⏳ " + st : st, err || stale);
+    // 🔄 (top of the screen) clears an old ✗ / stopped message - the tile is then ready for a new Fetch
+    let dis = 0; try { dis = +localStorage.getItem("erpStockDismissAt") || 0; } catch (e) {}
+    const gone = (err || stale) && (o.statusAt || 0) <= dis;
+    status(!st || !recent || gone ? "" : stale ? "✗ The ERP part stopped before finishing - press Fetch again." : busy ? "⏳ " + st : st, err || stale);
     $("esFetch").disabled = busy;
     const inside = typeof MoltrixApp.erpStockShow === "function";
-    $("esErpRow").classList.toggle("hidden", !inside || !(busy || err || stale));
+    $("esErpRow").classList.toggle("hidden", !inside || !(busy || (err || stale) && !gone));
     $("esStop").classList.toggle("hidden", !busy);
     clearTimeout(poll);
     if (busy && !$("substock-erp").classList.contains("hidden")) poll = setTimeout(refresh, 2000);
@@ -130,6 +133,13 @@
   $("esShow").addEventListener("click", () => { try { MoltrixApp.erpStockShow(true); } catch (e) {} });
   $("esStop").addEventListener("click", () => { try { MoltrixApp.erpStockStop(); } catch (e) {} setTimeout(refresh, 600); });
   window.mzErpStockChanged = () => refresh();
+  const rb = document.getElementById("refreshCornerBtn");
+  if (rb) rb.addEventListener("click", () => {   // capture: before the page is opened again by the refresh
+    if ($("substock-erp").classList.contains("hidden")) return;
+    try { localStorage.setItem("erpStockDismissAt", String(Date.now())); } catch (e) {}
+    webAt = 0;
+    setTimeout(() => app() ? refresh() : loadWeb(true), 300);
+  }, true);
 
   // ---- PDF ----
   $("esPdf").addEventListener("click", () => {
