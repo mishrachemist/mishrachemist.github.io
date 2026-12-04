@@ -63,6 +63,7 @@ public class MoltrixActivity extends FragmentActivity {
     private static final int REQ_FILE = 41, REQ_NOTIF = 42;
 
     private WebView web;
+    private ErpStock erp;          // 04-Dec-2026: ERP Stock runs on an ERP page behind this one
     private View cover;                       // blank lock screen over the page
     private ValueCallback<Uri[]> fileCb;
     private boolean signIn = false;           // inside a Microsoft sign-in: every page of it stays in the app
@@ -89,6 +90,7 @@ public class MoltrixActivity extends FragmentActivity {
         root.addView(cover, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         cover.setVisibility(lockOn() ? View.VISIBLE : View.GONE);
         setContentView(root);
+        erp = new ErpStock(this, root, web, cover);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -241,6 +243,7 @@ public class MoltrixActivity extends FragmentActivity {
     @Override
     public void onBackPressed() {
         if (cover.getVisibility() == View.VISIBLE) { moveTaskToBack(true); return; }
+        if (erp != null && erp.isShown()) { erp.show(false); return; }
         if (web.canGoBack()) web.goBack(); else moveTaskToBack(true);
     }
 
@@ -299,6 +302,9 @@ public class MoltrixActivity extends FragmentActivity {
         if (!canCheck()) { unlocked = true; cover.setVisibility(View.GONE); return; }   // no fingerprint / screen lock on the phone any more
         checkFingerprint("Moltrix", () -> { unlocked = true; cover.setVisibility(View.GONE); }, null);
     }
+
+    /** ERP Stock finished / stopped: the tile reads the result now */
+    void erpStockChanged() { jsCall("mzErpStockChanged", ""); }
 
     private void jsCall(String fn, String arg) {
         runOnUiThread(() -> web.evaluateJavascript("window." + fn + " && window." + fn + "(" + arg + ")", null));
@@ -374,7 +380,15 @@ public class MoltrixActivity extends FragmentActivity {
 
     /** window.MoltrixApp - what the Moltrix page may ask this app to do */
     final class Bridge {
-        @JavascriptInterface public String version() { return "7"; }
+        @JavascriptInterface public String version() { return "8"; }
+        /** ERP Stock inside Moltrix: "ok" (started), or busy / nourl / nocreds (then the separate ERP screen is used) */
+        @JavascriptInterface public String erpStockStart(String json) {
+            String c = erp == null ? "noview" : erp.check();
+            if ("ok".equals(c)) runOnUiThread(() -> erp.start(json));
+            return c;
+        }
+        @JavascriptInterface public void erpStockStop() { runOnUiThread(() -> { if (erp != null) erp.stop("Stopped"); }); }
+        @JavascriptInterface public void erpStockShow(boolean on) { runOnUiThread(() -> { if (erp != null) erp.show(on); }); }
         /** 04-Dec-2026 ERP Stock: {status, statusAt, data:{from, to, cols, rows, …}} - the last result and what the ERP job is doing now */
         @JavascriptInterface public String erpStock() { return MainActivity.stockRead(getApplicationContext()); }
         /** heats the Moltrix ERP app put into the ERP since the last call (JSON array of {mode, date, heat, vr}); read once */

@@ -384,14 +384,20 @@ const NATIVE_MOCK = (today) => {
     const head = [...t.querySelectorAll("th")].map(x => x.textContent), first = [...t.querySelectorAll("tr")[1].children].map(x => x.textContent);
     document.getElementById("esFrom").value = "2026-12-01"; document.getElementById("esTo").value = "2026-12-03";
     document.getElementById("esFetch").click(); await new Promise(r => setTimeout(r, 300));
+    const oldSent = sent;
     document.getElementById("esFind").value = "pig"; document.getElementById("esFind").dispatchEvent(new Event("input"));
     const found = t.querySelectorAll("tr").length - 1;
     document.getElementById("esFind").value = ""; document.getElementById("esFind").dispatchEvent(new Event("input"));
     document.getElementById("esPdf").click(); await new Promise(r => setTimeout(r, 2000));
-    return { head, first, sent, found, meta: document.getElementById("esMeta").textContent, fetchShown: !document.getElementById("esFetchRow").classList.contains("hidden") };
+    // the new app: started inside Moltrix (no separate ERP screen)
+    let inside = null; sent = null;
+    MoltrixApp.erpStockStart = j => { inside = JSON.parse(j); return "ok"; }; MoltrixApp.erpStockShow = () => {}; MoltrixApp.erpStockStop = () => {};
+    document.getElementById("esFetch").disabled = false; document.getElementById("esFetch").click(); await new Promise(r => setTimeout(r, 300));
+    const fetchSent = sent; sent = inside;
+    return { head, first, sent, fetchSent, found, meta: document.getElementById("esMeta").textContent, fetchShown: !document.getElementById("esFetchRow").classList.contains("hidden") };
   });
   const okHead = JSON.stringify(r.head) === JSON.stringify(["#", "Item Name", "UM", "Opening Qty", "Receipt Qty", "Issue Qty", "Closing Qty"]);
-  if (!okHead || r.first[3] !== "1,234.5" || !r.sent || r.sent.mode !== "stock" || r.sent.from !== "2026-12-01" || r.sent.to !== "2026-12-03" || r.found !== 1 || !/2 row/.test(r.meta) || !r.fetchShown)
+  if (!okHead || r.first[3] !== "1,234.5" || r.fetchSent || !r.sent || r.sent.mode !== "stock" || r.sent.from !== "2026-12-01" || r.sent.to !== "2026-12-03" || r.found !== 1 || !/2 row/.test(r.meta) || !r.fetchShown)
     fails.push("G: ERP stock " + JSON.stringify(r));
   errs.forEach(e => fails.push("G: " + e));
   console.log(`G ERP stock: columns ${r.head.length - 1}, first row ${r.first.slice(1, 3).join(" / ")}, fetch → ${JSON.stringify(r.sent)}`);
