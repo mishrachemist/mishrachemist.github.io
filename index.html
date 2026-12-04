@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://get.geojs.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "a714d6c9fb"; const APP_BUILT = "2026.12.04.0818";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "c142df5e65"; const APP_BUILT = "2026.12.04.1223";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -3177,18 +3177,6 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   #section-marketdash:has(#marketSubNav.hidden) .bxStrip, #section-marketdash:has(#marketSubContent:not(.hidden)) .bxStrip{ display:none !important; }
   @keyframes mkSlogIn{ from{ opacity:0; transform:scale(.92); } to{ opacity:1; transform:scale(1); } }
   #marketSubNav{ grid-template-columns:repeat(4, 1fr) !important; gap:8px !important; }   /* IND / US / INTRADAY / F&O in one row */
-  /* the four Market tiles in the gold / silver rate-card texture (28-Nov-2026): wavy green frame, cream inside, guilloche */
-  #section-marketdash #marketSubNav > .navItem{ position:relative; isolation:isolate; overflow:hidden; transform:none !important; border:1.5px solid #2f6b4f !important; border-radius:4px !important;
-    background-color:#f3eedc !important; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='10'%3E%3Cpath d='M0 5 Q3.5 0 7 5 T14 5' fill='none' stroke='%232f6b4f' stroke-width='.9'/%3E%3Cpath d='M0 5 Q3.5 10 7 5 T14 5' fill='none' stroke='%232f6b4f' stroke-width='.9' opacity='.6'/%3E%3C/svg%3E") !important; background-size:auto !important;
-    box-shadow:0 4px 12px rgba(20,40,31,.18) !important; color:#14281f !important; font-family:Georgia,'Times New Roman',serif; font-variant:small-caps; letter-spacing:.04em; }
-  #section-marketdash #marketSubNav > .navItem::before{ content:"" !important; display:block !important; position:absolute; inset:5px; top:5px; left:5px; width:auto; height:auto; z-index:-1; border-radius:2px; filter:none; opacity:1;
-    border:1.2px solid #2f6b4f; background:#fbf6e6 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'%3E%3Cg fill='none' stroke='%232f6b4f' stroke-opacity='.16' stroke-width='.9'%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%280 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%2810 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%2820 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%2830 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%2840 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%2850 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%2860 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%2870 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%2880 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%2890 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%28100 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%28110 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%28120 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%28130 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%28140 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%28150 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%28160 100 100%29'/%3E%3Cellipse cx='100' cy='100' rx='92' ry='34' transform='rotate%28170 100 100%29'/%3E%3Ccircle cx='146.0' cy='100.0' r='46'/%3E%3Ccircle cx='139.8' cy='123.0' r='46'/%3E%3Ccircle cx='123.0' cy='139.8' r='46'/%3E%3Ccircle cx='100.0' cy='146.0' r='46'/%3E%3Ccircle cx='77.0' cy='139.8' r='46'/%3E%3Ccircle cx='60.2' cy='123.0' r='46'/%3E%3Ccircle cx='54.0' cy='100.0' r='46'/%3E%3Ccircle cx='60.2' cy='77.0' r='46'/%3E%3Ccircle cx='77.0' cy='60.2' r='46'/%3E%3Ccircle cx='100.0' cy='54.0' r='46'/%3E%3Ccircle cx='123.0' cy='60.2' r='46'/%3E%3Ccircle cx='139.8' cy='77.0' r='46'/%3E%3C/g%3E%3C/svg%3E") 70% 40% / 150% auto no-repeat; }
-  #section-marketdash #marketSubNav > .navItem::after{ display:none !important; }
-  #section-marketdash #marketSubNav > .navItem .bxRos.mkRos{ width:14px; height:14px; }   /* corner rosettes like the gold / silver cards */
-  #section-marketdash #marketSubNav > .navItem .bxRos.mkRos.tl{ left:0; top:0; } #section-marketdash #marketSubNav > .navItem .bxRos.mkRos.tr{ right:0; top:0; }
-  #section-marketdash #marketSubNav > .navItem .bxRos.mkRos.bl{ left:0; bottom:0; } #section-marketdash #marketSubNav > .navItem .bxRos.mkRos.br{ right:0; bottom:0; }
-  #section-marketdash #marketSubNav > .navItem .navIcon{ background:transparent !important; box-shadow:none !important; border:0 !important; }
-  #section-marketdash #marketSubNav > .navItem:active{ transform:scale(.97) !important; }
   #marketSubNav .navIcon img.mkFlag{width:62%;height:auto;aspect-ratio:3/2;max-height:none;border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.35);object-fit:cover}
   /* ===== Gold / Silver board (Market screen) - one card, gold half + silver half, each opens its page ===== */
   #section-marketdash .bxStrip{ display:block; max-width:1040px; margin:18px auto 4px; padding:0 14px; }
@@ -3296,7 +3284,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 </style>
 <script src="js/market-health.js?v=f358fd58fc"></script>
 <script src="js/risk-ticker.js?v=3a1d09459e"></script>
-<script src="js/gold-silver.js?v=9c9d81f61c"></script>
+<script src="js/gold-silver.js?v=82f3f6c335"></script>
 <script src="js/phone-back.js?v=7c0eecf992"></script>
 <script>
 /* ===== Menu → "Download Android App": the APK kept on the site next to index.html as SMS-Reports.apk ===== */
