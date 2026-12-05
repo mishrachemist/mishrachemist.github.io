@@ -624,6 +624,14 @@
       return runState();
     }
     if (S.loadErr) return { s: "error", msg: S.loadErr };
+    // 05-Dec-2026: the ERP page can stay empty (grey, nothing on it) when the ERP server answers slowly - the app
+    // reloads it after a while ("blank"); also when the page has no Quick Search sign for long
+    var bodyTxt = document.body ? (document.body.innerText || "").replace(/\s+/g, "") : "";
+    if (bodyTxt.length < 15 && !document.querySelector("input")) {
+      if (!S.blankT) S.blankT = now;
+      return { s: "blank", msg: "the ERP page is still empty… " + Math.round((now - S.blankT) / 1000) + " s", secs: Math.round((now - S.blankT) / 1000) };
+    }
+    S.blankT = 0;
     if (S.loadT) {
       if (now - S.loadT > 20000) {
         var l = panelLog();
@@ -697,6 +705,10 @@
     // 03-Dec-2026: no automatic ERP Logout / fresh login when the Quick Search icon is late - the ERP page sometimes
     // just opens slowly, and the Logout then broke a login that was fine. The app waits (2 min, then asks to open by hand).
     var did = nav(t);
+    if (did === "no-icon") {   // a page with something on it, but no Quick Search sign: an ERP page that did not finish
+      if (!S.noIconT) S.noIconT = now;
+      if (now - S.noIconT > 30000) { S.noIconT = 0; return { s: "blank", msg: "the ERP page did not finish (no Quick Search)", secs: 999 }; }
+    } else S.noIconT = 0;
     if (/^(icon|Quick Search words|Alt\+Q)$/.test(did)) S.lastAct = now + 2000;   // give Quick Search 4.5 s to open (a 2nd tap would close it)
     return { s: "nav", msg: t.name + ": opening… (" + did + ")" };
   }

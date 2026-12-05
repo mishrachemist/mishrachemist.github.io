@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
     private boolean running;
     private String jobMode, jobJson, jobLabel;
     private boolean dataSent;
-    private int loginTries;
+    private int loginTries, blankReloads;
     private long lastLoginAt;
     private String keepJs;          // Moltrix's own keys (done lists etc.) to put back after a fresh ERP login
 
@@ -263,7 +263,7 @@ public class MainActivity extends Activity {
     // ---------------- the job ----------------
     private void startJob(String mode, String json, String label) {
         running = true; jobMode = mode; jobJson = json; jobLabel = label;
-        dataSent = false; loginTries = 0; lastLoginAt = 0;
+        dataSent = false; loginTries = 0; lastLoginAt = 0; blankReloads = 0;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         web.keepAlive = true;                       // page stays "visible" for the ERP / erpfill with the screen locked
         try { RunService.start(this, label + ": starting…"); } catch (Exception ignored) { }
@@ -356,6 +356,18 @@ public class MainActivity extends Activity {
         if (keepJs != null && onErp(u)) restoreKeep();   // before data is loaded / erpfill reads its lists
         String s = st.optString("s"), msg = st.optString("msg");
         switch (s) {
+            case "blank": {   // 05-Dec-2026: the ERP page stays empty - reload it (3 times)
+                if (st.optInt("secs", 0) >= 25) {
+                    if (++blankReloads > 3) { if (isRep(jobMode)) stockSave(this, jobMode, null, "✗ The ERP page did not open"); stopJob(jobLabel + ": ✗ The ERP page did not open (empty after 3 reloads) - check the internet / the ERP"); return; }
+                    setStatus(jobLabel + ": the ERP page was empty - loading it again (" + blankReloads + ")");
+                    if (isRep(jobMode)) stockSave(this, jobMode, null, "the ERP page was empty - loading it again (" + blankReloads + ")");
+                    String eu = erpUrl(); if (!eu.isEmpty()) web.loadUrl(eu);
+                    break;
+                }
+                setStatus(jobLabel + ": " + msg);
+                if (isRep(jobMode)) stockSave(this, jobMode, null, msg);
+                break;
+            }
             case "login":
                 if (isRep(jobMode)) stockSave(this, jobMode, null, "ERP login…");
                 if (System.currentTimeMillis() - lastLoginAt < 8000) { setStatus(jobLabel + ": logging in…"); break; }
