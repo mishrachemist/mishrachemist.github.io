@@ -23,12 +23,12 @@
     // 04-Dec-2026: ERP Stock (read only) - the stock report for a From-To period, read from the ERP's own reply
     stock: { search: "stock sheet matrix", code: "03.03.09.11", name: "Stock Sheet Engine (Matrix)", title: /^Stock Sheet Engine Matrix\b/i, loose: /^Stock Sheet Engine Matrix\b/i },
     // 05-Dec-2026: M2M report (read only) - its columns come from the saved report S0024, then From - To, Process Data
-    m2m: { search: "03.03.04.62", code: "03.03.04.62", name: "Material to Material Transfer Engine", title: /^Material to Material Transfer Engine \[QM:M2M\]/i, loose: /^Material to Material Transfer Engine\b/i }
+    m2mrep: { search: "03.03.04.62", code: "03.03.04.62", name: "Material to Material Transfer Engine", title: /^Material to Material Transfer Engine \[QM:M2M\]/i, loose: /^Material to Material Transfer Engine\b/i }
   };
   // the read-only reports (ERP tile → ERP Stock / M2M report): how each one is made ready and run
   var REP = {
     stock: { label: "ERP Stock", run: /^Show$/i },
-    m2m: { label: "M2M report", saved: "S0024", run: /^Process Data$/i }
+    m2mrep: { label: "M2M report", saved: "S0024", run: /^Process Data$/i }   // ("m2m" is the M2M transfer entry)
   };
   var S, SK;
   // true: the app clears the ERP login before every job and logs in again. OFF: the app clears it with

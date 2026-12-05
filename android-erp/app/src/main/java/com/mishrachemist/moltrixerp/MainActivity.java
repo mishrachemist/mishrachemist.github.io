@@ -181,7 +181,7 @@ public class MainActivity extends Activity {
     private static final String[][] MODES = {
             {"full", "Production + RM"}, {"cons", "RM add (saved vouchers)"}, {"approve", "Approve production"}, {"qc", "Production QC"},
             {"m2m", "M2M SMS2 → BLRM"}, {"indent", "Indent"}, {"req", "Requisition (store issue)"},
-            {"verify", "Check production (logsheet)"}, {"fix", "Correct production"}, {"stock", "ERP Stock"}, {"m2m", "M2M report"}};
+            {"verify", "Check production (logsheet)"}, {"fix", "Correct production"}, {"stock", "ERP Stock"}, {"m2mrep", "M2M report"}};
 
     /** Shows what will go in and asks once (a link on any website could open this app, so nothing starts unseen). */
     private void offer(String raw, String from) {
@@ -232,8 +232,9 @@ public class MainActivity extends Activity {
     private boolean stockDone = false;
 
     /** the read-only ERP reports (ERP tile → ERP Stock, M2M report) */
-    static boolean isRep(String m) { return "stock".equals(m) || "m2m".equals(m); }
-    static String repLabel(String m) { return "m2m".equals(m) ? "M2M report" : "ERP Stock"; }
+    // ("m2m" is the M2M transfer ENTRY - the report is "m2mrep")
+    static boolean isRep(String m) { return "stock".equals(m) || "m2mrep".equals(m); }
+    static String repLabel(String m) { return "m2mrep".equals(m) ? "M2M report" : "ERP Stock"; }
 
     private void startStock(String mode, String json) {
         stockDone = false;
@@ -243,7 +244,7 @@ public class MainActivity extends Activity {
     }
 
     /** ERP Stock: progress / result for Moltrix (SharedPreferences "erpStock": data = the last result, status = what is going on now) */
-    static String repPrefs(String mode) { return "m2m".equals(mode) ? "erpRep_m2m" : "erpStock"; }
+    static String repPrefs(String mode) { return "m2mrep".equals(mode) ? "erpRep_m2mrep" : "erpStock"; }
     static void stockSave(Context c, String mode, String data, String status) {
         SharedPreferences.Editor e = c.getSharedPreferences(repPrefs(mode), MODE_PRIVATE).edit();
         if (data != null) e.putString("data", data);

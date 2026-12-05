@@ -381,7 +381,7 @@ public class MoltrixActivity extends FragmentActivity {
     /** window.MoltrixApp - what the Moltrix page may ask this app to do */
     final class Bridge {
         @JavascriptInterface public String version() { return "9"; }
-        /** 05-Dec-2026 any read-only ERP report ("stock", "m2m"): {status, statusAt, data} */
+        /** 05-Dec-2026 any read-only ERP report ("stock", "m2mrep"): {status, statusAt, data} */
         @JavascriptInterface public String erpReport(String mode) { return MainActivity.stockRead(getApplicationContext(), MainActivity.isRep(mode) ? mode : "stock"); }
         /** ERP Stock inside Moltrix: "ok" (started), or busy / nourl / nocreds (then the separate ERP screen is used) */
         @JavascriptInterface public String erpStockStart(String json) {
