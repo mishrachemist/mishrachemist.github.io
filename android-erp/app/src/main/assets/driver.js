@@ -526,7 +526,12 @@
         setTimeout(next, 300);
       })();
     }
-    setTimeout(next, 1500);   // after Clear All the list is drawn again
+    // after Clear All the list shows only the BASIC group (the search then looks in it alone) - back to "All COLUMN" first
+    setTimeout(function () {
+      var all = Array.prototype.slice.call(root.querySelectorAll("*")).filter(function (e) { return e.children.length === 0 && /^All COLUMN$/i.test(txt(e)) && vis(e); })[0];
+      if (all) click(all);
+      setTimeout(next, 900);
+    }, 1200);
   }
   function stockParse(texts) {   // the ERP replies after Show -> the report's column names + rows
     var best = null;
