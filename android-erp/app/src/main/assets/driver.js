@@ -23,19 +23,31 @@
     // 04-Dec-2026: ERP Stock (read only) - the stock report for a From-To period, read from the ERP's own reply
     stock: { search: "stock sheet matrix", code: "03.03.09.11", name: "Stock Sheet Engine (Matrix)", title: /^Stock Sheet Engine Matrix\b/i, loose: /^Stock Sheet Engine Matrix\b/i },
     // 05-Dec-2026: M2M report (read only) - its columns come from the saved report S0024, then From - To, Process Data
-    m2mrep: { search: "03.03.04.62", code: "03.03.04.62", name: "Material to Material Transfer Engine", title: /^Material to Material Transfer Engine \[QM:M2M\]/i, loose: /^Material to Material Transfer Engine\b/i }
+    m2mrep: { search: "03.03.04.62", code: "03.03.04.62", name: "Material to Material Transfer Engine", title: /^Material to Material Transfer Engine \[QM:M2M\]/i, loose: /^Material to Material Transfer Engine\b/i },
+    // 05-Dec-2026: more read-only ERP "Engine" reports (same screen layout: Date Filter, Saved Reports / Add Column, Process Data)
+    prodeng: { search: "05.02.01.61", code: "05.02.01.61", name: "Production Engine", title: /^Production Engine \[QP:/i, loose: /^Production Engine\b/i },
+    rmcons: { search: "05.02.01.61", code: "05.02.01.61", name: "Production Engine", title: /^Production Engine \[QP:/i, loose: /^Production Engine\b/i },
+    grn: { search: "03.03.03.61", code: "03.03.03.61", name: "GRN Engine", title: /^GRN Engine \[GP:/i, loose: /^GRN Engine\b/i },
+    issue: { search: "03.04.03.61", code: "03.04.03.61", name: "Store Issue Engine", title: /^Issue Engine \[QI:/i, loose: /^Issue Engine\b/i }
   };
   // the read-only reports (ERP tile → ERP Stock / M2M report): how each one is made ready and run
   var REP = {
     stock: { label: "ERP Stock", run: /^Show$/i },
-    m2mrep: { label: "M2M report", saved: "S0024", run: /^Process Data$/i }   // ("m2m" is the M2M transfer entry)
+    m2mrep: { label: "M2M report", saved: "S0024", run: /^Process Data$/i },   // ("m2m" is the M2M transfer entry)
+    prodeng: { label: "ERP Production", saved: "S0026", run: /^Process Data$/i },
+    rmcons: { label: "RM Consumption", saved: "S0020", run: /^Process Data$/i },
+    // no saved report for these two: the columns are chosen in "+ Add Column" (cleared first, then ticked, Apply this)
+    grn: { label: "GRN", run: /^Process Data$/i, cols: ["Voucher Date", "Voucher Number", "Vendor Name", "Item Name", "Vehicle Number", "Challan Number",
+      "Party Quantity (UM)", "Accepted Qty (UM)", "Rejected Qty (UM)", "Shortage Qty(UM)", "WB Net Weight"] },
+    issue: { label: "Store Issue", run: /^Process Data$/i, cols: ["Voucher Date", "Voucher Number", "Department Name", "Cost/Project Name", "Item Name",
+      "Requisition Qty", "Issued Qty (UM)"] }
   };
   var S, SK;
   // true: the app clears the ERP login before every job and logs in again. OFF: the app clears it with
   // WebStorage.deleteAllData() + removeAllCookies(), which wipe the whole APP - also Moltrix's own sign-in, access
   // and settings (29-Nov-2026: on for an hour -> "Access denied" in Moltrix). Not again without a per-site wipe.
   var FRESH_LOGIN = false;
-  function reset() { SK = { args: null, phase: "period", t: 0, tries: 0, unlock: 0, savedOk: false, savedClicked: 0, busy: false, showT: 0, n0: 0, res: null, dt: 0 }; S = { loadErr: "", navT0: 0, lastAct: 0, tries: 0, fillerT: 0, loadT: 0, started: false, startT: 0, sawBusy: false, logN: 0, paramsT: 0, paramsT0: 0, divT: 0, divTry: 0, openT: 0, loadingT: 0 }; }
+  function reset() { SK = { args: null, phase: "period", t: 0, tries: 0, unlock: 0, savedOk: false, savedClicked: 0, colsOk: false, colsErr: "", colsNote: "", busy: false, showT: 0, n0: 0, res: null, dt: 0 }; S = { loadErr: "", navT0: 0, lastAct: 0, tries: 0, fillerT: 0, loadT: 0, started: false, startT: 0, sawBusy: false, logN: 0, paramsT: 0, paramsT0: 0, divT: 0, divTry: 0, openT: 0, loadingT: 0 }; }
   reset();
 
   function vis(e) {
@@ -365,10 +377,13 @@
     };
     return H;
   }
-  function dateHost(id) { return document.getElementById(id); }
+  // 05-Dec-2026: the ERP keeps earlier screens open as tabs, each with its own F_FROM_DATE / F_TO_DATE / F_PERIOD_TYPE -
+  // always the one on the screen in front
+  function byIdVis(id) { var a = Array.prototype.slice.call(document.querySelectorAll("[id='" + id + "']")); return a.filter(vis)[0] || null; }
+  function dateHost(id) { return byIdVis(id); }
   function dateInput(id) { var h = dateHost(id); return h ? h.querySelector("input") : null; }
   function periodBox() {   // the Period Type field: the box after its label
-    var pt = document.getElementById("F_PERIOD_TYPE");
+    var pt = byIdVis("F_PERIOD_TYPE");
     if (pt && vis(pt)) { for (var bb = pt.parentElement, kk = 0; bb && kk < 3; kk++, bb = bb.parentElement) if (bb.querySelector("ion-icon, i, svg, img")) return { box: bb, input: pt }; return { box: pt.parentElement, input: pt }; }
     var lab = leaves().filter(function (e) { return /^Period Type\*?$/i.test(txt(e)) && vis(e); })[0];
     for (var b = lab, k = 0; b && k < 5; k++, b = b.parentElement) {
@@ -477,6 +492,41 @@
       })();
     })();
   }
+  function colDialog() {   // the "+ Add Column" dialog: the box around its "Apply this" button and "Available Column"
+    var ap = findBtn(/^Apply this$/i); if (!ap) return null;
+    for (var b = ap; b && b !== document.body; b = b.parentElement) if (/Available Column/.test(b.textContent || "")) return b;
+    return null;
+  }
+  function pickCols(names, done) {   // clear the chosen columns, tick each name, Apply
+    var root = colDialog(); if (!root) { done("the Add Column list did not open"); return; }
+    var clr = Array.prototype.slice.call(root.querySelectorAll("button, ion-button")).filter(function (b) { return /^Clear All$/i.test(txt(b)) && vis(b); })[0];
+    if (clr) click(clr);
+    var k = 0, miss = [];
+    function search(q) {
+      var inp = Array.prototype.slice.call(root.querySelectorAll("input")).filter(function (i) { return /Search Here/i.test(i.placeholder || "") && vis(i); })[0];
+      if (!inp) return false;
+      setVal(inp, q); try { inp.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "a" })); } catch (e) {}
+      return true;
+    }
+    function next() {
+      if (k >= names.length) {
+        search("");
+        setTimeout(function () { var ap = findBtn(/^Apply this$/i); if (ap) click(ap); setTimeout(function () { done(miss.length ? "column(s) not found: " + miss.join(", ") : ""); }, 2500); }, 500);
+        return;
+      }
+      var n = names[k++];
+      if (!search(n)) { done("no column search box"); return; }
+      setTimeout(function () {
+        var cb = Array.prototype.slice.call(root.querySelectorAll("ion-checkbox, input[type=checkbox]")).filter(vis).filter(function (c) {
+          var row = c.closest("ion-item, li, div"); return row && (row.textContent || "").trim() === n;
+        })[0];
+        if (!cb) miss.push(n);
+        else if (!(cb.checked || cb.getAttribute("aria-checked") === "true" || cb.classList.contains("checkbox-checked"))) click(cb);
+        setTimeout(next, 300);
+      }, 700);
+    }
+    setTimeout(next, 800);
+  }
   function stockParse(texts) {   // the ERP replies after Show -> the report's column names + rows
     var best = null;
     texts.forEach(function (t) {
@@ -539,6 +589,20 @@
       if (how === "show") SK.savedClicked = now;
       return { s: "stock", msg: L + ": saved report " + R.saved + " (" + how + ")" };
     }
+    if (SK.phase === "period" && R.cols && !SK.colsOk) {   // GRN / Store Issue: choose the columns
+      if (SK.colsErr) return { s: "error", msg: SK.colsErr };
+      if (colDialog()) {
+        SK.busy = "choosing " + R.cols.length + " columns…";
+        pickCols(R.cols, function (err) { SK.busy = false; if (err && /did not open|no column/.test(err)) SK.colsErr = "Columns: " + err; else { SK.colsOk = true; SK.colsNote = err; SK.t = 0; SK.tries = 0; } });
+        return { s: "stock", msg: L + ": " + SK.busy };
+      }
+      if (now - SK.t < 3000) return { s: "stock", msg: L + ": opening + Add Column…" };
+      SK.t = now;
+      if (++SK.tries > 8) return { s: "error", msg: "Could not open \"+ Add Column\"." };
+      var ac = leaves().filter(function (e) { return /^\+?\s*Add Column$/i.test(txt(e)) && vis(e); })[0];
+      if (ac) click(ac.closest("ion-button, button, a, [role=button]") || ac);
+      return { s: "stock", msg: L + ": + Add Column" };
+    }
     if (SK.phase === "period") {
       var pb = periodBox();
       if (pb && /custom/i.test(pb.input.value || "")) { SK.phase = "dates"; SK.tries = 0; return { s: "stock", msg: L + ": Custom Date chosen" }; }
@@ -599,7 +663,7 @@
       }
       var P = stockParse(H.cap), G = stockGrid();
       SK.res = { s: "stock-done", msg: L + ": " + (P ? P.rows.length : G.rows.length) + " row(s)",
-        data: { v: 1, mode: mode, at: Date.now(), from: A.from, to: A.to, cols: P ? P.cols : [], rows: P ? P.rows : [], status: P ? P.status : "",
+        data: { v: 1, mode: mode, at: Date.now(), from: A.from, to: A.to, note: SK.colsNote || "", cols: P ? P.cols : [], rows: P ? P.rows : [], status: P ? P.status : "",
           gridCols: G.cols, gridRows: G.rows.slice(0, 500), records: G.records } };
       return SK.res;
     }
