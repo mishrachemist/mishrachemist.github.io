@@ -21,14 +21,21 @@
     req: { search: "store requisition", code: "03.04.02.01", name: "Store Issue Requisition", title: /^Requisition - Store Issue \[NI:REQI\]/i, loose: /^Requisition - Store Issue\b/i },
     indent: { search: "purchase requisition", code: "", name: "Purchase Requisition Entry", title: /^Purchase Requisition Listing \[IP:INDI\]/i, loose: /^Purchase Requisition Listing\b/i },
     // 04-Dec-2026: ERP Stock (read only) - the stock report for a From-To period, read from the ERP's own reply
-    stock: { search: "stock sheet matrix", code: "03.03.09.11", name: "Stock Sheet Engine (Matrix)", title: /^Stock Sheet Engine Matrix\b/i, loose: /^Stock Sheet Engine Matrix\b/i }
+    stock: { search: "stock sheet matrix", code: "03.03.09.11", name: "Stock Sheet Engine (Matrix)", title: /^Stock Sheet Engine Matrix\b/i, loose: /^Stock Sheet Engine Matrix\b/i },
+    // 05-Dec-2026: M2M report (read only) - its columns come from the saved report S0024, then From - To, Process Data
+    m2m: { search: "03.03.04.62", code: "03.03.04.62", name: "Material to Material Transfer Engine", title: /^Material to Material Transfer Engine \[QM:M2M\]/i, loose: /^Material to Material Transfer Engine\b/i }
+  };
+  // the read-only reports (ERP tile → ERP Stock / M2M report): how each one is made ready and run
+  var REP = {
+    stock: { label: "ERP Stock", run: /^Show$/i },
+    m2m: { label: "M2M report", saved: "S0024", run: /^Process Data$/i }
   };
   var S, SK;
   // true: the app clears the ERP login before every job and logs in again. OFF: the app clears it with
   // WebStorage.deleteAllData() + removeAllCookies(), which wipe the whole APP - also Moltrix's own sign-in, access
   // and settings (29-Nov-2026: on for an hour -> "Access denied" in Moltrix). Not again without a per-site wipe.
   var FRESH_LOGIN = false;
-  function reset() { SK = { args: null, phase: "period", t: 0, tries: 0, unlock: 0, busy: false, showT: 0, n0: 0, res: null, dt: 0 }; S = { loadErr: "", navT0: 0, lastAct: 0, tries: 0, fillerT: 0, loadT: 0, started: false, startT: 0, sawBusy: false, logN: 0, paramsT: 0, paramsT0: 0, divT: 0, divTry: 0, openT: 0, loadingT: 0 }; }
+  function reset() { SK = { args: null, phase: "period", t: 0, tries: 0, unlock: 0, savedOk: false, savedClicked: 0, busy: false, showT: 0, n0: 0, res: null, dt: 0 }; S = { loadErr: "", navT0: 0, lastAct: 0, tries: 0, fillerT: 0, loadT: 0, started: false, startT: 0, sawBusy: false, logN: 0, paramsT: 0, paramsT0: 0, divT: 0, divTry: 0, openT: 0, loadingT: 0 }; }
   reset();
 
   function vis(e) {
@@ -361,6 +368,8 @@
   function dateHost(id) { return document.getElementById(id); }
   function dateInput(id) { var h = dateHost(id); return h ? h.querySelector("input") : null; }
   function periodBox() {   // the Period Type field: the box after its label
+    var pt = document.getElementById("F_PERIOD_TYPE");
+    if (pt && vis(pt)) { for (var bb = pt.parentElement, kk = 0; bb && kk < 3; kk++, bb = bb.parentElement) if (bb.querySelector("ion-icon, i, svg, img")) return { box: bb, input: pt }; return { box: pt.parentElement, input: pt }; }
     var lab = leaves().filter(function (e) { return /^Period Type\*?$/i.test(txt(e)) && vis(e); })[0];
     for (var b = lab, k = 0; b && k < 5; k++, b = b.parentElement) {
       var ins = Array.prototype.slice.call(b.querySelectorAll("input")).filter(function (i) { return !i.closest("#F_FROM_DATE, #F_TO_DATE") && vis(i); });
@@ -492,37 +501,63 @@
     var rows = trs.filter(function (r) { return r !== head && r.querySelector("td"); }).map(function (r) { return Array.prototype.slice.call(r.children).map(txt); });
     return { cols: cols, rows: rows, records: rec };
   }
-  function stockStep(now) {
+  function savedReport(code) {   // the screen's "Saved Reports" list → the row with this code → its "Show Report"
+    var td = Array.prototype.slice.call(document.querySelectorAll("td")).filter(function (t) { return txt(t) === code && vis(t); })[0];
+    if (td) {
+      var b = Array.prototype.slice.call(td.closest("tr").querySelectorAll("ion-button, button, [role=button]")).filter(function (x) { return /Show\s*Report/i.test(txt(x)); })[0];
+      if (b) { click(b); return "show"; }
+      return "no-show-button";
+    }
+    var sr = findBtn(/^Saved Reports?$/i);
+    if (sr) { click(sr); return "list"; }
+    return "no-saved-reports-button";
+  }
+  function stockStep(now, mode) {
+    mode = mode || "stock";
+    var R = REP[mode] || REP.stock, L = R.label;
     if (!SK.args) return { s: "need-data" };
     var H = stkHook();
     if (SK.res) return SK.res;
-    if (SK.busy) return { s: "stock", msg: "ERP Stock: " + SK.busy };
+    if (SK.busy) return { s: "stock", msg: L + ": " + SK.busy };
     var A = SK.args, fromI = dateInput("F_FROM_DATE"), toI = dateInput("F_TO_DATE");
     if (!fromI || !toI) {
       if (!SK.noScr) SK.noScr = now;
       if (now - SK.noScr > 20000) { SK.here = false; SK.noScr = 0; S.openT = 0; S.navT0 = 0; }
-      return { s: "stock", msg: "ERP Stock: waiting for the screen…" };
+      return { s: "stock", msg: L + ": waiting for the screen…" };
     }
     SK.noScr = 0;
+    if (SK.phase === "period" && R.saved && !SK.savedOk) {   // M2M: the saved report gives the columns (it also sets its own dates - ours come after)
+      if (SK.savedClicked && !Array.prototype.slice.call(document.querySelectorAll("td")).some(function (t) { return txt(t) === R.saved && vis(t); })) {
+        if (now - SK.savedClicked < 3000) return { s: "stock", msg: L + ": loading saved report " + R.saved + "…" };
+        SK.savedOk = true; SK.t = 0; SK.tries = 0;
+        return { s: "stock", msg: L + ": saved report " + R.saved + " loaded" };
+      }
+      if (now - SK.t < 2500) return { s: "stock", msg: L + ": saved report " + R.saved + "…" };
+      SK.t = now;
+      if (++SK.tries > 10) return { s: "error", msg: "Could not open the saved report " + R.saved + "." };
+      var how = savedReport(R.saved);
+      if (how === "show") SK.savedClicked = now;
+      return { s: "stock", msg: L + ": saved report " + R.saved + " (" + how + ")" };
+    }
     if (SK.phase === "period") {
       var pb = periodBox();
-      if (pb && /custom/i.test(pb.input.value || "")) { SK.phase = "dates"; SK.tries = 0; return { s: "stock", msg: "ERP Stock: Custom Date chosen" }; }
-      if (now - SK.t < 2500) return { s: "stock", msg: "ERP Stock: Period Type…" };
+      if (pb && /custom/i.test(pb.input.value || "")) { SK.phase = "dates"; SK.tries = 0; return { s: "stock", msg: L + ": Custom Date chosen" }; }
+      if (now - SK.t < 2500) return { s: "stock", msg: L + ": Period Type…" };
       SK.t = now;
       if (++SK.tries > 8) return { s: "error", msg: "Could not choose \"Custom Date\" in Period Type." };
       var row = lookupRow(/^Custom Date$/i);
-      if (row) { try { row.scrollIntoView({ block: "center" }); } catch (e) {} click(row); return { s: "stock", msg: "ERP Stock: Period Type → Custom Date" }; }
-      if (!pb) return { s: "stock", msg: "ERP Stock: Period Type field not found yet" };
+      if (row) { try { row.scrollIntoView({ block: "center" }); } catch (e) {} click(row); return { s: "stock", msg: L + ": Period Type → Custom Date" }; }
+      if (!pb) return { s: "stock", msg: L + ": Period Type field not found yet" };
       var ic = periodIcon(pb); click(ic || pb.input);
-      return { s: "stock", msg: "ERP Stock: Period Type list…" };
+      return { s: "stock", msg: L + ": Period Type list…" };
     }
     if (SK.phase === "dates") {
       var wf = erpDate(A.from), wt = erpDate(A.to);
-      if (norm(fromI.value) === norm(wf) && norm(toI.value) === norm(wt)) { SK.phase = "show"; SK.tries = 0; return { s: "stock", msg: "ERP Stock: " + wf + " to " + wt }; }
+      if (norm(fromI.value) === norm(wf) && norm(toI.value) === norm(wt)) { SK.phase = "show"; SK.tries = 0; return { s: "stock", msg: L + ": " + wf + " to " + wt }; }
       // 04-Dec-2026 (phone): after "Custom Date" the From / To boxes stay greyed until the Period Type box is left
       // (on the PC a tap elsewhere did it) - leave it the way a person does, then wait for the boxes to open
       if (fromI.disabled || toI.disabled) {
-        if (now - SK.t < 1500) return { s: "stock", msg: "ERP Stock: waiting for the date boxes…" };
+        if (now - SK.t < 1500) return { s: "stock", msg: L + ": waiting for the date boxes…" };
         SK.t = now;
         if (++SK.unlock > 10) return { s: "error", msg: "The From / To boxes stayed greyed after \"Custom Date\" (Period Type shows \"" + ((periodBox() || {}).input || {}).value + "\")." };
         var pb2 = periodBox(), pi = pb2 && pb2.input;
@@ -537,20 +572,20 @@
           i.disabled = false; i.removeAttribute("disabled");
           var hh = i.closest("ion-input"); if (hh) { hh.removeAttribute("disabled"); try { hh.disabled = false; } catch (e) {} }
         });
-        return { s: "stock", msg: "ERP Stock: opening the date boxes… (" + SK.unlock + ")" };
+        return { s: "stock", msg: L + ": opening the date boxes… (" + SK.unlock + ")" };
       }
       if (++SK.tries > 6) return { s: "error", msg: "The dates did not go in (From " + fromI.value + ", To " + toI.value + ")" + (SK.dateErr ? " - " + SK.dateErr : "") + "." };
       var id = norm(fromI.value) !== norm(wf) ? "F_FROM_DATE" : "F_TO_DATE", iso = id === "F_FROM_DATE" ? A.from : A.to;
       SK.busy = (id === "F_FROM_DATE" ? "From" : "To") + " date…" + (SK.pickWay ? " (" + SK.pickWay + ")" : "");
       pickDate(id, iso, function (err) { SK.busy = false; if (err) SK.dateErr = err; });
-      return { s: "stock", msg: "ERP Stock: " + SK.busy + (SK.dateErr ? " (" + SK.dateErr + ")" : "") };
+      return { s: "stock", msg: L + ": " + SK.busy + (SK.dateErr ? " (" + SK.dateErr + ")" : "") };
     }
     if (SK.phase === "show") {
-      var b = findBtn(/^Show$/i);
-      if (!b) return { s: "stock", msg: "ERP Stock: Show button not found yet" };
+      var b = findBtn(R.run);
+      if (!b) return { s: "stock", msg: L + ": " + String(R.run).replace(/[\/^$i]/g, "") + " button not found yet" };
       SK.n0 = H.cap.length; H.cap.length = 0; SK.showT = now; SK.phase = "wait";
       click(b);
-      return { s: "stock", msg: "ERP Stock: Show pressed - the ERP is making the report…" };
+      return { s: "stock", msg: L + ": Show pressed - the ERP is making the report…" };
     }
     if (SK.phase === "wait") {
       var secs = Math.round((now - SK.showT) / 1000);
@@ -560,11 +595,11 @@
       var gotRep = !!stockParse(H.cap);
       if (now - SK.showT < 5000 || !(quietFor > 3000 && gotRep || quietFor > 15000)) {
         if (secs > 300) return { s: "error", msg: "The ERP did not finish the report in 5 minutes." };
-        return { s: "stock", msg: "ERP Stock: the ERP is making the report… " + secs + " s" };
+        return { s: "stock", msg: L + ": the ERP is making the report… " + secs + " s" };
       }
       var P = stockParse(H.cap), G = stockGrid();
-      SK.res = { s: "stock-done", msg: "ERP Stock: " + (P ? P.rows.length : G.rows.length) + " row(s)",
-        data: { v: 1, at: Date.now(), from: A.from, to: A.to, cols: P ? P.cols : [], rows: P ? P.rows : [], status: P ? P.status : "",
+      SK.res = { s: "stock-done", msg: L + ": " + (P ? P.rows.length : G.rows.length) + " row(s)",
+        data: { v: 1, mode: mode, at: Date.now(), from: A.from, to: A.to, cols: P ? P.cols : [], rows: P ? P.rows : [], status: P ? P.status : "",
           gridCols: G.cols, gridRows: G.rows.slice(0, 500), records: G.records } };
       return SK.res;
     }
@@ -583,7 +618,7 @@
     var t = T[mode], now = Date.now();
     try { pcWide(); } catch (e) {}
     if (!t) return { s: "error", msg: "unknown mode " + mode };
-    if (S.started && mode !== "stock") {   // the ERP can log out in the middle of a run: log in again (erpfill then reopens its screen by itself)
+    if (S.started && !REP[mode]) {   // the ERP can log out in the middle of a run: log in again (erpfill then reopens its screen by itself)
       if (isParams()) { var pm = ""; if (now - S.paramsT > 2000) { S.paramsT = now; pm = paramsOk(now); } return { s: "running", msg: "ERP logged out - Log In Parameters… " + pm }; }
       if (isLogin()) return { s: "login" };
       return runState();
@@ -611,7 +646,7 @@
       (S.openT && now - S.openT > 3000 && !searchOpen() && leaves().some(function (e) { return t.loose.test(txt(e)) && txt(e).length <= 60 && onTop(e); }));
     // ERP Stock: once its screen was reached, stay on it (the Period Type list covers part of it); back to the
     // Quick Search only when the screen is gone for 20 s (e.g. after a new login)
-    if (mode === "stock" && (here || SK.here)) { SK.here = true; return stockStep(now); }
+    if (REP[mode] && (here || SK.here)) { SK.here = true; return stockStep(now, mode); }
     if (here) {
       if (!window.MZF) {
         if (!S.fillerT || now - S.fillerT > 20000) {
@@ -655,7 +690,7 @@
       }
     } else S.loadingT = 0;
     if (!S.navT0) S.navT0 = now;
-    if (now - S.navT0 > 120000) return { s: "manual", msg: "Open the \"" + t.name + "\" screen yourself - " + (mode === "stock" ? "the stock is read" : "the entry starts") + " as soon as it is open." };
+    if (now - S.navT0 > 120000) return { s: "manual", msg: "Open the \"" + t.name + "\" screen yourself - " + (REP[mode] ? "the report is read" : "the entry starts") + " as soon as it is open." };
     if (now - S.lastAct < 2500) return { s: "nav", msg: t.name + ": opening…" };
     if (S.openT && now - S.openT < 20000 && !searchOpen()) return { s: "nav", msg: t.name + ": opening…" };   // Open pressed - let the page come up
     S.lastAct = now;
