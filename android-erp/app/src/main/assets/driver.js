@@ -621,7 +621,12 @@
     else {
       var ld = leaves().some(function (e) { return /^Loading\.*$/i.test(txt(e)) && vis(e); }) ||
         Array.prototype.slice.call(document.querySelectorAll("ion-loading, ion-spinner, .loading-overlay, .spinner-border")).some(vis);
-      if (ld) { if (!S.ldSeen) S.ldSeen = now; if (now - S.ldSeen < 180000) why = "Loading"; } else S.ldSeen = 0;
+      if (ld) {
+        if (!S.ldSeen) S.ldSeen = now;
+        if (H.pend > 0) S.ldPendT = now;   // the ERP is still fetching something
+        if (now - S.ldSeen < 15000 || now - (S.ldPendT || 0) < 15000) why = "Loading";
+        if (now - S.ldSeen > 180000) why = "";   // 3 minutes: stuck whatever it says
+      } else { S.ldSeen = 0; S.ldPendT = 0; }
       if (!why && H.pend > 0 && now - (H.pendT || now) < 20000) why = "ERP reply";   // a reply that never ends (a live feed) is not waited for
     }
     if (why) { if (!S.busyT) S.busyT = now; S.readyT = 0; return why; }
@@ -644,6 +649,8 @@
     // pending, then 1.5 s quiet. (A "Loading" box still up after 3 minutes is taken as stuck - only then is it closed.)
     if (!(REP[mode] && SK.phase === "wait")) {
       var busy = pageBusy(now);
+      if (busy) { if (S.navT0) S.navT0 += now - (S.lastBusyTick || now); S.lastBusyTick = now; }
+      else S.lastBusyTick = 0;
       if (busy) return { s: "blank", secs: 0, msg: "waiting for the ERP page (" + busy + ")" + (S.busyT ? " " + Math.round((now - S.busyT) / 1000) + " s" : "") };
     }
     if (S.loadT) {
