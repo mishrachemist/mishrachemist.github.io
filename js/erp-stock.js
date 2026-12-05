@@ -59,9 +59,11 @@ function mzErpReport(C) {
     $("Meta").textContent = `${dmy(d.from)} to ${dmy(d.to)} · ${S.rows.length} row(s) · fetched ${when(d.at)}`;
     if (!S.rows.length) { t.innerHTML = `<tr><td style="text-align:center;padding:14px;">${esc(C.empty)}</td></tr>`; return; }
     const rows = q ? S.rows.filter(r => r.some(v => String(v == null ? "" : v).toLowerCase().includes(q))) : S.rows;
+    const LIM = 1000, shownRows = rows.slice(0, LIM);
     const cell = (v, i) => `<td${S.num[i] ? ' class="esNum"' : ""}>${esc(v)}</td>`;
     t.innerHTML = `<tr><th>#</th>${S.head.map(h => `<th>${esc(h)}</th>`).join("")}</tr>` +
-      rows.map((r, k) => `<tr><td>${k + 1}</td>${r.map((v, i) => cell(fmt(v, S.num[i]), i)).join("")}</tr>`).join("") +
+      shownRows.map((r, k) => `<tr><td>${k + 1}</td>${r.map((v, i) => cell(fmt(v, S.num[i]), i)).join("")}</tr>`).join("") +
+      (rows.length > LIM ? `<tr><td colspan="${S.head.length + 1}" style="text-align:center;font-weight:700;">${LIM} of ${rows.length} rows shown - search to narrow (the PDF has all)</td></tr>` : "") +
       (C.totals && S.num.some(n => n) ? `<tr class="esTot"><td></td>${totRow(S, rows).map(cell).join("")}</tr>` : "");
   }
   $("Find").addEventListener("input", render);
@@ -200,4 +202,21 @@ window.mzErpM2m = mzErpReport({ mode: "m2mrep", pre: "mm", sub: "m2mrep", file: 
       rows: rows.map(r => keep.map(k => r[k]).concat(Math.round((n(r[i]) - n(r[a])) * 1000) / 1000)) };
   },
   labels: { DIV_NAME: "Division Name", ITEM_GROUP: "Item Group", ITEM_NAME: "Item Name", QTYRECD: "Accepted Qty", QTYISSUED: "Issued Qty", NET_QTY: "Net Qty (Issued − Accepted)" } });
-window.mzErpStockChanged = () => { [window.mzErpStock, window.mzErpM2m].forEach(r => { try { if (r) r.refresh(); } catch (e) {} }); };
+// 05-Dec-2026: more ERP "Engine" reports
+window.mzErpMore = {
+  prodeng: mzErpReport({ mode: "prodeng", pre: "pe", sub: "prodeng", file: "erp_prodeng.json", key: "erpProdeng", title: "ERP Production",
+    screen: "Production Engine (saved report S0026)", empty: "No production in the ERP for this period.", totals: true, dec: 3,
+    labels: { SERIES: "Series", DIV_NAME: "Division", VRDATE: "Date", ITEM_CODE: "Item Code", PLANT_NAME: "Plant", ITEM_NAME: "Item", ITEM_NATURE: "Nature",
+      ITEM_GROUP: "Group", BATCHNO: "Heat No", QTYRECD: "Production (MT)", AQTYRECD: "Pieces", QTYISSUED: "Issued (MT)", AQTYISSUED: "Issued Pieces" } }),
+  rmcons: mzErpReport({ mode: "rmcons", pre: "rc", sub: "rmcons", file: "erp_rmcons.json", key: "erpRmcons", title: "RM Consumption",
+    screen: "Production Engine (saved report S0020)", empty: "No raw material consumption in the ERP for this period.", totals: true, dec: 3,
+    labels: { SERIES: "Series", ITEM_NATURE: "Nature", ITEM_NAME: "Item", VRDATE: "Date", QTYISSUED: "Consumed Qty (UM)", AQTYISSUED: "Consumed Qty (AUM)" } }),
+  grn: mzErpReport({ mode: "grn", pre: "gr", sub: "grn", file: "erp_grn.json", key: "erpGrn", title: "GRN",
+    screen: "GRN Engine", empty: "No GRN in the ERP for this period.", totals: true, dec: 3,
+    labels: { VRDATE: "Date", VRNO: "GRN No", VENDOR_NAME: "Party", ITEM_NAME: "Item", TRUCKNO: "Vehicle", CHALLANNO: "Challan No",
+      PARTYQTY: "Party Qty", QTYRECD: "Accepted Qty", QTY2: "Rejected Qty", QTY1: "Shortage Qty", WBG_NETWT: "WB Net Wt" } }),
+  issue: mzErpReport({ mode: "issue", pre: "si", sub: "issue", file: "erp_issue.json", key: "erpIssue", title: "Store Issue",
+    screen: "Store Issue Engine", empty: "No store issue in the ERP for this period.", totals: false,
+    labels: { VRDATE: "Date", VRNO: "Issue No", DEPT_NAME: "Department", COST_NAME: "Cost Centre", ITEM_NAME: "Item", REQ_QTY: "Requisition Qty", QTYISSUED: "Issued Qty" } })
+};
+window.mzErpStockChanged = () => { [window.mzErpStock, window.mzErpM2m].concat(Object.values(window.mzErpMore)).forEach(r => { try { if (r) r.refresh(); } catch (e) {} }); };
