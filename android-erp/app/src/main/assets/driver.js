@@ -695,9 +695,20 @@
     if (m.dataset.mzfOrig === undefined) m.dataset.mzfOrig = m.content;
     if (!/width=1366/.test(m.content)) { m.content = "width=1366"; try { localStorage.setItem("mzfPcView", "1"); } catch (e) {} window.dispatchEvent(new Event("resize")); }
   }
+  // 05-Dec-2026: which file the ERP page is still waiting for (a script / style in its head that does not come holds
+  // the whole page empty) - shown in the waiting line, e.g. "loading: cdn.example.com/x.js"
+  function pendingRes() {
+    try {
+      var done = {}; (performance.getEntriesByType("resource") || []).forEach(function (e) { done[e.name] = 1; });
+      var urls = Array.prototype.slice.call(document.querySelectorAll("script[src], link[rel=stylesheet][href], link[rel=preload][href]"))
+        .map(function (e) { return e.src || e.href || ""; }).filter(function (u) { return /^https?:/.test(u) && !done[u]; });
+      if (!urls.length) return "";
+      return ": " + urls.slice(0, 2).map(function (u) { var a = document.createElement("a"); a.href = u; var f = a.pathname.split("/").pop() || a.pathname; return (a.host === location.host ? "" : a.host + "/") + f.slice(0, 40); }).join(", ") + (urls.length > 2 ? " +" + (urls.length - 2) : "");
+    } catch (e) { return ""; }
+  }
   function pageBusy(now) {   // why the ERP page is not ready yet ("" = ready)
     var H = stkHook(), why = "";
-    if (document.readyState !== "complete") why = "loading";
+    if (document.readyState !== "complete") why = "loading" + pendingRes();
     else if (!document.body || (document.body.innerText || "").replace(/\s+/g, "").length < 15 && !document.querySelector("input")) why = "empty";
     else {
       var ld = leaves().some(function (e) { return /^Loading\.*$/i.test(txt(e)) && vis(e); }) ||
