@@ -34,6 +34,7 @@ function mzErpReport(C) {
     let cols = (d && d.cols) || [], rows = (d && d.rows) || [];
     if (!cols.length && d && d.gridCols && d.gridCols.length) { cols = d.gridCols; rows = d.gridRows || []; }
     rows = rows.map(r => Array.isArray(r) ? r : cols.map(c => r && r[c]));
+    if (C.derive) ({ cols, rows } = C.derive(cols, rows));
     const keep = cols.map((c, i) => !HIDE.test(String(c).trim()) && rows.some(r => r[i] !== null && r[i] !== undefined && String(r[i]).trim() !== ""));
     const idx = cols.map((c, i) => i).filter(i => keep[i]);
     const num = idx.map(i => rows.length > 0 && rows.every(r => { const v = r[i]; return v === null || v === undefined || String(v).trim() === "" || isFinite(+String(v).replace(/,/g, "")); }));
@@ -187,5 +188,16 @@ window.mzErpStock = mzErpReport({ mode: "stock", pre: "es", sub: "stock", file: 
   screen: "Stock Sheet Engine (Matrix)", empty: "No stock rows from the ERP for this period.", totals: false });
 window.mzErpM2m = mzErpReport({ mode: "m2m", pre: "mm", sub: "m2m", file: "erp_m2m.json", key: "erpM2m", title: "M2M Report",
   screen: "Material to Material Transfer Engine", empty: "No material to material transfers in the ERP for this period.", totals: true, dec: 3,
-  labels: { DIV_NAME: "Division Name", ITEM_GROUP: "Item Group", ITEM_NAME: "Item Name", QTYRECD: "Accepted Qty (UM)", QTYISSUED: "Issued Qty (UM)", AQTYRECD: "Accepted Qty (AUM)", AQTYISSUED: "Issued Qty (AUM)" } });
+  // 05-Dec-2026 (owner): one Accepted and one Issued column (the ERP's main unit, UM - the AUM pair is left out) and
+  // Net Qty = Issued - Accepted
+  derive: (cols, rows) => {
+    const U = cols.map(c => String(c).toUpperCase()), a = U.indexOf("QTYRECD"), i = U.indexOf("QTYISSUED");
+    if (a < 0 || i < 0) return { cols, rows };
+    const drop = ["AQTYRECD", "AQTYISSUED"].map(k => U.indexOf(k)).filter(k => k >= 0);
+    const n = v => +String(v == null ? "" : v).replace(/,/g, "") || 0;
+    const keep = cols.map((c, k) => k).filter(k => drop.indexOf(k) < 0);
+    return { cols: keep.map(k => cols[k]).concat("NET_QTY"),
+      rows: rows.map(r => keep.map(k => r[k]).concat(Math.round((n(r[i]) - n(r[a])) * 1000) / 1000)) };
+  },
+  labels: { DIV_NAME: "Division Name", ITEM_GROUP: "Item Group", ITEM_NAME: "Item Name", QTYRECD: "Accepted Qty", QTYISSUED: "Issued Qty", NET_QTY: "Net Qty (Issued − Accepted)" } });
 window.mzErpStockChanged = () => { [window.mzErpStock, window.mzErpM2m].forEach(r => { try { if (r) r.refresh(); } catch (e) {} }); };

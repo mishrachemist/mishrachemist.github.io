@@ -409,8 +409,8 @@ const NATIVE_MOCK = (today) => {
     document.getElementById("mmFetch").disabled = false; document.getElementById("mmFetch").click(); await new Promise(r => setTimeout(r, 300));
     return { head: [...trs[0].children].map(x => x.textContent), total: [...trs[trs.length - 1].children].map(x => x.textContent), started };
   });
-  if (JSON.stringify(m2.head) !== JSON.stringify(["#", "Division Name", "Item Group", "Item Name", "Accepted Qty (UM)", "Issued Qty (UM)", "Accepted Qty (AUM)", "Issued Qty (AUM)"])
-    || m2.total[3] !== "Total" || m2.total[5] !== "828.067" || !m2.started || m2.started.mode !== "m2m") fails.push("G: M2M " + JSON.stringify(m2));
+  if (JSON.stringify(m2.head) !== JSON.stringify(["#", "Division Name", "Item Group", "Item Name", "Accepted Qty", "Issued Qty", "Net Qty (Issued − Accepted)"])
+    || m2.total[3] !== "Total" || m2.total[5] !== "828.067" || m2.total[6] !== "695.285" || !m2.started || m2.started.mode !== "m2m") fails.push("G: M2M " + JSON.stringify(m2));
   console.log(`G M2M: ${m2.head.length - 1} columns, total row ${m2.total.slice(3).join(" | ")}`);
   const okHead = JSON.stringify(r.head) === JSON.stringify(["#", "Item Name", "UM", "Opening Qty", "Receipt Qty", "Issue Qty", "Closing Qty"]);
   if (!okHead || r.first[3] !== "1,234.5" || r.fetchSent || !r.sent || r.sent.mode !== "stock" || r.sent.from !== "2026-12-01" || r.sent.to !== "2026-12-03" || r.found !== 1 || !/2 row/.test(r.meta) || !r.fetchShown)
