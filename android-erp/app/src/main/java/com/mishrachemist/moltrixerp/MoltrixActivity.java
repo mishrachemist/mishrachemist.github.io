@@ -380,7 +380,9 @@ public class MoltrixActivity extends FragmentActivity {
 
     /** window.MoltrixApp - what the Moltrix page may ask this app to do */
     final class Bridge {
-        @JavascriptInterface public String version() { return "8"; }
+        @JavascriptInterface public String version() { return "9"; }
+        /** 05-Dec-2026 any read-only ERP report ("stock", "m2m"): {status, statusAt, data} */
+        @JavascriptInterface public String erpReport(String mode) { return MainActivity.stockRead(getApplicationContext(), MainActivity.isRep(mode) ? mode : "stock"); }
         /** ERP Stock inside Moltrix: "ok" (started), or busy / nourl / nocreds (then the separate ERP screen is used) */
         @JavascriptInterface public String erpStockStart(String json) {
             String c = erp == null ? "noview" : erp.check();
@@ -390,7 +392,7 @@ public class MoltrixActivity extends FragmentActivity {
         @JavascriptInterface public void erpStockStop() { runOnUiThread(() -> { if (erp != null) erp.stop("Stopped"); }); }
         @JavascriptInterface public void erpStockShow(boolean on) { runOnUiThread(() -> { if (erp != null) erp.show(on); }); }
         /** 04-Dec-2026 ERP Stock: {status, statusAt, data:{from, to, cols, rows, …}} - the last result and what the ERP job is doing now */
-        @JavascriptInterface public String erpStock() { return MainActivity.stockRead(getApplicationContext()); }
+        @JavascriptInterface public String erpStock() { return MainActivity.stockRead(getApplicationContext(), "stock"); }
         /** heats the Moltrix ERP app put into the ERP since the last call (JSON array of {mode, date, heat, vr}); read once */
         @JavascriptInterface public String erpEvents() { return MainActivity.takeEvents(getApplicationContext()); }
         @JavascriptInterface public void widgetSet(String kind, String json) { Widgets.set(getApplicationContext(), kind, json); }

@@ -396,6 +396,22 @@ const NATIVE_MOCK = (today) => {
     const fetchSent = sent; sent = inside;
     return { head, first, sent, fetchSent, found, meta: document.getElementById("esMeta").textContent, fetchShown: !document.getElementById("esFetchRow").classList.contains("hidden") };
   });
+  // M2M Report (05-Dec-2026): the ERP's own column names → the ERP screen's names, a Total row, Fetch with mode m2m
+  const m2 = await p.evaluate(async () => {
+    const data = { v: 1, mode: "m2m", at: Date.now(), from: "2026-11-01", to: "2026-12-04",
+      cols: ["ROWID_SEQ", "1", "GROUP_SEQ_PARENT_FKEY", "GROUP_SEQ_CHILD_FKEY", "WS_SEQID", "DIV_NAME", "ITEM_GROUP", "ITEM_NAME", "QTYRECD", "QTYISSUED", "AQTYRECD", "AQTYISSUED"],
+      rows: [["1", "1", null, null, "9", "SMS", "BL", "ITEM A", "132.782", "196.821", "132.782", "197.528"], ["2", "1", null, null, "9", "SMS", "BL", "ITEM B", null, "631.246", null, "631.246"]] };
+    let started = null;
+    window.MoltrixApp.erpReport = m => JSON.stringify(m === "m2m" ? { status: "", statusAt: 0, data } : {});
+    window.MoltrixApp.erpStockStart = j => { started = JSON.parse(j); return "ok"; };
+    document.querySelector('[data-suberp="m2m"]').click(); await new Promise(r => setTimeout(r, 400));
+    const t = document.getElementById("mmTable"), trs = [...t.querySelectorAll("tr")];
+    document.getElementById("mmFetch").disabled = false; document.getElementById("mmFetch").click(); await new Promise(r => setTimeout(r, 300));
+    return { head: [...trs[0].children].map(x => x.textContent), total: [...trs[trs.length - 1].children].map(x => x.textContent), started };
+  });
+  if (JSON.stringify(m2.head) !== JSON.stringify(["#", "Division Name", "Item Group", "Item Name", "Accepted Qty (UM)", "Issued Qty (UM)", "Accepted Qty (AUM)", "Issued Qty (AUM)"])
+    || m2.total[3] !== "Total" || m2.total[5] !== "828.067" || !m2.started || m2.started.mode !== "m2m") fails.push("G: M2M " + JSON.stringify(m2));
+  console.log(`G M2M: ${m2.head.length - 1} columns, total row ${m2.total.slice(3).join(" | ")}`);
   const okHead = JSON.stringify(r.head) === JSON.stringify(["#", "Item Name", "UM", "Opening Qty", "Receipt Qty", "Issue Qty", "Closing Qty"]);
   if (!okHead || r.first[3] !== "1,234.5" || r.fetchSent || !r.sent || r.sent.mode !== "stock" || r.sent.from !== "2026-12-01" || r.sent.to !== "2026-12-03" || r.found !== 1 || !/2 row/.test(r.meta) || !r.fetchShown)
     fails.push("G: ERP stock " + JSON.stringify(r));

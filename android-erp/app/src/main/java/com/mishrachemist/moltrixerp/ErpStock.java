@@ -43,7 +43,7 @@ final class ErpStock {
     private LinearLayout box;
     private MainActivity.KeepAliveWebView web;
     private TextView bar;
-    private String driverJs, json;
+    private String driverJs, json, mode = "stock";
     private boolean running, shown;
     private int loginTries;
     private long lastLoginAt, startAt;
@@ -144,7 +144,8 @@ final class ErpStock {
     void start(String j) {
         if (!"ok".equals(check())) return;
         ensureView();
-        json = j; running = true; loginTries = 0; lastLoginAt = 0; startAt = System.currentTimeMillis();
+        json = j; running = true;
+        try { String m = new JSONObject(j).optString("mode", "stock"); mode = MainActivity.isRep(m) ? m : "stock"; } catch (Exception e) { mode = "stock"; } loginTries = 0; lastLoginAt = 0; startAt = System.currentTimeMillis();
         web.keepAlive = true;
         act.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         status("Starting…");
@@ -168,8 +169,8 @@ final class ErpStock {
     }
 
     private void status(String s) {
-        MainActivity.stockSave(act, null, s);
-        if (bar != null) bar.setText("ERP Stock: " + s);
+        MainActivity.stockSave(act, mode, null, s);
+        if (bar != null) bar.setText(MainActivity.repLabel(mode) + ": " + s);
     }
 
     /** driver.js fresh from the website (the same file the ERP screen uses), else the copy inside the app */
@@ -201,7 +202,7 @@ final class ErpStock {
         public void run() {
             if (!running) return;
             if (System.currentTimeMillis() - startAt > 8 * 60000) { stop("Took more than 8 minutes - press 👁 ERP to see where it stopped"); return; }
-            web.evaluateJavascript(driverJs + "\n;JSON.stringify(window.MOLTRIX_DRIVER.tick(\"stock\"))", ErpStock.this::onTick);
+            web.evaluateJavascript(driverJs + "\n;JSON.stringify(window.MOLTRIX_DRIVER.tick(" + JSONObject.quote(mode) + "))", ErpStock.this::onTick);
         }
     };
 
@@ -230,8 +231,8 @@ final class ErpStock {
                 h.removeCallbacks(tick);
                 web.keepAlive = false;
                 act.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                MainActivity.stockSave(act, data == null ? null : data.toString(), data == null ? "✗ No result" : "");
-                if (bar != null) bar.setText("ERP Stock: done");
+                MainActivity.stockSave(act, mode, data == null ? null : data.toString(), data == null ? "✗ No result" : "");
+                if (bar != null) bar.setText(MainActivity.repLabel(mode) + ": done");
                 if (shown) show(false);
                 act.erpStockChanged();
                 return;
@@ -240,7 +241,7 @@ final class ErpStock {
                 stop(msg.isEmpty() ? "stopped" : msg);
                 return;
             default:   // nav, params, manual, stock
-                status(msg.isEmpty() ? s + "…" : msg.replaceFirst("^ERP Stock: ", ""));
+                status(msg.isEmpty() ? s + "…" : msg.replaceFirst("^(ERP Stock|M2M report): ", ""));
         }
         h.postDelayed(tick, 1500);
     }
