@@ -45,7 +45,7 @@ final class ErpStock {
     private TextView bar;
     private String driverJs, json, mode = "stock";
     private boolean running, shown;
-    private int loginTries;
+    private int loginTries, blankReloads, progress;
     private long lastLoginAt, startAt;
 
     ErpStock(MoltrixActivity a, FrameLayout root, View moltrixWeb, View cover) {
@@ -109,7 +109,9 @@ final class ErpStock {
                 androidx.webkit.WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, java.util.Collections.emptySet());
         } catch (Throwable ignored) { }
         CookieManager.getInstance().setAcceptCookie(true);
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onProgressChanged(WebView v, int p) { progress = p; }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
@@ -144,7 +146,7 @@ final class ErpStock {
     void start(String j) {
         if (!"ok".equals(check())) return;
         ensureView();
-        json = j; running = true;
+        json = j; running = true; blankReloads = 0;
         try { String m = new JSONObject(j).optString("mode", "stock"); mode = MainActivity.isRep(m) ? m : "stock"; } catch (Exception e) { mode = "stock"; } loginTries = 0; lastLoginAt = 0; startAt = System.currentTimeMillis();
         web.keepAlive = true;
         act.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -213,6 +215,18 @@ final class ErpStock {
         if (st == null) { status("opening the ERP…"); h.postDelayed(tick, 1500); return; }
         String s = st.optString("s"), msg = st.optString("msg");
         switch (s) {
+            case "blank": {   // 05-Dec-2026: the ERP page stays empty - reload it (3 times), then give up with the reason
+                int secs = st.optInt("secs", 0);
+                if (secs >= 25) {
+                    if (++blankReloads > 3) { stop("The ERP page did not open (empty after 3 reloads) - check the phone's internet / the ERP"); return; }
+                    status("the ERP page was empty - loading it again (" + blankReloads + ")");
+                    web.loadUrl(erpUrl());
+                    h.postDelayed(tick, 3000);
+                    return;
+                }
+                status(msg + (progress > 0 && progress < 100 ? " · page " + progress + "%" : ""));
+                break;
+            }
             case "login": {
                 if (System.currentTimeMillis() - lastLoginAt < 8000) { status("ERP login…"); break; }
                 if (++loginTries > 3) { stop("ERP login failed - check the ID / password in the ERP app (⚙)"); return; }
