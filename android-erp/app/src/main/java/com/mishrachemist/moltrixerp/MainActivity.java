@@ -181,7 +181,8 @@ public class MainActivity extends Activity {
     private static final String[][] MODES = {
             {"full", "Production + RM"}, {"cons", "RM add (saved vouchers)"}, {"approve", "Approve production"}, {"qc", "Production QC"},
             {"m2m", "M2M SMS2 → BLRM"}, {"indent", "Indent"}, {"req", "Requisition (store issue)"},
-            {"verify", "Check production (logsheet)"}, {"fix", "Correct production"}, {"stock", "ERP Stock"}, {"m2mrep", "M2M report"}};
+            {"verify", "Check production (logsheet)"}, {"fix", "Correct production"}, {"stock", "ERP Stock"}, {"m2mrep", "M2M report"},
+            {"prodeng", "ERP Production"}, {"rmcons", "RM Consumption"}, {"grn", "GRN"}, {"issue", "Store Issue"}};
 
     /** Shows what will go in and asks once (a link on any website could open this app, so nothing starts unseen). */
     private void offer(String raw, String from) {
@@ -233,8 +234,13 @@ public class MainActivity extends Activity {
 
     /** the read-only ERP reports (ERP tile → ERP Stock, M2M report) */
     // ("m2m" is the M2M transfer ENTRY - the report is "m2mrep")
-    static boolean isRep(String m) { return "stock".equals(m) || "m2mrep".equals(m); }
-    static String repLabel(String m) { return "m2mrep".equals(m) ? "M2M report" : "ERP Stock"; }
+    static final java.util.Map<String, String> REPS = new java.util.LinkedHashMap<>();
+    static {
+        REPS.put("stock", "ERP Stock"); REPS.put("m2mrep", "M2M report"); REPS.put("prodeng", "ERP Production");
+        REPS.put("rmcons", "RM Consumption"); REPS.put("grn", "GRN"); REPS.put("issue", "Store Issue");
+    }
+    static boolean isRep(String m) { return m != null && REPS.containsKey(m); }
+    static String repLabel(String m) { String l = REPS.get(m); return l == null ? "ERP Stock" : l; }
 
     private void startStock(String mode, String json) {
         stockDone = false;
@@ -244,7 +250,7 @@ public class MainActivity extends Activity {
     }
 
     /** ERP Stock: progress / result for Moltrix (SharedPreferences "erpStock": data = the last result, status = what is going on now) */
-    static String repPrefs(String mode) { return "m2mrep".equals(mode) ? "erpRep_m2mrep" : "erpStock"; }
+    static String repPrefs(String mode) { return isRep(mode) && !"stock".equals(mode) ? "erpRep_" + mode : "erpStock"; }
     static void stockSave(Context c, String mode, String data, String status) {
         SharedPreferences.Editor e = c.getSharedPreferences(repPrefs(mode), MODE_PRIVATE).edit();
         if (data != null) e.putString("data", data);
@@ -326,7 +332,7 @@ public class MainActivity extends Activity {
     private void stopJob(String msg) {
         boolean was = running;
         // ERP Stock stopped without a result (■, an error, the screen closed): Moltrix must not keep showing "opening…"
-        if (was && isRep(jobMode) && !stockDone) stockSave(this, jobMode, null, "✗ Stopped: " + msg.replaceFirst("^(ERP Stock|M2M report): ?", "").replaceFirst("^✗ ?", ""));
+        if (was && isRep(jobMode) && !stockDone) stockSave(this, jobMode, null, "✗ Stopped: " + msg.replaceFirst("^(ERP Stock|M2M report|ERP Production|RM Consumption|GRN|Store Issue): ?", "").replaceFirst("^✗ ?", ""));
         running = false;
         h.removeCallbacks(tick);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -432,7 +438,7 @@ public class MainActivity extends Activity {
                 return;
             default:   // params, nav, manual, loading-filler, loading-data, running, stock
                 setStatus(jobLabel + (msg.isEmpty() ? ": " + s + "…" : ": " + msg));
-                if (isRep(jobMode)) stockSave(this, jobMode, null, msg.isEmpty() ? s + "…" : msg.replaceFirst("^(ERP Stock|M2M report): ", ""));
+                if (isRep(jobMode)) stockSave(this, jobMode, null, msg.isEmpty() ? s + "…" : msg.replaceFirst("^(ERP Stock|M2M report|ERP Production|RM Consumption|GRN|Store Issue): ", ""));
                 if ("running".equals(s)) next = 2500;
         }
         h.postDelayed(tick, next);

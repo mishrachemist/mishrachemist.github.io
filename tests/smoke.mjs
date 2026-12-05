@@ -412,6 +412,31 @@ const NATIVE_MOCK = (today) => {
   if (JSON.stringify(m2.head) !== JSON.stringify(["#", "Division Name", "Item Group", "Item Name", "Accepted Qty", "Issued Qty", "Net Qty (Issued − Accepted)"])
     || m2.total[3] !== "Total" || m2.total[5] !== "828.067" || m2.total[6] !== "695.285" || !m2.started || m2.started.mode !== "m2mrep") fails.push("G: M2M " + JSON.stringify(m2));
   console.log(`G M2M: ${m2.head.length - 1} columns, total row ${m2.total.slice(3).join(" | ")}`);
+  // 05-Dec-2026: ERP Production, RM Consumption, GRN, Store Issue - each tile shows its rows, Fetch sends its mode
+  const more = await p.evaluate(async () => {
+    const sets = {
+      prodeng: { cols: ["ROWID_SEQ", "SERIES", "VRDATE", "ITEM_NAME", "BATCHNO", "QTYRECD", "AQTYRECD"], rows: [["1", "Q2", "01-Dec-2026", "BILLET", "1/12/5", "2.97", "5"]], pre: "pe", head: "Heat No" },
+      rmcons: { cols: ["ROWID_SEQ", "ITEM_NAME", "VRDATE", "QTYISSUED"], rows: [["1", "IRON ORE PELLET", "02-Dec-2026", "33.31"]], pre: "rc", head: "Consumed Qty (UM)" },
+      grn: { cols: ["ROWID_SEQ", "VRDATE", "VRNO", "VENDOR_NAME", "PARTYQTY", "QTYRECD"], rows: [["1", "02-Dec-2026", "GA26D02-0002", "PARTY A", "10", "10"]], pre: "gr", head: "GRN No" },
+      issue: { cols: ["ROWID_SEQ", "VRDATE", "VRNO", "DEPT_NAME", "ITEM_NAME", "QTYISSUED"], rows: Array.from({ length: 1200 }, (x, i) => [String(i + 1), "04-Apr-2026", "SQ-" + i, "QUALITY", "GLOVES", "2"]), pre: "si", head: "Department" }
+    };
+    const started = [];
+    window.MoltrixApp.erpReport = m => sets[m] ? JSON.stringify({ status: "", statusAt: 0, data: { v: 1, mode: m, at: Date.now(), from: "2026-12-01", to: "2026-12-02", cols: sets[m].cols, rows: sets[m].rows } }) : "{}";
+    window.MoltrixApp.erpStockStart = j => { started.push(JSON.parse(j).mode); return "ok"; };
+    const out = {};
+    for (const k of Object.keys(sets)) {
+      document.querySelector(`[data-suberp="${k}"]`).click(); await new Promise(r => setTimeout(r, 300));
+      const t = document.getElementById(sets[k].pre + "Table");
+      out[k] = { heads: [...t.querySelectorAll("th")].map(x => x.textContent), rows: t.querySelectorAll("tr").length };
+      const f = document.getElementById(sets[k].pre + "Fetch"); f.disabled = false; f.click(); await new Promise(r => setTimeout(r, 200));
+      out[k].ok = out[k].heads.includes(sets[k].head);
+    }
+    return { out, started };
+  });
+  for (const k of ["prodeng", "rmcons", "grn", "issue"]) if (!more.out[k] || !more.out[k].ok) fails.push("G: " + k + " " + JSON.stringify(more.out[k]));
+  if (more.out.issue.rows > 1003) fails.push("G: issue shows more than 1000 rows " + more.out.issue.rows);
+  if (JSON.stringify(more.started) !== JSON.stringify(["prodeng", "rmcons", "grn", "issue"])) fails.push("G: fetch modes " + JSON.stringify(more.started));
+  console.log(`G more ERP reports: ${Object.keys(more.out).map(k => k + " " + more.out[k].rows + " rows").join(", ")}`);
   const okHead = JSON.stringify(r.head) === JSON.stringify(["#", "Item Name", "UM", "Opening Qty", "Receipt Qty", "Issue Qty", "Closing Qty"]);
   if (!okHead || r.first[3] !== "1,234.5" || r.fetchSent || !r.sent || r.sent.mode !== "stock" || r.sent.from !== "2026-12-01" || r.sent.to !== "2026-12-03" || r.found !== 1 || !/2 row/.test(r.meta) || !r.fetchShown)
     fails.push("G: ERP stock " + JSON.stringify(r));

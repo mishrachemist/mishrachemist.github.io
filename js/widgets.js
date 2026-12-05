@@ -88,12 +88,14 @@
   const click = el => { if (el) { el.click(); return true; } return false; };
   const home = () => click(document.querySelector('.bottomTabItem[data-tab-action="home"]'));
   const section = s => { home(); return click(document.querySelector(`.navItem[data-section="${s}"]`)); };
+  const erpRepOpen = k => { const ok = section("erpprod") && click(document.querySelector(`#erpSubNav [data-suberp="${k}"]`)); setTimeout(() => window.mzErpMore && mzErpMore[k] && mzErpMore[k].refresh(), 400); return ok; };
   const TARGETS = {
     fetch: () => { home(); return click($("bottomTabFetch")); },
     prod: () => section("whatsapp"),
     reports: () => click(document.querySelector('.bottomTabItem[data-tab-section="reports"]')),
     dashboard: () => click(document.querySelector('.bottomTabItem[data-tab-section="dashboard"]')),
     stock: () => section("stock"),
+    erpprodeng: () => erpRepOpen("prodeng"), erprmcons: () => erpRepOpen("rmcons"), erpgrn: () => erpRepOpen("grn"), erpissue: () => erpRepOpen("issue"),   // a fetch finished
     erpm2mrep: () => { const ok = section("erpprod") && click(document.querySelector('#erpSubNav [data-suberp="m2mrep"]')); setTimeout(() => window.mzErpM2m && mzErpM2m.refresh(), 400); return ok; },   // the M2M report fetch finished
     erpstock: () => { const ok = section("erpprod") && click(document.querySelector('#erpSubNav [data-suberp="stock"]')); setTimeout(() => window.mzErpStock && mzErpStock.refresh(), 400); return ok; },   // the ERP Stock job finished
     oos: () => section("outofspec"),

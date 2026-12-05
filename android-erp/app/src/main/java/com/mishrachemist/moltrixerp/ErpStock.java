@@ -255,7 +255,7 @@ final class ErpStock {
                 stop(msg.isEmpty() ? "stopped" : msg);
                 return;
             default:   // nav, params, manual, stock
-                status(msg.isEmpty() ? s + "…" : msg.replaceFirst("^(ERP Stock|M2M report): ", ""));
+                status(msg.isEmpty() ? s + "…" : msg.replaceFirst("^(ERP Stock|M2M report|ERP Production|RM Consumption|GRN|Store Issue): ", ""));
         }
         h.postDelayed(tick, 1500);
     }
