@@ -186,7 +186,7 @@ function mzErpReport(C) {
 }
 window.mzErpStock = mzErpReport({ mode: "stock", pre: "es", sub: "stock", file: "erp_stock.json", key: "erpStock", title: "ERP Stock",
   screen: "Stock Sheet Engine (Matrix)", empty: "No stock rows from the ERP for this period.", totals: false });
-window.mzErpM2m = mzErpReport({ mode: "m2m", pre: "mm", sub: "m2m", file: "erp_m2m.json", key: "erpM2m", title: "M2M Report",
+window.mzErpM2m = mzErpReport({ mode: "m2mrep", pre: "mm", sub: "m2mrep", file: "erp_m2m.json", key: "erpM2m", title: "M2M Report",
   screen: "Material to Material Transfer Engine", empty: "No material to material transfers in the ERP for this period.", totals: true, dec: 3,
   // 05-Dec-2026 (owner): one Accepted and one Issued column (the ERP's main unit, UM - the AUM pair is left out) and
   // Net Qty = Issued - Accepted
