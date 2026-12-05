@@ -356,7 +356,7 @@
     var H = window.__mzStk = { cap: [], pend: 0, last: 0 };
     var sd = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.send = function () {
-      var x = this; H.pend++;
+      var x = this; if (H.pend === 0) H.pendT = Date.now(); H.pend++;
       x.addEventListener("loadend", function () {
         H.pend = Math.max(0, H.pend - 1); H.last = Date.now();   // (the open/send of the ERP page itself are not changed)
         try { var t = String(x.responseText || ""); if (t.length < 20000000 && /responseData/.test(t)) { H.cap.push(t); if (H.cap.length > 40) H.cap.shift(); } } catch (e) {}
@@ -614,6 +614,21 @@
     if (m.dataset.mzfOrig === undefined) m.dataset.mzfOrig = m.content;
     if (!/width=1366/.test(m.content)) { m.content = "width=1366"; try { localStorage.setItem("mzfPcView", "1"); } catch (e) {} window.dispatchEvent(new Event("resize")); }
   }
+  function pageBusy(now) {   // why the ERP page is not ready yet ("" = ready)
+    var H = stkHook(), why = "";
+    if (document.readyState !== "complete") why = "loading";
+    else if (!document.body || (document.body.innerText || "").replace(/\s+/g, "").length < 15 && !document.querySelector("input")) why = "empty";
+    else {
+      var ld = leaves().some(function (e) { return /^Loading\.*$/i.test(txt(e)) && vis(e); }) ||
+        Array.prototype.slice.call(document.querySelectorAll("ion-loading, ion-spinner, .loading-overlay, .spinner-border")).some(vis);
+      if (ld) { if (!S.ldSeen) S.ldSeen = now; if (now - S.ldSeen < 180000) why = "Loading"; } else S.ldSeen = 0;
+      if (!why && H.pend > 0 && now - (H.pendT || now) < 20000) why = "ERP reply";   // a reply that never ends (a live feed) is not waited for
+    }
+    if (why) { if (!S.busyT) S.busyT = now; S.readyT = 0; return why; }
+    S.busyT = 0;
+    if (!S.readyT) S.readyT = now;
+    return now - S.readyT < 1500 ? "settling" : "";
+  }
   function tick(mode) {
     var t = T[mode], now = Date.now();
     try { pcWide(); } catch (e) {}
@@ -624,14 +639,13 @@
       return runState();
     }
     if (S.loadErr) return { s: "error", msg: S.loadErr };
-    // 05-Dec-2026: the ERP page can stay empty (grey, nothing on it) when the ERP server answers slowly - the app
-    // reloads it after a while ("blank"); also when the page has no Quick Search sign for long
-    var bodyTxt = document.body ? (document.body.innerText || "").replace(/\s+/g, "") : "";
-    if (bodyTxt.length < 15 && !document.querySelector("input")) {
-      if (!S.blankT) S.blankT = now;
-      return { s: "blank", msg: "the ERP page is still empty… " + Math.round((now - S.blankT) / 1000) + " s", secs: Math.round((now - S.blankT) / 1000) };
+    // 05-Dec-2026 (owner's rule): while the ERP page is not fully loaded the app only WAITS - no tap, no typing, no
+    // reload. Fully loaded = the page finished, it shows something, no ERP "Loading" box / spinner and no ERP reply
+    // pending, then 1.5 s quiet. (A "Loading" box still up after 3 minutes is taken as stuck - only then is it closed.)
+    if (!(REP[mode] && SK.phase === "wait")) {
+      var busy = pageBusy(now);
+      if (busy) return { s: "blank", secs: 0, msg: "waiting for the ERP page (" + busy + ")" + (S.busyT ? " " + Math.round((now - S.busyT) / 1000) + " s" : "") };
     }
-    S.blankT = 0;
     if (S.loadT) {
       if (now - S.loadT > 20000) {
         var l = panelLog();
@@ -705,10 +719,7 @@
     // 03-Dec-2026: no automatic ERP Logout / fresh login when the Quick Search icon is late - the ERP page sometimes
     // just opens slowly, and the Logout then broke a login that was fine. The app waits (2 min, then asks to open by hand).
     var did = nav(t);
-    if (did === "no-icon") {   // a page with something on it, but no Quick Search sign: an ERP page that did not finish
-      if (!S.noIconT) S.noIconT = now;
-      if (now - S.noIconT > 30000) { S.noIconT = 0; return { s: "blank", msg: "the ERP page did not finish (no Quick Search)", secs: 999 }; }
-    } else S.noIconT = 0;
+    if (did === "no-icon") return { s: "blank", secs: 0, msg: "waiting for the ERP page (no Quick Search yet)" };
     if (/^(icon|Quick Search words|Alt\+Q)$/.test(did)) S.lastAct = now + 2000;   // give Quick Search 4.5 s to open (a 2nd tap would close it)
     return { s: "nav", msg: t.name + ": opening… (" + did + ")" };
   }
