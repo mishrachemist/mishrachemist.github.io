@@ -718,7 +718,15 @@
   // the screen title, e.g. "Production Entry Listing [QP:PROD]" / "Production Entry [QP:PROD]"
   const screenTitle = () => {
     const c = [...document.querySelectorAll("body *")].filter(x => { if (x.closest("#mzfPanel")) return false; const tc = x.textContent || ""; if (tc.length > 120 || !/\[[A-Z]{2}:/.test(tc) || !vis(x)) return false; return /[A-Za-z]\s*\[[A-Z]{2}:[A-Z0-9]+\]\s*$/.test(txt(x)); });
-    c.sort((a, b) => txt(a).length - txt(b).length); return c.length ? txt(c[0]) : "";
+    c.sort((a, b) => txt(a).length - txt(b).length); if (c.length) return txt(c[0]);
+    // the ERP's top strip does not always show the screen's name with its code (seen 05-Dec-2026 on the phone): the
+    // Material to Material Transfer listing is then known by its list heading plus its own list columns
+    const head = [...document.querySelectorAll("body *")].some(e => e.children.length === 0 && !e.closest("#mzfPanel") && vis(e) && txt(e) === "Material to Material Transfer");
+    if (head) {
+      const cols = new Set([...document.querySelectorAll("th, thead td")].filter(vis).map(txt));
+      if (cols.has("Voucher Number") && cols.has("Transaction Type") && cols.has("Transaction Code")) return "Material to Material Transfer [QM:M2M]";
+    }
+    return "";
   };
   const onListing = () => /^Production Entry Listing/i.test(screenTitle()) && !formOpen() && !lov();
   // the ERP's own tab strip at the top ("Production Entry Listing | Menu Object | ...")
