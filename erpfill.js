@@ -818,6 +818,16 @@
     // 12-Nov-2026 first: a phone WebView reads 12-11-2026 as month-day (11-Dec-2026); then 12-11-2026 as before
     for (const l of ["Production In Date", "Production Out Date"]) { const i = field(l).inp, ok = () => i.value === h.date || dmyOf(i.value) === h.date;
       await typeInto(i, monDate(h.date)); if (!ok()) await typeInto(i, h.date); if (!ok()) throw new Error(`${l} shows "${i.value}"`); }   // PC shows 11-11-2026, phone 11-Nov-2026
+    // 05-Dec-2026: the voucher itself is dated the heat date too (left to the ERP it took the day of entry, and then an M2M
+    // of the heat date found no stock yet)
+    { let vf = null; try { vf = field("Voucher Date"); } catch (e) {}
+      if (!vf) throw Object.assign(new Error(`no "Voucher Date" box found on the new Production Entry - nothing saved`), { stopAll: true });
+      const vd = vf.inp, ok = () => vd.value === h.date || dmyOf(vd.value) === h.date;
+      if (!ok()) await typePlain(vd, monDate(h.date), 700);
+      if (!ok()) await typeInto(vd, monDate(h.date), 700);
+      if (!ok()) await typeInto(vd, h.date, 700);
+      if (!ok()) throw new Error(`Voucher Date shows "${vd.value}" instead of ${h.date} - nothing saved`);
+      log(`   Voucher Date ${monDate(h.date)} (the heat date) ✓`, "ok"); }
     const pf = grid("Production Received");
     let partial = null;
     { const parts = (h.members || [h]).map(m => ({ heat: m.heat, n: (m.lines || []).length }));
@@ -1003,6 +1013,8 @@
       .sort((a, b) => (a.date === date ? 0 : 1) - (b.date === date ? 0 : 1) || (b.vr > a.vr ? 1 : -1));
     const open = c.filter(x => !x.approved), approved = c.filter(x => x.approved && x.date === date);
     log(open.length || approved.length ? `In the ERP: ${c.map(x => `${x.vr} (${x.date.slice(0, 5)}, ${x.approved ? "approved" : "unapproved"})`).join(", ")}` : `No voucher of ${date} in the ERP yet - a new one is made`, "h");
+    const late = c.filter(x => x.date !== date);
+    if (late.length) log(`⚠ ${late.map(x => `${x.vr} is dated ${x.date}`).join(", ")} - not the heat date ${date}; an M2M of ${date} finds no stock from it`, "err");
     return { open, approved };
   }
 
