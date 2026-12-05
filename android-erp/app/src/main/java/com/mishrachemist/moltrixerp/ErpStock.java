@@ -45,7 +45,10 @@ final class ErpStock {
     private TextView bar;
     private String driverJs, json, mode = "stock";
     private boolean running, shown;
-    private int loginTries, blankReloads, progress;
+    private int loginTries, blankReloads, progress, pageErrors;
+    private long pageStartAt, pageDoneAt;
+    private String lastPageError = "";
+    private boolean warming;   // 05-Dec-2026: the ERP is opened (and logged in) ahead, when Moltrix opens - Fetch is then quick
     private long lastLoginAt, startAt;
 
     ErpStock(MoltrixActivity a, FrameLayout root, View moltrixWeb, View cover) {
@@ -111,8 +114,14 @@ final class ErpStock {
         CookieManager.getInstance().setAcceptCookie(true);
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onProgressChanged(WebView v, int p) { progress = p; }
+            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage m) {   // the ERP page's own errors - shown while it stays empty
+                if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) { pageErrors++; lastPageError = m.message(); }
+                return false;
+            }
         });
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap f) { pageStartAt = System.currentTimeMillis(); pageDoneAt = 0; pageErrors = 0; lastPageError = ""; }
+            @Override public void onPageFinished(WebView v, String url) { pageDoneAt = System.currentTimeMillis(); }
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 String sc = r.getUrl().getScheme();
@@ -143,8 +152,50 @@ final class ErpStock {
         root.invalidate();
     }
 
+    /** what the ERP page itself is doing (for the "waiting" line): still loading / loaded N s ago / its errors */
+    private String pageDiag() {
+        long now = System.currentTimeMillis();
+        String d = pageDoneAt == 0 ? " · page loading " + progress + "% (" + (pageStartAt > 0 ? (now - pageStartAt) / 1000 : 0) + " s)"
+                : " · page loaded " + (now - pageDoneAt) / 1000 + " s ago";
+        if (pageErrors > 0) d += " · " + pageErrors + " page error(s): " + (lastPageError.length() > 70 ? lastPageError.substring(0, 70) + "…" : lastPageError);
+        return d;
+    }
+
+    /** Moltrix just opened: load the ERP (and log in) behind it, so a Fetch later does not wait for the ERP page */
+    void warm() {
+        if (running || warming || !"ok".equals(check())) return;
+        ensureView();
+        warming = true; loginTries = 0; lastLoginAt = 0; startAt = System.currentTimeMillis();
+        loadDriver(() -> {
+            if (!warming || running) return;
+            if (!onErp(web.getUrl())) web.loadUrl(erpUrl());
+            h.postDelayed(warmTick, 2000);
+        });
+    }
+    private final Runnable warmTick = new Runnable() {
+        @Override public void run() {
+            if (!warming || running) return;
+            if (System.currentTimeMillis() - startAt > 4 * 60000) { warming = false; return; }
+            web.evaluateJavascript(driverJs + "\n;JSON.stringify(window.MOLTRIX_DRIVER.tick(\"warm\"))", v -> {
+                if (!warming || running) return;
+                JSONObject st = null;
+                try { Object o = new JSONTokener(v).nextValue(); if (o instanceof String) st = new JSONObject((String) o); } catch (Exception ignored) { }
+                String s = st == null ? "blank" : st.optString("s");
+                if ("login".equals(s)) {
+                    if (System.currentTimeMillis() - lastLoginAt > 8000 && ++loginTries <= 2) {
+                        lastLoginAt = System.currentTimeMillis();
+                        Creds c = new Creds(act);
+                        web.evaluateJavascript(driverJs + "\n;window.MOLTRIX_DRIVER.login(" + JSONObject.quote(c.id()) + "," + JSONObject.quote(c.pw()) + ")", null);
+                    }
+                } else if (!"blank".equals(s) && !"params".equals(s)) { warming = false; return; }   // logged in and ready - nothing more
+                h.postDelayed(warmTick, 1500);
+            });
+        }
+    };
+
     void start(String j) {
         if (!"ok".equals(check())) return;
+        warming = false; h.removeCallbacks(warmTick);
         ensureView();
         json = j; running = true; blankReloads = 0;
         try { String m = new JSONObject(j).optString("mode", "stock"); mode = MainActivity.isRep(m) ? m : "stock"; } catch (Exception e) { mode = "stock"; } loginTries = 0; lastLoginAt = 0; startAt = System.currentTimeMillis();
@@ -224,7 +275,7 @@ final class ErpStock {
                     h.postDelayed(tick, 3000);
                     return;
                 }
-                status(msg + (progress > 0 && progress < 100 ? " · page " + progress + "%" : ""));
+                status(msg + pageDiag());
                 break;
             }
             case "login": {

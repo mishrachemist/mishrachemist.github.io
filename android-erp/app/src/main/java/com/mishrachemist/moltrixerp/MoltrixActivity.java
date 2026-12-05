@@ -16,6 +16,8 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Environment;
 import android.os.SystemClock;
 import android.provider.MediaStore;
@@ -91,6 +93,7 @@ public class MoltrixActivity extends FragmentActivity {
         cover.setVisibility(lockOn() ? View.VISIBLE : View.GONE);
         setContentView(root);
         erp = new ErpStock(this, root, web, cover);
+        new Handler(Looper.getMainLooper()).postDelayed(() -> { if (erp != null) erp.warm(); }, 6000);   // the ERP ready behind Moltrix
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);

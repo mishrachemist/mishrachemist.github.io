@@ -750,6 +750,7 @@
       return { s: "params", msg: "Log In Parameters: " + (pm || "OK") };
     }
     if (isLogin()) { SK.here = false; SK.phase = "period"; SK.tries = 0; return { s: "login" }; }
+    if (mode === "warm") return { s: "ready" };   // 05-Dec-2026: the ERP opened ahead behind Moltrix - logged in, nothing more to do
     // on the phone layout (before erpfill sets PC width) the screen's heading can come without its "[XX:YYY]" code -
     // then its plain name on top counts too, once Open was pressed and the search page is gone
     var here = t.title.test(screenTitle()) ||
