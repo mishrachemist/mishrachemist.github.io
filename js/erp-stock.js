@@ -1,4 +1,4 @@
-/* ===================== ERP STOCK (Stock → 🏭 ERP Stock, 04-Dec-2026) =====================
+/* ===================== ERP STOCK (ERP → 🏭 ERP Stock, 04-Dec-2026) =====================
    The ERP's "Stock Sheet Engine (Matrix)" report (menu 03.03.09.11) for a From - To period, fetched by the Moltrix
    Android app: it logs in to the ERP behind Moltrix, chooses Period Type "Custom Date", fills From / To, presses Show
    and reads the ERP's own reply (column names + rows). Nothing is saved in the ERP.
@@ -106,7 +106,7 @@
     $("esErpRow").classList.toggle("hidden", !inside || !(busy || (err || stale) && !gone));
     $("esStop").classList.toggle("hidden", !busy);
     clearTimeout(poll);
-    if (busy && !$("substock-erp").classList.contains("hidden")) poll = setTimeout(refresh, 2000);
+    if (busy && !$("suberp-stock").classList.contains("hidden")) poll = setTimeout(refresh, 2000);
   }
 
   // ---- Fetch: the Moltrix ERP part of the app does it ----
@@ -135,7 +135,7 @@
   window.mzErpStockChanged = () => refresh();
   const rb = document.getElementById("refreshCornerBtn");
   if (rb) rb.addEventListener("click", () => {   // capture: before the page is opened again by the refresh
-    if ($("substock-erp").classList.contains("hidden")) return;
+    if ($("suberp-stock").classList.contains("hidden")) return;
     try { localStorage.setItem("erpStockDismissAt", String(Date.now())); } catch (e) {}
     webAt = 0;
     setTimeout(() => app() ? refresh() : loadWeb(true), 300);
@@ -167,10 +167,10 @@
   });
 
   // ---- start: when the tile opens, and when the app comes back to the front ----
-  document.querySelector('[data-substock="erp"]').addEventListener("click", () => {
+  document.querySelector('[data-suberp="stock"]').addEventListener("click", () => {
     $("esFetchRow").classList.toggle("hidden", !window.MoltrixApp);
     setTimeout(refresh, 50);
   });
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !$("substock-erp").classList.contains("hidden")) refresh(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !$("suberp-stock").classList.contains("hidden")) refresh(); });
   window.mzErpStock = { refresh, _shape: shape, _set: d => { shown = { data: d }; render(); } };
 })();

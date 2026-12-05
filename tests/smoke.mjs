@@ -378,8 +378,8 @@ const NATIVE_MOCK = (today) => {
       rows: [["1", "SPONGE IRON LUMPS", "MT", "1234.5", "300", "280.25", "1254.25", null], ["2", "PIG IRON", "MT", "10", "0", "5", "5", ""]] };
     window.MoltrixApp = { erpStock: () => JSON.stringify({ status: "", statusAt: 0, data }), version: () => "7" };
     window.erpAppOpen = async payload => { sent = payload; };
-    document.querySelectorAll(".sectionPanel").forEach(x => x.classList.add("hidden")); let el = document.getElementById("section-stock"); while (el) { el.classList && el.classList.remove("hidden"); el = el.parentElement; }
-    document.querySelector('[data-substock="erp"]').click(); await new Promise(r => setTimeout(r, 400));
+    document.querySelectorAll(".sectionPanel").forEach(x => x.classList.add("hidden")); let el = document.getElementById("section-erpprod"); while (el) { el.classList && el.classList.remove("hidden"); el = el.parentElement; }
+    document.querySelector('[data-suberp="stock"]').click(); await new Promise(r => setTimeout(r, 400));
     const t = document.getElementById("esTable");
     const head = [...t.querySelectorAll("th")].map(x => x.textContent), first = [...t.querySelectorAll("tr")[1].children].map(x => x.textContent);
     document.getElementById("esFrom").value = "2026-12-01"; document.getElementById("esTo").value = "2026-12-03";
@@ -402,7 +402,7 @@ const NATIVE_MOCK = (today) => {
   errs.forEach(e => fails.push("G: " + e));
   console.log(`G ERP stock: columns ${r.head.length - 1}, first row ${r.first.slice(1, 3).join(" / ")}, fetch → ${JSON.stringify(r.sent)}`);
   if (process.env.SHOT) { await p.evaluate(() => { [...document.querySelectorAll("body *")].filter(e => /Access denied/.test(e.textContent || "") && getComputedStyle(e).position === "fixed").forEach(e => e.style.display = "none"); document.querySelectorAll(".pdfPrevOverlay, #pdfPreviewOverlay, .mzBkOv").forEach(x => x.remove()); });
-    await p.locator("#substock-erp .card").screenshot({ path: process.env.SHOT.replace(".png", "-erpstock.png") }); }
+    await p.locator("#suberp-stock .card").screenshot({ path: process.env.SHOT.replace(".png", "-erpstock.png") }); }
   await ctx.close();
 }
 await browser.close();
