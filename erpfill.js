@@ -1882,7 +1882,7 @@
       await closeLov();
       throw Object.assign(new Error(`no ${M2M.from} stock of ${l.code} with Ref No ${l.ref} - ` + (mine.length
         ? `this heat has only ${mine.map(x => `${x.g} ${x.r || x.b}${x.s ? ` (${x.s})` : ""}`).join(", ")}. Already transferred by an earlier M2M voucher, or entered in the production voucher with another Ref No - check in the ERP`
-        : `no stock of this heat at all for this item. Already transferred by an earlier M2M voucher, or not in the production voucher - check in the ERP`)), { noStock: true });
+        : `the ERP's stock list (godown list) of this item has no row of this heat at all. Check the production voucher of this heat in the ERP: is ${l.code} there with Batch ${l.batch} / Ref No ${l.ref}? (Or was it already moved by an earlier M2M voucher?)`)), { noStock: true });
     }
     const td = [...row.children].find(t => getComputedStyle(t).display !== "none") || row.firstElementChild;
     mouse(td, "click"); mouse(td, "dblclick");
