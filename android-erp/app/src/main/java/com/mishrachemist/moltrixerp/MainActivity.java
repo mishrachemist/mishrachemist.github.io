@@ -146,7 +146,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (running && "stock".equals(jobMode) && !stockDone) stockSave(this, null, "✗ Stopped - the ERP screen was closed");
+        if (running && isRep(jobMode) && !stockDone) stockSave(this, jobMode, null, "✗ Stopped - the ERP screen was closed");
         RunService.stop(this);
         super.onDestroy();
     }
@@ -181,7 +181,7 @@ public class MainActivity extends Activity {
     private static final String[][] MODES = {
             {"full", "Production + RM"}, {"cons", "RM add (saved vouchers)"}, {"approve", "Approve production"}, {"qc", "Production QC"},
             {"m2m", "M2M SMS2 → BLRM"}, {"indent", "Indent"}, {"req", "Requisition (store issue)"},
-            {"verify", "Check production (logsheet)"}, {"fix", "Correct production"}, {"stock", "ERP Stock"}};
+            {"verify", "Check production (logsheet)"}, {"fix", "Correct production"}, {"stock", "ERP Stock"}, {"m2m", "M2M report"}};
 
     /** Shows what will go in and asks once (a link on any website could open this app, so nothing starts unseen). */
     private void offer(String raw, String from) {
@@ -207,10 +207,10 @@ public class MainActivity extends Activity {
         if (label == null) { alert("Unknown task", "mode: " + mode); return; }
         // 04-Dec-2026 ERP Stock: only reads the stock report (nothing is saved in the ERP) - starts without asking and
         // runs behind Moltrix; Moltrix reads the progress and the result (bridge erpStock())
-        if (mode.equals("stock")) {
-            final String sj = json;
-            stockSave(this, null, "Starting…");
-            if (!creds.has()) askLogin(() -> startStock(sj)); else startStock(sj);
+        if (isRep(mode)) {
+            final String sj = json, sm = mode;
+            stockSave(this, mode, null, "Starting…");
+            if (!creds.has()) askLogin(() -> startStock(sm, sj)); else startStock(sm, sj);
             return;
         }
         JSONArray heats = d.optJSONArray("heats"), items = d.optJSONArray("items");
@@ -231,21 +231,26 @@ public class MainActivity extends Activity {
 
     private boolean stockDone = false;
 
-    private void startStock(String json) {
+    /** the read-only ERP reports (ERP tile → ERP Stock, M2M report) */
+    static boolean isRep(String m) { return "stock".equals(m) || "m2m".equals(m); }
+    static String repLabel(String m) { return "m2m".equals(m) ? "M2M report" : "ERP Stock"; }
+
+    private void startStock(String mode, String json) {
         stockDone = false;
         // 04-Dec-2026: stays in front while it works - sent behind Moltrix the ERP page stopped moving between its screens
         // (the screen was never opened); Moltrix comes back by itself when the stock is read
-        startJob("stock", json, "ERP Stock");
+        startJob(mode, json, repLabel(mode));
     }
 
     /** ERP Stock: progress / result for Moltrix (SharedPreferences "erpStock": data = the last result, status = what is going on now) */
-    static void stockSave(Context c, String data, String status) {
-        SharedPreferences.Editor e = c.getSharedPreferences("erpStock", MODE_PRIVATE).edit();
+    static String repPrefs(String mode) { return "m2m".equals(mode) ? "erpRep_m2m" : "erpStock"; }
+    static void stockSave(Context c, String mode, String data, String status) {
+        SharedPreferences.Editor e = c.getSharedPreferences(repPrefs(mode), MODE_PRIVATE).edit();
         if (data != null) e.putString("data", data);
         e.putString("status", status == null ? "" : status).putLong("statusAt", System.currentTimeMillis()).apply();
     }
-    static String stockRead(Context c) {
-        SharedPreferences p = c.getSharedPreferences("erpStock", MODE_PRIVATE);
+    static String stockRead(Context c, String mode) {
+        SharedPreferences p = c.getSharedPreferences(repPrefs(mode), MODE_PRIVATE);
         try {
             JSONObject o = new JSONObject();
             o.put("status", p.getString("status", "")).put("statusAt", p.getLong("statusAt", 0));
@@ -320,7 +325,7 @@ public class MainActivity extends Activity {
     private void stopJob(String msg) {
         boolean was = running;
         // ERP Stock stopped without a result (■, an error, the screen closed): Moltrix must not keep showing "opening…"
-        if (was && "stock".equals(jobMode) && !stockDone) stockSave(this, null, "✗ Stopped: " + msg.replaceFirst("^ERP Stock: ?", "").replaceFirst("^✗ ?", ""));
+        if (was && isRep(jobMode) && !stockDone) stockSave(this, jobMode, null, "✗ Stopped: " + msg.replaceFirst("^(ERP Stock|M2M report): ?", "").replaceFirst("^✗ ?", ""));
         running = false;
         h.removeCallbacks(tick);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -352,15 +357,15 @@ public class MainActivity extends Activity {
         String s = st.optString("s"), msg = st.optString("msg");
         switch (s) {
             case "login":
-                if ("stock".equals(jobMode)) stockSave(this, null, "ERP login…");
+                if (isRep(jobMode)) stockSave(this, jobMode, null, "ERP login…");
                 if (System.currentTimeMillis() - lastLoginAt < 8000) { setStatus(jobLabel + ": logging in…"); break; }
-                if (++loginTries > 3) { if ("stock".equals(jobMode)) stockSave(this, null, "✗ ERP login failed - check the ID / password in the ERP app (⚙)"); stopJob("Login failed - check the ERP ID / password in ⚙."); alert("Login failed", "Check the ERP ID / password (⚙)."); return; }
+                if (++loginTries > 3) { if (isRep(jobMode)) stockSave(this, jobMode, null, "✗ ERP login failed - check the ID / password in the ERP app (⚙)"); stopJob("Login failed - check the ERP ID / password in ⚙."); alert("Login failed", "Check the ERP ID / password (⚙)."); return; }
                 lastLoginAt = System.currentTimeMillis();
                 setStatus(jobLabel + ": login…");
                 web.evaluateJavascript(driverJs + "\n;window.MOLTRIX_DRIVER.login(" + JSONObject.quote(creds.id()) + "," + JSONObject.quote(creds.pw()) + ")", null);
                 break;
             case "need-data":
-                if ("stock".equals(jobMode)) {      // the From / To dates (asked again after a new ERP login - the page forgot them)
+                if (isRep(jobMode)) {      // the From / To dates (asked again after a new ERP login - the page forgot them)
                     web.evaluateJavascript(driverJs + "\n;window.MOLTRIX_DRIVER.stockArgs(" + JSONObject.quote(jobJson) + ")", null);
                     break;
                 }
@@ -399,22 +404,22 @@ public class MainActivity extends Activity {
             case "stock-done": {
                 JSONObject data = st.optJSONObject("data");
                 stockDone = true;
-                stockSave(this, data == null ? null : data.toString(), data == null ? "✗ No result" : "");
+                stockSave(this, jobMode, data == null ? null : data.toString(), data == null ? "✗ No result" : "");
                 int n = data != null && data.optJSONArray("rows") != null ? data.optJSONArray("rows").length() : 0;
                 stopJob(jobLabel + ": done - " + n + " row(s)");
                 RunService.done(this, "ERP Stock ready", n + " row(s)");
-                try { startActivity(new Intent(this, MoltrixActivity.class).putExtra("open", "erpstock").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
+                try { startActivity(new Intent(this, MoltrixActivity.class).putExtra("open", "erp" + jobMode).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
                 return;
             }
             case "error":
-                if ("stock".equals(jobMode)) stockSave(this, null, "✗ " + msg);
+                if (isRep(jobMode)) stockSave(this, jobMode, null, "✗ " + msg);
                 stopJob(jobLabel + ": ✗ " + msg);
                 RunService.done(this, jobLabel + " - stopped", msg);
                 alert(jobLabel + " - stopped", msg);
                 return;
             default:   // params, nav, manual, loading-filler, loading-data, running, stock
                 setStatus(jobLabel + (msg.isEmpty() ? ": " + s + "…" : ": " + msg));
-                if ("stock".equals(jobMode)) stockSave(this, null, msg.isEmpty() ? s + "…" : msg.replaceFirst("^ERP Stock: ", ""));
+                if (isRep(jobMode)) stockSave(this, jobMode, null, msg.isEmpty() ? s + "…" : msg.replaceFirst("^(ERP Stock|M2M report): ", ""));
                 if ("running".equals(s)) next = 2500;
         }
         h.postDelayed(tick, next);

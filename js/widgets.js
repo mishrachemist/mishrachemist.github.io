@@ -94,6 +94,7 @@
     reports: () => click(document.querySelector('.bottomTabItem[data-tab-section="reports"]')),
     dashboard: () => click(document.querySelector('.bottomTabItem[data-tab-section="dashboard"]')),
     stock: () => section("stock"),
+    erpm2m: () => { const ok = section("erpprod") && click(document.querySelector('#erpSubNav [data-suberp="m2m"]')); setTimeout(() => window.mzErpM2m && mzErpM2m.refresh(), 400); return ok; },   // the M2M report fetch finished
     erpstock: () => { const ok = section("erpprod") && click(document.querySelector('#erpSubNav [data-suberp="stock"]')); setTimeout(() => window.mzErpStock && mzErpStock.refresh(), 400); return ok; },   // the ERP Stock job finished
     oos: () => section("outofspec"),
     trends: () => section("trends"),

@@ -585,7 +585,7 @@
       if (!b) return { s: "stock", msg: L + ": " + String(R.run).replace(/[\/^$i]/g, "") + " button not found yet" };
       SK.n0 = H.cap.length; H.cap.length = 0; SK.showT = now; SK.phase = "wait";
       click(b);
-      return { s: "stock", msg: L + ": Show pressed - the ERP is making the report…" };
+      return { s: "stock", msg: L + ": " + txt(b) + " pressed - the ERP is making the report…" };
     }
     if (SK.phase === "wait") {
       var secs = Math.round((now - SK.showT) / 1000);

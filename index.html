@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://get.geojs.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "fbf001b6cd"; const APP_BUILT = "2026.12.05.0725";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "0e70d1f79d"; const APP_BUILT = "2026.12.05.1336";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -1571,6 +1571,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
             <button class="navItem" data-suberp="entry"><span class="navIcon">🧾</span> ERP Entry</button>
             <button class="navItem" data-suberp="indreq"><span class="navIcon">🛒</span> Indent / Requisition</button>
             <button class="navItem" data-suberp="stock"><span class="navIcon">🏭</span> ERP Stock</button>
+            <button class="navItem" data-suberp="m2m"><span class="navIcon">🔁</span> M2M Report</button>
           </div>
           <div class="contentArea hidden" id="erpSubContent">
           <div class="backBar">
@@ -1596,16 +1597,41 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
             </div>
           </div>
           <style>
-            #suberp-stock .esStatus{ margin-top:12px; padding:9px 12px; border-radius:10px; background:rgba(37,99,235,.08); border:1px solid rgba(37,99,235,.25); font-size:13.5px; font-weight:600; }
-            #suberp-stock .esStatus.esErr{ background:rgba(220,38,38,.08); border-color:rgba(220,38,38,.35); color:#b91c1c; }
-            #suberp-stock .esTop{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
-            #suberp-stock .esTop button{ width:auto !important; min-height:0 !important; padding:4px 12px !important; }
-            #suberp-stock #esFind{ margin-bottom:8px; }
-            #suberp-stock .esErpRow{ margin-top:8px; }
-            #suberp-stock .esTable td.esNum{ text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-            #suberp-stock .esTable th{ position:sticky; top:0; z-index:1; }
+            #suberp-stock .esStatus, #suberp-m2m .esStatus{ margin-top:12px; padding:9px 12px; border-radius:10px; background:rgba(37,99,235,.08); border:1px solid rgba(37,99,235,.25); font-size:13.5px; font-weight:600; }
+            #suberp-stock .esStatus.esErr, #suberp-m2m .esStatus.esErr{ background:rgba(220,38,38,.08); border-color:rgba(220,38,38,.35); color:#b91c1c; }
+            #suberp-stock .esTop, #suberp-m2m .esTop{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+            #suberp-stock .esTop button, #suberp-m2m .esTop button{ width:auto !important; min-height:0 !important; padding:4px 12px !important; }
+            #suberp-stock #esFind, #suberp-m2m #mmFind{ margin-bottom:8px; }
+            #suberp-stock .esErpRow, #suberp-m2m .esErpRow{ margin-top:8px; }
+            #suberp-stock .esTable td.esNum, #suberp-m2m .esTable td.esNum{ text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+            #suberp-stock .esTable th, #suberp-m2m .esTable th{ position:sticky; top:0; z-index:1; }
+            #suberp-stock .esTable tr.esTot td, #suberp-m2m .esTable tr.esTot td{ font-weight:800; background:rgba(0,0,0,.05); }
+            /* one line per row: long item names would make every row 6 lines tall on the phone - the table scrolls sideways */
+            #suberp-stock .esTable td, #suberp-m2m .esTable td{ white-space:nowrap; font-size:13px; padding:7px 9px; text-align:left; }
+            #suberp-stock .esTable th, #suberp-m2m .esTable th{ font-size:12.5px; padding:8px 9px; }
           </style>
           </div>
+
+          <div class="sub-sectionPanel hidden" id="suberp-m2m">
+          <div class="card">
+            <h2>🔁 M2M Report</h2>
+            <div class="scGrid">
+              <div><label for="mmFrom">From Date</label><input type="date" id="mmFrom"></div>
+              <div><label for="mmTo">To Date</label><input type="date" id="mmTo"></div>
+            </div>
+            <div class="btnRow" id="mmFetchRow">
+              <button class="primary" id="mmFetch">Fetch from ERP</button>
+            </div>
+            <div class="esStatus hidden" id="mmStatus"></div>
+            <div class="btnRow esErpRow hidden" id="mmErpRow"><button class="secondary" id="mmShow">👁 ERP</button><button class="secondary" id="mmStop">■ Stop</button></div>
+            <div id="mmWrap" class="hidden" style="margin-top:14px;">
+              <div class="esTop"><small id="mmMeta"></small><button class="secondary" id="mmReload" title="Reload">⟳</button></div>
+              <input type="text" id="mmFind" placeholder="Search item" autocomplete="off">
+              <div class="tableScroll"><table class="matrixTable stockTable esTable" id="mmTable"></table></div>
+              <div class="btnRow" style="margin-top:14px;"><button class="secondary" id="mmPdf">Download PDF</button></div>
+            </div>
+          </div>
+                    </div>
 
           <div class="sub-sectionPanel hidden" id="suberp-prod">
           <div class="card">
@@ -3115,7 +3141,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 <script src="js/sticky-sponge-iron.js?v=ad998a7ea8"></script>
 <script src="js/solution-calc.js?v=cd91b6208e"></script>
 <script src="js/stock-lot.js?v=1630e2888c"></script>
-<script src="js/erp-stock.js?v=66b3c6c04b"></script>
+<script src="js/erp-stock.js?v=729892233a"></script>
 <script type="text/plain" class="mzLazy" data-src="js/element-periodic-table.js?v=29d33d3948"></script>
 <script type="text/plain" class="mzLazy" data-src="js/element-safety-posters.js?v=05f718ea55"></script>
 <script type="text/plain" class="mzLazy" data-src="js/element-sds.js?v=2ef660d9ae"></script>
@@ -3475,7 +3501,7 @@ async function downloadAndroidApk() {
 <script src="js/fingerprint-lock.js?v=d25e33d8d0"></script>
 <script src="js/backup.js?v=6af640e8be"></script>
 <script src="js/error-log.js?v=52373c776e"></script>
-<script src="js/widgets.js?v=613eed4698"></script>
+<script src="js/widgets.js?v=9f045c1dfe"></script>
 <script src="js/info-notes.js?v=133c976721"></script>
 <script src="js/fno.js?v=5fbb40de8a"></script>
 <script src="js/sheet-fns.js?v=640bfbf43e"></script>
