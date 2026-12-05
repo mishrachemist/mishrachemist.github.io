@@ -516,15 +516,20 @@
       }
       var n = names[k++], tries = 0;
       if (!search(n)) { done("no column search box"); return; }
-      (function look() {   // the list filters a moment after typing - look up to 5 times
-        var cb = Array.prototype.slice.call(root.querySelectorAll("ion-checkbox, input[type=checkbox]")).filter(vis).filter(function (c) {
+      var clicks = 0;
+      function find() {
+        return Array.prototype.slice.call(root.querySelectorAll("ion-checkbox, input[type=checkbox]")).filter(vis).filter(function (c) {
           var row = c.closest("ion-item, li, div"); return row && (row.textContent || "").replace(/\s+/g, " ").trim() === n;
         })[0];
-        if (!cb && ++tries < 5) { if (tries === 3) search(n); setTimeout(look, 600); return; }
-        if (!cb) miss.push(n);
-        // one plain click: the full tap (pointer + mouse events + click) made some boxes tick and untick again
-        else if (!(cb.checked || cb.getAttribute("aria-checked") === "true" || cb.classList.contains("checkbox-checked"))) { try { cb.click(); } catch (e) {} }
-        setTimeout(next, 300);
+      }
+      var on = function (c) { return c.checked || c.getAttribute("aria-checked") === "true" || c.classList.contains("checkbox-checked"); };
+      (function look() {   // the list filters (and is drawn again) a moment after typing / ticking: look, tick, look again
+        var cb = find();
+        if (!cb) { if (++tries < 6) { if (tries === 3) search(n); setTimeout(look, 600); return; } miss.push(n); setTimeout(next, 200); return; }
+        if (on(cb)) { setTimeout(next, 400); return; }
+        if (++clicks > 3) { miss.push(n); setTimeout(next, 200); return; }
+        try { cb.click(); } catch (e) {}   // one plain click (a full tap ticked and unticked some)
+        setTimeout(look, 700);
       })();
     }
     // after Clear All the list shows only the BASIC group (the search then looks in it alone) - back to "All COLUMN" first
