@@ -122,6 +122,9 @@ final class ErpStock {
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap f) { pageStartAt = System.currentTimeMillis(); pageDoneAt = 0; pageErrors = 0; lastPageError = ""; }
             @Override public void onPageFinished(WebView v, String url) { pageDoneAt = System.currentTimeMillis(); }
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                return ErpCache.get(act, r, erpUrl());      // the ERP's program files from the phone after the first time
+            }
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 String sc = r.getUrl().getScheme();
