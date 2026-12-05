@@ -522,7 +522,8 @@
         })[0];
         if (!cb && ++tries < 5) { if (tries === 3) search(n); setTimeout(look, 600); return; }
         if (!cb) miss.push(n);
-        else if (!(cb.checked || cb.getAttribute("aria-checked") === "true" || cb.classList.contains("checkbox-checked"))) click(cb);
+        // one plain click: the full tap (pointer + mouse events + click) made some boxes tick and untick again
+        else if (!(cb.checked || cb.getAttribute("aria-checked") === "true" || cb.classList.contains("checkbox-checked"))) { try { cb.click(); } catch (e) {} }
         setTimeout(next, 300);
       })();
     }
