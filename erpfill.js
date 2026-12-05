@@ -719,6 +719,14 @@
   const screenTitle = () => {
     const c = [...document.querySelectorAll("body *")].filter(x => { if (x.closest("#mzfPanel")) return false; const tc = x.textContent || ""; if (tc.length > 120 || !/\[[A-Z]{2}:/.test(tc) || !vis(x)) return false; return /[A-Za-z]\s*\[[A-Z]{2}:[A-Z0-9]+\]\s*$/.test(txt(x)); });
     c.sort((a, b) => txt(a).length - txt(b).length); if (c.length) return txt(c[0]);
+    // 05-Dec-2026: on the phone the ERP hides the screen name ("Production Entry Listing [QP:PROD]", div.left2-title in
+    // div.breadcrumb-header) while its buttons in the same header stay visible - read the name from the visible header
+    const tc = e => (e.textContent || "").replace(/\s+/g, " ").trim();
+    const onTopH = h => [...h.querySelectorAll("*")].some(x => { const r = x.getBoundingClientRect(); if (r.width < 4 || r.height < 4) return false;
+      const p = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!p && h.contains(p); });   // not an old page kept behind
+    const hc = [...document.querySelectorAll(".breadcrumb-header")].filter(h => vis(h) && !h.closest("#mzfPanel") && onTopH(h))
+      .flatMap(h => [...h.querySelectorAll("*")].filter(x => { const t = tc(x); return t.length <= 120 && /[A-Za-z]\s*\[[A-Z]{2}:[A-Z0-9]+\]$/.test(t); }));
+    hc.sort((a, b) => tc(a).length - tc(b).length); if (hc.length) return tc(hc[0]);
     // the ERP's top strip does not always show the screen's name with its code (seen 05-Dec-2026 on the phone): the
     // Material to Material Transfer listing is then known by its list heading plus its own list columns
     const head = [...document.querySelectorAll("body *")].some(e => e.children.length === 0 && !e.closest("#mzfPanel") && vis(e) && txt(e) === "Material to Material Transfer");
@@ -726,6 +734,10 @@
       const cols = new Set([...document.querySelectorAll("th, thead td")].filter(vis).map(txt));
       if (cols.has("Voucher Number") && cols.has("Transaction Type") && cols.has("Transaction Code")) return "Material to Material Transfer [QM:M2M]";
     }
+    // the Production Entry Listing: its own "Production Entry FMCG" button and its "Production Voucher Details" list
+    const leafIs = t => [...document.querySelectorAll("body *")].some(e => e.children.length === 0 && !e.closest("#mzfPanel") && vis(e) && txt(e) === t);
+    if ([...document.querySelectorAll("ion-button, button")].some(b => vis(b) && txt(b) === "Production Entry FMCG") && leafIs("Production Voucher Details"))
+      return "Production Entry Listing [QP:PROD]";
     return "";
   };
   const onListing = () => /^Production Entry Listing/i.test(screenTitle()) && !formOpen() && !lov();
