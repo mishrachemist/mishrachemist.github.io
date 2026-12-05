@@ -160,7 +160,8 @@ final class ErpStock {
         long now = System.currentTimeMillis();
         String d = pageDoneAt == 0 ? " · page loading " + progress + "% (" + (pageStartAt > 0 ? (now - pageStartAt) / 1000 : 0) + " s)"
                 : " · page loaded " + (now - pageDoneAt) / 1000 + " s ago";
-        if (pageErrors > 0) d += " · " + pageErrors + " page error(s): " + (lastPageError.length() > 70 ? lastPageError.substring(0, 70) + "…" : lastPageError);
+        // the ERP page's own errors matter only while it is still loading (a loaded ERP page always has a few harmless ones)
+        if (pageErrors > 0 && pageDoneAt == 0) d += " · " + pageErrors + " page error(s): " + (lastPageError.length() > 70 ? lastPageError.substring(0, 70) + "…" : lastPageError);
         return d;
     }
 
