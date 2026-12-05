@@ -514,18 +514,19 @@
         setTimeout(function () { var ap = findBtn(/^Apply this$/i); if (ap) click(ap); setTimeout(function () { done(miss.length ? "column(s) not found: " + miss.join(", ") : ""); }, 2500); }, 500);
         return;
       }
-      var n = names[k++];
+      var n = names[k++], tries = 0;
       if (!search(n)) { done("no column search box"); return; }
-      setTimeout(function () {
+      (function look() {   // the list filters a moment after typing - look up to 5 times
         var cb = Array.prototype.slice.call(root.querySelectorAll("ion-checkbox, input[type=checkbox]")).filter(vis).filter(function (c) {
-          var row = c.closest("ion-item, li, div"); return row && (row.textContent || "").trim() === n;
+          var row = c.closest("ion-item, li, div"); return row && (row.textContent || "").replace(/\s+/g, " ").trim() === n;
         })[0];
+        if (!cb && ++tries < 5) { if (tries === 3) search(n); setTimeout(look, 600); return; }
         if (!cb) miss.push(n);
         else if (!(cb.checked || cb.getAttribute("aria-checked") === "true" || cb.classList.contains("checkbox-checked"))) click(cb);
         setTimeout(next, 300);
-      }, 700);
+      })();
     }
-    setTimeout(next, 800);
+    setTimeout(next, 1500);   // after Clear All the list is drawn again
   }
   function stockParse(texts) {   // the ERP replies after Show -> the report's column names + rows
     var best = null;
