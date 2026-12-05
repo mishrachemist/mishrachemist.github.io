@@ -522,14 +522,19 @@
           var row = c.closest("ion-item, li, div"); return row && (row.textContent || "").replace(/\s+/g, " ").trim() === n;
         })[0];
       }
-      var on = function (c) { return c.checked || c.getAttribute("aria-checked") === "true" || c.classList.contains("checkbox-checked"); };
-      (function look() {   // the list filters (and is drawn again) a moment after typing / ticking: look, tick, look again
+      // the truth is the dialog's "Selected Column" side, not the tick on the box (the list is drawn again while it filters)
+      function chosen() {
+        var h = Array.prototype.slice.call(root.querySelectorAll("*")).filter(function (e) { return e.children.length === 0 && /^Selected Column$/i.test(txt(e)) && vis(e); })[0];
+        var b = h; for (var q = 0; q < 3 && b; q++) b = b.parentElement;
+        return b ? Array.prototype.slice.call(b.querySelectorAll("*")).filter(function (e) { return e.children.length === 0 && vis(e); }).map(txt) : [];
+      }
+      (function look() {
+        if (chosen().indexOf(n) >= 0) { setTimeout(next, 300); return; }
         var cb = find();
         if (!cb) { if (++tries < 6) { if (tries === 3) search(n); setTimeout(look, 600); return; } miss.push(n); setTimeout(next, 200); return; }
-        if (on(cb)) { setTimeout(next, 400); return; }
         if (++clicks > 3) { miss.push(n); setTimeout(next, 200); return; }
         try { cb.click(); } catch (e) {}   // one plain click (a full tap ticked and unticked some)
-        setTimeout(look, 700);
+        setTimeout(look, 900);
       })();
     }
     // after Clear All the list shows only the BASIC group (the search then looks in it alone) - back to "All COLUMN" first
