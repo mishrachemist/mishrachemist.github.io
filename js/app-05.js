@@ -329,6 +329,9 @@ async function updateExcel(msgOverride, opts = {}) {
     // pieces already in this heat row (from the other message of the same heat) - compared before writing;
     // the entry still goes in (this message's pieces), and a difference is marked on the Total Prod cell
     const diffs = await pcsMismatch(wb, sheetName, rowIndex, parsed, token);
+    // 06-Dec-2026: a chemistry message (it has %C / %Mn ...) enters ONLY the chemicals. Its pieces are never written -
+    // they only are compared with the production message's, and a difference becomes a note on the Total Prod cell.
+    const chemOnly = Object.keys(parsed.chem).some(k => parsed.chem[k] !== null);
 
     let log = `Heat ${parsed.furnace ? "F-" + parsed.furnace + "-" : ""}${parsed.heatKey} (row ${rowIndex}) updated:\n`;
     if (parsed.heatFixedFrom) log += `ℹ️ Heat no. auto-corrected from "${parsed.heatFixedFrom}" to ${parsed.heatKey}\n`;
@@ -339,27 +342,27 @@ async function updateExcel(msgOverride, opts = {}) {
     // All cells of this heat row are collected and written in ONE call (patchCells below).
     const pieces = [];
     const patchRange = async (_wb, _sheet, addr, values) => { pieces.push({ addr, values }); };
-    if (H.sectionCol !== "-") {
+    if (H.sectionCol !== "-" && !chemOnly) {
       await patchRange(wb, sheetName, `${H.sectionCol}${rowIndex}`, [[parseInt(section)]], token);
       log += `Section -> ${section} (${H.sectionCol}${rowIndex})\n`;
     }
     const grp4 = (c) => `${c}${rowIndex}:${xlShift(c, 3)}${rowIndex}`;
 
-    if (parsed.gotHot && H.hot !== "-") {
+    if (parsed.gotHot && H.hot !== "-" && !chemOnly) {
       await patchRange(wb, sheetName, grp4(H.hot), [[bz(parsed.hot[3]), bz(parsed.hot[4]), bz(parsed.hot[5]), bz(parsed.hot[6])]], token);
       log += `HOT CHARGING -> 3M=${parsed.hot[3]} 4M=${parsed.hot[4]} 5M=${parsed.hot[5]} 6M=${parsed.hot[6]}\n`;
     }
-    if (parsed.gotByp && H.bypass !== "-") {
+    if (parsed.gotByp && H.bypass !== "-" && !chemOnly) {
       // BY PASS + STRIP MILL BYPASS of the heat's own size (parseMessage already adds them together)
       await patchRange(wb, sheetName, grp4(H.bypass), [[bz(parsed.byp[3]), bz(parsed.byp[4]), bz(parsed.byp[5]), bz(parsed.byp[6])]], token);
       log += `BYPASS -> 3M=${parsed.byp[3]} 4M=${parsed.byp[4]} 5M=${parsed.byp[5]} 6M=${parsed.byp[6]}\n`;
     }
-    if (parsed.got130 && H.b130 !== "-") {
+    if (parsed.got130 && H.b130 !== "-" && !chemOnly) {
       // 130x130 billets in a 160 heat -> "130 X 130" columns (J:M) of the heat row
       await patchRange(wb, sheetName, grp4(H.b130), [[bz(parsed.grp130[3]), bz(parsed.grp130[4]), bz(parsed.grp130[5]), bz(parsed.grp130[6])]], token);
       log += `130 X 130 -> 3M=${parsed.grp130[3]} 4M=${parsed.grp130[4]} 5M=${parsed.grp130[5]} 6M=${parsed.grp130[6]} (${grp4(H.b130)})\n`;
     }
-    if (parsed.gotHotOut && H.hotout !== "-") {
+    if (parsed.gotHotOut && H.hotout !== "-" && !chemOnly) {
       await patchRange(wb, sheetName, grp4(H.hotout), [[bz(parsed.hotout[3]), bz(parsed.hotout[4]), bz(parsed.hotout[5]), bz(parsed.hotout[6])]], token);
       log += `HOT OUT -> 3M=${parsed.hotout[3]} 4M=${parsed.hotout[4]} 5M=${parsed.hotout[5]} 6M=${parsed.hotout[6]}\n`;
     }
@@ -375,7 +378,9 @@ async function updateExcel(msgOverride, opts = {}) {
       }
     }
     await patchCells(wb, sheetName, rowPiecesToCells(pieces), token);
-    if (diffs.length) log += await markPcsMismatch(wb, sheetName, rowIndex, parsed.heatKey, diffs, token);
+    if (diffs.length) log += await markPcsMismatch(wb, sheetName, rowIndex, parsed.heatKey, diffs, token, chemOnly);
+    if (chemOnly && (parsed.gotHot || parsed.gotByp || parsed.got130 || parsed.gotHotOut))
+      log += `Pieces: chemistry message - not entered (only the production message enters pieces)\n`;
     if (gotChem) {
       log += `Chemical Report -> %C=${fmt(parsed.chem.C)} %Mn=${fmt(parsed.chem.MN)} %Si=${fmt(parsed.chem.SI)} %S=${fmt(parsed.chem.S)} %P=${fmt(parsed.chem.P)}\n`;
     }
@@ -432,13 +437,19 @@ async function pcsMismatch(wb, sheetName, rowIndex, parsed, token) {
   return out;
 }
 // Total Prod cell of the heat row (Excel Formats; AB by default): light-red fill + an Excel comment "MISMATCH ..." listing both messages' pieces
-async function markPcsMismatch(wb, sheetName, rowIndex, heatKey, diffs, token) {
+// chemOnly: the latest message is the chemistry message - the production message's pieces stay as they are (06-Dec-2026)
+async function markPcsMismatch(wb, sheetName, rowIndex, heatKey, diffs, token, chemOnly) {
   if (XL.heat.total === "-") return "";
   const cell = `${XL.heat.total}${rowIndex}`;
   const sh = `${wb}/worksheets('${encodeURIComponent(String(sheetName).replace(/'/g, "''"))}')`;
-  const text = `MISMATCH - heat ${heatKey}: the two messages have different pieces. ` +
-    diffs.map(d => `${d.group} ${d.len}M: earlier ${d.before}, latest ${d.now}`).join("; ") + ". The latest message's pieces are entered.";
-  let note = `⚠️ MISMATCH with the earlier message: ${diffs.map(d => `${d.group} ${d.len}M ${d.before}→${d.now}`).join(", ")} (latest entered; marked on ${cell})\n`;
+  const text = chemOnly
+    ? `MISMATCH - heat ${heatKey}: the production message and the chemistry message have different pieces. ` +
+      diffs.map(d => `${d.group} ${d.len}M: production message ${d.before}, chemistry message ${d.now}`).join("; ") + ". The production message's pieces are kept (not changed)."
+    : `MISMATCH - heat ${heatKey}: the two messages have different pieces. ` +
+      diffs.map(d => `${d.group} ${d.len}M: earlier ${d.before}, latest ${d.now}`).join("; ") + ". The latest message's pieces are entered.";
+  let note = chemOnly
+    ? `⚠️ MISMATCH with the production message: ${diffs.map(d => `${d.group} ${d.len}M ${d.before} vs ${d.now}`).join(", ")} (production message's pieces kept; note on ${cell})\n`
+    : `⚠️ MISMATCH with the earlier message: ${diffs.map(d => `${d.group} ${d.len}M ${d.before}→${d.now}`).join(", ")} (latest entered; marked on ${cell})\n`;
   try { await graphFetch(`${sh}/range(address='${cell}')/format/fill`, token, { method: "PATCH", body: JSON.stringify({ color: "#FFC7CE" }) }); }
   catch (e) { note += `(could not colour ${cell}: ${e.message})\n`; }
   try {
