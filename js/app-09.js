@@ -593,6 +593,7 @@ async function graphBatch(token, reqs, onProgress, concurrency) {
 // noted and shown at the end, the rest of the block carries on.
 let _nextDayWarn = [];
 let _nextDayWrites = 0;   // number of formatting writes (shown in the summary)
+let _nextDayWriteMs = 0;  // time spent waiting for Excel on those writes (shown in the summary)
 // Microsoft's advice for Excel: one write after the other on a workbook (parallel
 // writes are what cause "Excel is busy / too many requests"). So the 20 writes
 // of a $batch are chained with dependsOn (Excel runs them in order) and one
@@ -602,7 +603,8 @@ async function graphBatchWrite(token, reqs, onProgress) {
   for (let k = 0; k < reqs.length; k += 20) chunks.push(reqs.map((r, i) => i).slice(k, k + 20));
   const retry = [], bad = [];
   let next = 0, done = 0;
-  _nextDayWrites += reqs.length;
+  if (!reqs.length) return [];
+  _nextDayWrites += reqs.length; const tw0 = Date.now();
   const errMsg = b => (b && b.error && (b.error.message || b.error.code)) || "";
   const worker = async () => {
     while (next < chunks.length) {
@@ -636,6 +638,7 @@ async function graphBatchWrite(token, reqs, onProgress) {
     try { await graphFetch(r.url, token, { method: r.method || "PATCH", body: JSON.stringify(r.body || {}) }); }
     catch (e) { bad.push({ i, msg: e && e.message ? e.message : String(e) }); }
   }
+  _nextDayWriteMs += Date.now() - tw0;
   return bad.map(b => {
     const a = (reqs[b.i].url.match(/address='([^']+)'/) || [])[1] || "";
     const what = (reqs[b.i].url.match(/format\/(\w+)/) || [])[1] || "";
@@ -731,7 +734,7 @@ async function layoutCloudSave(token) {
 }
 // Start / end of a long block job: OneDrive layout + Excel session.
 async function nextDayJobStart(wb, token) {
-  _nextDayWrites = 0;
+  _nextDayWrites = 0; _nextDayWriteMs = 0;
   if (!_layoutDirty) _layoutCloud = null;   // read the latest copy from OneDrive
   await Promise.all([layoutCloudLoad(token), wbSessionOpen(wb, token)]);
 }
@@ -783,7 +786,7 @@ async function readBlockFormats({ wb, sheetName, token, srcTop, nRows, lastColId
   return fmt;
 }
 
-async function copyBlockFormats({ wb, sheetName, token, srcTop, destTop, nRows, lastColIdx, skipCell, label, useCache, colOff = 0 }) {
+async function copyBlockFormats({ wb, sheetName, token, srcTop, destTop, nRows, lastColIdx, skipCell, label, useCache, colOff = 0, queue = null }) {
   const statusEl = document.getElementById("status");
   const sh = `${wb}/worksheets('${encodeURIComponent(String(sheetName).replace(/'/g, "''"))}')`;
   const skip = (r, c) => !!(skipCell && skipCell(r, c));
@@ -836,6 +839,8 @@ async function copyBlockFormats({ wb, sheetName, token, srcTop, destTop, nRows, 
   rects(f => JSON.stringify(f.font), baseFont).forEach(q => {
     writes.push({ method: "PATCH", url: `${sh}/range(address='${addr(q)}')/format/font`, body: JSON.parse(q.v) });
   });
+  // queue: the caller sends these with its other writes in ONE chain (fewer round trips to Excel; the chain keeps the order)
+  if (queue) { queue.push(...baseW, ...writes); return; }
   // base first (finished, incl. retries), then the cells that differ
   const n = baseW.length + writes.length;
   const bad = (await graphBatchWrite(token, baseW)).concat(await graphBatchWrite(token, writes, (d) => {
@@ -854,7 +859,7 @@ async function copyBlockFormats({ wb, sheetName, token, srcTop, destTop, nRows, 
 // the top/right edge are only added to, so the block above / columns to the
 // right are never touched.
 const _BW = { None: 0, Hairline: 1, Thin: 2, Medium: 3, Thick: 4 };
-async function copyBlockBorders({ wb, sheetName, token, srcTop, destTop, nRows, lastColIdx, label, useCache, colOff = 0 }) {
+async function copyBlockBorders({ wb, sheetName, token, srcTop, destTop, nRows, lastColIdx, label, useCache, colOff = 0, queue = null }) {
   const statusEl = document.getElementById("status");
   const sh = `${wb}/worksheets('${encodeURIComponent(String(sheetName).replace(/'/g, "''"))}')`;
   const nCols = lastColIdx + 1;
@@ -950,6 +955,7 @@ async function copyBlockBorders({ wb, sheetName, token, srcTop, destTop, nRows, 
   });
   // each line piece is written exactly once, so after the base the order doesn't matter
   lines.forEach(([a, side, k]) => add(a, side, k));
+  if (queue) { queue.push(...baseW, ...writes); return baseW.length + writes.length; }
   const n = baseW.length + writes.length;
   const bad = (await graphBatchWrite(token, baseW)).concat(await graphBatchWrite(token, writes, (d) => {
     if (statusEl) statusEl.textContent = `${label}: applying borders... (${baseW.length + d}/${n})`;
@@ -998,32 +1004,47 @@ async function cloneNextDayBlock({ wb, sheetName, token, srcTop, destTop, nRows,
     }
     formulas.push(fr); numFmt.push(nr);
   }
-  await graphFetch(`${sh}/range(address='${destAddr}')`, token,
-    { method: "PATCH", body: JSON.stringify({ numberFormat: numFmt, formulas }) });
-
-  // ---- copy background + font from the previous block, cell by cell ----
+  // 06-Dec-2026: formulas, colours, borders and alignment of the block go to Excel as ONE chain of writes ($batch of 20,
+  // in order) instead of 4-7 separate rounds - fewer waits for Excel
+  const Q = [{ method: "PATCH", url: `${sh}/range(address='${destAddr}')`, body: { numberFormat: numFmt, formulas } }];
   await copyBlockFormats({ wb, sheetName, token, srcTop, destTop, nRows, lastColIdx, label, useCache: true, colOff,
-    skipCell: (r, c) => filled(r, c) });
-  await copyBlockBorders({ wb, sheetName, token, srcTop, destTop, nRows, lastColIdx, label, useCache: true, colOff });
-  if (copyAlign) {   // alignment / wrap, cell by cell (only cells that are not "General")
-    const reads = [];
-    for (let r = 0; r < nRows; r++) for (let c = 0; c <= lastColIdx; c++)
-      reads.push({ url: `${sh}/range(address='${colLetter(colOff + c)}${srcTop + r}')/format?$select=horizontalAlignment,verticalAlignment,wrapText` });
-    const got = await graphBatchRead(token, reads, (d, t) => { if (statusEl) statusEl.textContent = `${label}: reading alignment... (${d}/${t})`; });
-    const writes = [];
-    got.forEach((g, k) => {
-      const b = g && g.body; if (!b) return;
-      const r = Math.floor(k / (lastColIdx + 1)), c = k % (lastColIdx + 1);
-      if (filled(r, c)) return;
-      const o = {};
-      if (b.horizontalAlignment && b.horizontalAlignment !== "General") o.horizontalAlignment = b.horizontalAlignment;
-      if (b.verticalAlignment && b.verticalAlignment !== "Bottom") o.verticalAlignment = b.verticalAlignment;
-      if (b.wrapText) o.wrapText = true;
-      if (Object.keys(o).length) writes.push({ method: "PATCH", url: `${sh}/range(address='${colLetter(colOff + c)}${destTop + r}')/format`, body: o });
-    });
-    const bad = await graphBatchWrite(token, writes, (d) => { if (statusEl) statusEl.textContent = `${label}: alignment... (${d}/${writes.length})`; });
-    bad.forEach(m => _nextDayWarn.push(`${label} alignment ${m}`));
+    skipCell: (r, c) => filled(r, c), queue: Q });
+  await copyBlockBorders({ wb, sheetName, token, srcTop, destTop, nRows, lastColIdx, label, useCache: true, colOff, queue: Q });
+  if (copyAlign) {   // alignment / wrap (only cells that are not "General"); the layout is remembered like the colours
+    const key = `nextDayAln:v1:${sheetName}:${nRows}:${lastColIdx}` + (colOff ? `:c${colOff}` : "");
+    let A = layoutGet(key);
+    if (!A) {
+      const reads = [];
+      for (let r = 0; r < nRows; r++) for (let c = 0; c <= lastColIdx; c++)
+        reads.push({ url: `${sh}/range(address='${colLetter(colOff + c)}${srcTop + r}')/format?$select=horizontalAlignment,verticalAlignment,wrapText` });
+      const got = await graphBatchRead(token, reads, (d, t) => { if (statusEl) statusEl.textContent = `${label}: reading alignment... (${d}/${t})`; });
+      A = {};
+      got.forEach((g, k) => {
+        const b = g && g.body; if (!b) return;
+        const o = {};
+        if (b.horizontalAlignment && b.horizontalAlignment !== "General") o.horizontalAlignment = b.horizontalAlignment;
+        if (b.verticalAlignment && b.verticalAlignment !== "Bottom") o.verticalAlignment = b.verticalAlignment;
+        if (b.wrapText) o.wrapText = true;
+        if (Object.keys(o).length) A[`${Math.floor(k / (lastColIdx + 1))},${k % (lastColIdx + 1)}`] = o;
+      });
+      if (got.every(g => g && g.body)) layoutSet(key, A);
+    }
+    // equal neighbours (along a row, then down the rows) are written as one rectangle
+    const runs = [];
+    for (let r = 0; r < nRows; r++) { let c = 0;
+      while (c <= lastColIdx) {
+        const v = !filled(r, c) && A[`${r},${c}`] ? JSON.stringify(A[`${r},${c}`]) : "";
+        if (!v) { c++; continue; }
+        let e = c; while (e + 1 <= lastColIdx && !filled(r, e + 1) && A[`${r},${e + 1}`] && JSON.stringify(A[`${r},${e + 1}`]) === v) e++;
+        runs.push({ r1: r, r2: r, c1: c, c2: e, v }); c = e + 1; } }
+    const open = new Map(), rects = [];
+    runs.forEach(q => { const k = `${q.c1}-${q.c2}-${q.v}`, p = open.get(k); if (p && p.r2 === q.r1 - 1) p.r2 = q.r1; else { const n = { ...q }; open.set(k, n); rects.push(n); } });
+    rects.forEach(q => Q.push({ method: "PATCH", url: `${sh}/range(address='${colLetter(colOff + q.c1)}${destTop + q.r1}:${colLetter(colOff + q.c2)}${destTop + q.r2}')/format`, body: JSON.parse(q.v) }));
   }
+  const bad = await graphBatchWrite(token, Q, (d) => { if (statusEl) statusEl.textContent = `${label}: writing the new block... (${d}/${Q.length})`; });
+  const fBad = bad.find(m => m.startsWith(destAddr + " :"));   // the formulas write itself (no /format/ in its address)
+  if (fBad) throw new Error(`the formulas of the new block were not accepted: ${fBad}`);
+  bad.forEach(m => _nextDayWarn.push(`${label} ${m}`));
 
   return { skipped };
 }
@@ -1727,14 +1748,14 @@ async function createAllNextDayBlocks(ev, opts) {
       statusEl.className = "wait";
       statusEl.textContent = `(${i + 1}/${jobs.length}) ${label}: next-day block is being prepared...\n` + lines.join("\n");
       _nextDayWarn = [];
-      const tj = Date.now(), w0 = _nextDayWrites;
+      const tj = Date.now(), w0 = _nextDayWrites, wm0 = _nextDayWriteMs;
       try {
         token = await getTokenFresh(10 * 60000);
         const r = await run();
         const dt = blockDateText(r); if (dt) { dates.add(dt); const [d, m, y] = dt.split("."); result.created.push(`${y}-${m}-${d}`); }
         lines.push(`✅ ${label} (${r.sheetName}): ${fmt(r)}` + (r.skipped ? ` - ${r.skipped} cell(s) already had data, left untouched` : "") +
           (_nextDayWarn.length ? ` - ⚠️ ${_nextDayWarn.length} formatting write(s) not accepted` : "") +
-          ` [${Math.round((Date.now() - tj) / 1000)} s, ${_nextDayWrites - w0} writes]`);
+          ` [${Math.round((Date.now() - tj) / 1000)} s, ${_nextDayWrites - w0} writes in ${Math.round((_nextDayWriteMs - wm0) / 1000)} s]`);
       } catch (e) {
         if (e && e.upToDate) { result.upToDate++; lines.push(`➖ ${e.message} - left as it is`); }
         else { fails++; lines.push(`❌ ${label}: ${e.message} [${Math.round((Date.now() - tj) / 1000)} s]`); }
