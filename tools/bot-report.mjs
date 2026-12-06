@@ -1,6 +1,9 @@
 // Moltrix Bot - makes the app's own PDF reports in the cloud (headless Chrome running the app itself, so each PDF is
 // exactly what the app makes) and puts them in the OneDrive app folder for the Telegram bot (Google Apps Script):
 //   one report  (REQ "report|YYYY-MM-DD|YYYY-MM-DD") -> bot/<job>.pdf + bot/<job>.json
+//   SOP / WI    (REQ "sopall")                       -> bot/sop/<id>_en.pdf + _hi.pdf + bot/sop/index.json (the app's own
+//                printable SOP / WI page, printed to A4 PDF by Chrome - the same as "Print / PDF" in the app; only
+//                documents whose text changed are made again)
 //   ready set   (REQ "batch")                         -> bot/ready/<report>.pdf|.jpg + bot/ready/index.json  (yesterday's
 //                reports, the Dashboard JPGs, this month's MIS - the bot sends these at once when asked)
 // Dashboard reports (dash_*) are the app's own "JPG (sticky note)" images, so those files are .jpg.
@@ -58,6 +61,52 @@ async function put(token, name, body, type) {   // OneDrive app folder: bot/<nam
     const r = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Range": `bytes ${i}-${i + part.length - 1}/${body.length}` }, body: part });
     if (!r.ok && r.status !== 202) throw new Error("OneDrive upload part " + r.status);
   }
+}
+
+async function getJson(token, name) {   // OneDrive app folder: bot/<name> as JSON (null if missing)
+  const r = await fetch(`${GRAPH}/v1.0/me/drive/special/approot:/bot/${name}:/content`, { headers: { Authorization: "Bearer " + token } });
+  if (!r.ok) return null;
+  return r.json().catch(() => null);
+}
+
+// every SOP / WI in English and Hindi as PDF (the app's own printable page); unchanged ones are skipped
+async function sopAll(ctx, page, token) {
+  const crypto = await import("node:crypto");
+  // the documents: the repo's own data/sop_list.json when the workflow checked it out (a just-pushed change), else the live app's
+  const local = process.env.SOP_FILE && fs.existsSync(process.env.SOP_FILE) ? JSON.parse(fs.readFileSync(process.env.SOP_FILE, "utf8")) : null;
+  await page.evaluate(async (L) => {
+    if (L) { SOP_LIST = L; SOP_LOADED = true; }
+    for (let i = 0; i < 100 && !SOP_LOADED; i++) await new Promise(r => setTimeout(r, 300));
+    try { await loadSignature(true); } catch (e) {}
+  }, local);
+  const docs = await page.evaluate(() => SOP_LIST.map(x => ({ id: x.id, no: x.no, type: x.type, cat: x.cat || "",
+    en: (x.en && x.en.short_title) || "", hi: (x.hi && x.hi.short_title) || "", hasHi: !!x.hi })));
+  if (!docs.length) throw new Error("no SOP / WI documents found");
+  const old = (await getJson(token, "sop/index.json")) || { docs: [] };
+  const oldSum = {}; (old.docs || []).forEach(d => { oldSum[d.id] = d.sum || {}; });
+  const pp = await ctx.newPage();
+  const index = { at: Date.now(), docs: [] };
+  let made = 0, kept = 0, bad = 0;
+  for (const d of docs) {
+    const e = { id: d.id, no: d.no, type: d.type, cat: d.cat, en: d.en, hi: d.hi, sum: {} };
+    for (const lang of d.hasHi ? ["en", "hi"] : ["en"]) {
+      const html = await page.evaluate(([id, l]) => sopPrintableHtml(SOP_LIST.find(x => x.id === id), l), [d.id, lang]);
+      const sum = crypto.createHash("sha1").update(html).digest("hex").slice(0, 16);
+      e.sum[lang] = sum;
+      if (oldSum[d.id] && oldSum[d.id][lang] === sum) { kept++; continue; }
+      try {
+        await pp.setContent(html, { waitUntil: "load", timeout: 60000 });
+        await pp.evaluate(() => document.fonts.ready);
+        const pdf = await pp.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true });
+        await put(token, `sop/${d.id}_${lang}.pdf`, pdf, "application/pdf");
+        made++;
+      } catch (x) { bad++; delete e.sum[lang]; out(`⚠️ ${d.no} ${lang}: ${String(x && x.message || x).slice(0, 120)}`); }
+    }
+    index.docs.push(e);
+  }
+  await put(token, "sop/index.json", Buffer.from(JSON.stringify(index)), "application/json");
+  out(`✅ SOP / WI: ${docs.length} documents - ${made} PDF made, ${kept} unchanged${bad ? ", " + bad + " failed" : ""}.`);
+  if (bad) process.exitCode = 1;
 }
 
 async function ping(what) {   // tell the bot to look now (its web app); harmless if anyone else calls it
@@ -189,7 +238,8 @@ async function main() {
     await page.waitForFunction(() => typeof msalReady !== "undefined" && typeof showPdfPreview === "function" && typeof companyLoadCloud === "function", null, { timeout: 120000 });
     await page.evaluate(pageInit, { email, token, exp });
 
-    if (REQ === "batch") {
+    if (REQ === "sopall") await sopAll(ctx, page, token);
+    else if (REQ === "batch") {
       const index = { at: Date.now(), reports: {} };
       for (const [rep, from, to] of batchList()) {
         const r = await makeOne(page, dialogs, rep, from, to, 90000);
@@ -211,7 +261,7 @@ async function main() {
 
 main().catch(async e => {
   out("❌ " + (e && e.message || e));
-  if (REQ !== "batch") {
+  if (REQ !== "batch" && REQ !== "sopall") {
     try { const { token } = await msToken(); await put(token, job + ".json", Buffer.from(JSON.stringify({ ok: false, error: String(e && e.message || e).slice(0, 400) })), "application/json"); } catch (x) {}
     await ping("job");
   }
