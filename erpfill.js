@@ -1050,7 +1050,7 @@
       const before = (read() || []).join(","); click(b);
       let v = null, last = null;
       for (let t = 0; t < 24; t++) { await sleep(500); const n = read(); const j = n ? n.join(",") : null;
-        if (j !== null && j === last && (j !== before || t >= 16)) { v = n; break; } last = j; }
+        if (j !== null && j === last && ((j && j !== before) || t >= 16)) { v = n; break; } last = j; }   // empty or unchanged: only after 8 s
       if (!v) throw Object.assign(new Error(`the lines of ${x.vr} did not show on Production Entry Listing - nothing entered`), { stopAll: true });
       out.push({ vr: x.vr, date: x.date, approved: x.approved, heats: [...new Set(v)] });
     }
