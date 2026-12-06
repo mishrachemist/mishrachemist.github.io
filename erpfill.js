@@ -1180,12 +1180,13 @@
     const H = heats.map(h => ({ h, key: heatKey((h.lines[0] || {}).batch || (h.lines[0] || {}).ref) }));
     const heatOf = g => { const ks = [heatKey(g.batch), heatKey(g.ref)].filter(Boolean); return H.find(x => ks.some(k => sameHeat(k, x.key))) || null; };
     vs.forEach(v => { v.byHeat = new Map(); v.stray = []; v.rows.forEach(g => { const x = heatOf(g); if (!x) v.stray.push(g); else { if (!v.byHeat.has(x)) v.byHeat.set(x, []); v.byHeat.get(x).push(g); } }); });
-    // a heat in more than one voucher: kept in the approved one, else the one where most of its lines are right
+    // a heat in more than one voucher: kept in the approved one, else the one where most of its lines are right; equal -
+    // the voucher saved first (06-Dec-2026: 5.12.1/2 in Q226D05-0002 and again in -0003 - removed from -0003)
     const keeper = new Map();
     H.forEach(x => {
       const has = vs.filter(v => v.byHeat.has(x)); if (!has.length) return;
       const score = v => (v.approved ? 1000 : 0) + pairUp(x.h.lines, v.byHeat.get(x)).ok;
-      keeper.set(x, has.slice().sort((a, b) => score(b) - score(a))[0]);
+      keeper.set(x, has.slice().sort((a, b) => score(b) - score(a) || (a.vr < b.vr ? -1 : a.vr > b.vr ? 1 : 0))[0]);
     });
     vs.forEach(v => {
       v.ok = 0; v.fixes = []; v.adds = []; v.dels = v.stray.map(g => ({ g, why: "its heat is not in the logsheet of " + date })); v.want = [];
