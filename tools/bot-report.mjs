@@ -77,7 +77,7 @@ async function sopAll(ctx, page, token) {
   await page.evaluate(async (L) => {
     if (L) { SOP_LIST = L; SOP_LOADED = true; }
     for (let i = 0; i < 100 && !SOP_LOADED; i++) await new Promise(r => setTimeout(r, 300));
-    try { await loadSignature(true); } catch (e) {}
+    SIGNATURE_IMG = "";   // the SOP / WI footer already writes the name "Durgesh Mishra" under Prepared By - no signature picture
   }, local);
   const docs = await page.evaluate(() => SOP_LIST.map(x => ({ id: x.id, no: x.no, type: x.type, cat: x.cat || "",
     en: (x.en && x.en.short_title) || "", hi: (x.hi && x.hi.short_title) || "", hasHi: !!x.hi })));
@@ -123,7 +123,17 @@ function pageInit({ email, token, exp }) {
     cachedAccessToken = token; cachedTokenExpiry = exp;
     getToken = async () => token;
     try { await waCloudPull(); } catch (e) {}        // the app's shared settings (layout etc.)
-    try { await companyLoadCloud(); } catch (e) {}   // the logo uploaded in the app
+    try { await companyLoadCloud(); } catch (e) {}   // the company details saved in the app
+    // 07-Dec-2026: reports for Telegram carry NO company logo (nor the Test Certificate letterhead picture), and in place
+    // of the owner's signature only his name "Durgesh Mishra" (written where the signature picture goes)
+    COMPANY.logo = ""; COMPANY.lw = 0; COMPANY.lh = 0; COMPANY.tc = ""; COMPANY.tcw = 0; COMPANY.tch = 0;
+    window.companyLoadCloud = async () => {};
+    const c = document.createElement("canvas"); c.width = 760; c.height = 470;
+    const g = c.getContext("2d"); g.fillStyle = "#14213d"; g.textAlign = "center"; g.textBaseline = "middle";
+    let fs = 120; do { g.font = "bold " + fs + "px Arial, 'Liberation Sans', sans-serif"; fs -= 4; } while (g.measureText("Durgesh Mishra").width > 720 && fs > 40);
+    g.fillText("Durgesh Mishra", c.width / 2, c.height / 2);
+    SIGNATURE_IMG = c.toDataURL("image/png");
+    window.loadSignature = async () => SIGNATURE_IMG; window.sigMissingWarn = () => {};
     window.showPdfPreview = function (doc, filename, title) {   // the app's one place where every PDF ends up
       try { addVerificationStamp(doc); } catch (e) {}
       window.__pdf = { b64: String(doc.output("datauristring")).split(",").pop(), filename: filename, title: title, ext: "pdf" };
