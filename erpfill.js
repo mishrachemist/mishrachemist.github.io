@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.06.1";
+  const VERSION = "2026.12.07.1";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -1034,8 +1034,21 @@
   // "Production Received Against Voucher", nothing opened in Edit). Vouchers dated the date up to 3 days after it count
   // (old ones were dated the day of entry). So a heat already in ANY voucher is never entered again, and a voucher of
   // another production date that happens to carry this date (Q226D05-0001 held the 04-12 heats) is not taken for it.
-  async function dateVoucherHeats(date, log) {
+  async function dateVoucherHeats(date, log, strict = true) {
     await backToListing(); await sleep(1500);
+    // a voucher number typed earlier in the list's search box hides the other vouchers: cleared first
+    const sb = [...document.querySelectorAll("input")].filter(vis).find(i => /Search Here/i.test(i.placeholder || ""));
+    if (sb && sb.value) { await typeInto(sb, ""); keyEv(sb, "Enter"); await sleep(2500); }
+    // 07-Dec-2026: the list must have loaded (its KPI box shows the Total count) - an empty list read too early would
+    // make a second voucher of the date
+    const kpi = () => { const t = [...document.querySelectorAll("body *")].filter(vis).find(e => e.children.length === 0 && /^Filter KPI/i.test(txt(e)));
+      let b = t; for (let i = 0; i < 6 && b && !/\d+\s*Total/.test(b.innerText || ""); i++) b = b.parentElement;
+      return b && /\d+\s*Total/.test(b.innerText || "") ? b : null; };
+    if (!(await waitFor(kpi, 30000, "").catch(() => null))) {
+      const rf = btn(/^Refresh$/); if (rf) { click(rf); await sleep(3000); }
+      if (!(await waitFor(kpi, 20000, "").catch(() => null)) && !listingRows().length && strict)
+        throw Object.assign(new Error(`the Production Entry list did not load (no Total count, no voucher shown) - nothing entered, so no second voucher of ${date} is made. Open the list, check it shows this month's vouchers, then Start again (type NEW in the "Voucher of" box only if ${date} really has no voucher yet)`), { stopAll: true });
+    }
     const dn = s => { const [d, m, y] = s.split("-"); return Date.UTC(+y, +m - 1, +d) / 864e5; }, d0 = dn(date);
     const seen = new Set(), rows = listingRows().filter(x => { const d = dn(x.date) - d0; return d >= 0 && d <= 3 && !seen.has(x.vr) && seen.add(x.vr); });
     const read = () => { let g; try { g = grid("Production Received Against Voucher"); } catch (e) { return null; }
@@ -2329,7 +2342,7 @@
     const dayMode = !qc && !m2m;   // production (any kind), Add RM, Approve
     const dvBox = panel().querySelector("#mzfDayVr"), dvIn = dvBox ? dvBox.value.trim().toUpperCase() : "";
     const forceNew = dvIn === "NEW" && (data.mode === "full" || data.mode === "prod"), dayVr = dvIn === "NEW" ? "" : dvIn;
-    let dayHeats = null;                                 // production: the heats in each voucher of the date (dateVoucherHeats)
+    let dayHeats = null, dayVrGone = false;   // the heats in each voucher of the date (dateVoucherHeats); dayVrGone: the number given is not in the ERP
     let dayFind = null;                                  // no number known: the date's voucher is looked up in the ERP (in runOne)
     const findDay = dayMode && !dayVr && !forceNew;
     if (dayMode) {
@@ -2347,6 +2360,37 @@
       const k = data.date + "|" + members[0].heat + (m2m ? "|" + h.lines[0].len : "");
       let keys = members.map(x => data.date + "|" + x.heat + (m2m ? "|" + h.lines[0].len : ""));
       log(`Heat ${h.heat}${m2m ? ` · ${h.lines[0].size} ${h.lines[0].len} Mtr` : ""}${second ? " (2nd try)" : ""}`, "h");
+      // the date's production voucher(s) looked up in the ERP itself (dateVoucherHeats); returns r, or { allIn } when every heat is there
+      const prodByDate = async () => {
+          if (!dayHeats) { log(`Looking for the vouchers of ${data.date} in the ERP ...`, "h"); dayHeats = await dateVoucherHeats(data.date, log, !forceNew); }
+          const keyOf = m => heatKey(((m.lines || [])[0] || {}).batch);
+          const inV = m => dayHeats.find(v => v.heats.some(t => sameHeat(t, keyOf(m))));
+          const already = members.filter(inV), rest = members.filter(m => !inV(m));
+          already.forEach(m => { const v = inV(m);
+            remember(data.date + "|" + m.heat, v.vr, DONE_KEY); mzfEvent(data.mode, data.date, m.heat, v.vr);
+            try { if (appWin) appWin.postMessage({ type: "moltrix-erp-done", mode: data.mode, date: data.date, heat: m.heat, vr: v.vr, missing: [] }, APP_ORIGIN); } catch (e) {}
+            log(`   heat ${m.heat} is already in ${v.vr}${v.approved ? " (approved)" : ""} - not entered again`, "h"); });
+          okN += already.length;
+          if (!rest.length) { log(`   all ${members.length} heat(s) are already in the ERP ✓`, "ok"); return { allIn: true }; }
+          if (already.length) { h = mergeHeats(rest, rest); members = rest; keys = rest.map(x => data.date + "|" + x.heat); }
+          // this date's own heats (5/12/...) show which voucher is the date's
+          const pre = (keyOf(members[0]).match(/^(.*\/)\d+$/) || [])[1] || "@";
+          const mine = v => v.heats.some(t => hkDig(t).startsWith(hkDig(pre)));
+          let r = null;
+          if (forceNew) log(`   NEW typed - a new voucher for ${members.map(m => m.heat).join(", ")}`, "h");
+          else {
+            const cands = dayHeats.filter(v => !v.approved && (mine(v) || (!v.heats.length && v.date === data.date)));
+            for (const c of cands) {
+              try { r = await addProdToVoucher(h, c.vr, log); break; }
+              catch (e) { if (!e.wrongDate) throw e; log(`   ${c.vr} is of another production date - not this one`, "h"); dayHeats = dayHeats.filter(x => x !== c); await backToListing(); }
+            }
+            const appr = dayHeats.filter(v => v.approved && mine(v));
+            if (!r && appr.length) throw Object.assign(new Error(`${appr.map(v => v.vr).join(", ")} (this date's voucher) is already approved, so heats ${members.map(m => m.heat).join(", ")} can't be added to it. To make a 2nd voucher for them, type NEW in the "Voucher of" box and Start again`), { stopAll: true });
+          }
+          if (!r) r = await newVoucher(h, data.mode, log);
+          if (r && r.vr && r.vr !== "DRY RUN") dayHeats.unshift({ vr: r.vr, date: data.date, approved: false, heats: members.map(keyOf) });
+          return r;
+      };
       try {
         let r;
         if (qc) { const vr0 = store(QC_DONE_KEY)[k]; r = vr0 ? await qcAddRest(h, vr0, log) : await newQc(h, log);
@@ -2368,39 +2412,16 @@
             if (!r && data.mode === "approve" && dayFind.approved.length) r = { vr: dayFind.approved[0].vr, already: true };
             if (!r) throw Object.assign(new Error(dayFind.approved.length ? `${dayFind.approved.map(x => x.vr).join(", ")} dated ${data.date} is already approved - the ERP doesn't open an approved voucher in Edit, so the RM can't be added` : `no unapproved production voucher of ${data.date} found in the ERP - make the Production entry first (or type the voucher number in the "Voucher of" box)`), { stopAll: true });
           } }
-        else if (dayVr) {
+        else if (dayVr && !dayVrGone) {
           if (Object.values(store(APPROVE_DONE_KEY)).includes(dayVr))
             throw Object.assign(new Error(`${dayVr} (the voucher of ${data.date}) is already approved - the ERP doesn't open an approved voucher in Edit, so the heats can't be added to it`), { stopAll: true });
-          r = await addProdToVoucher(h, dayVr, log); }
-        else if (findDay || forceNew) {
-          if (!dayHeats) { log(`Looking for the vouchers of ${data.date} in the ERP ...`, "h"); dayHeats = await dateVoucherHeats(data.date, log); }
-          const keyOf = m => heatKey(((m.lines || [])[0] || {}).batch);
-          const inV = m => dayHeats.find(v => v.heats.some(t => sameHeat(t, keyOf(m))));
-          const already = members.filter(inV), rest = members.filter(m => !inV(m));
-          already.forEach(m => { const v = inV(m);
-            remember(data.date + "|" + m.heat, v.vr, DONE_KEY); mzfEvent(data.mode, data.date, m.heat, v.vr);
-            try { if (appWin) appWin.postMessage({ type: "moltrix-erp-done", mode: data.mode, date: data.date, heat: m.heat, vr: v.vr, missing: [] }, APP_ORIGIN); } catch (e) {}
-            log(`   heat ${m.heat} is already in ${v.vr}${v.approved ? " (approved)" : ""} - not entered again`, "h"); });
-          okN += already.length;
-          if (!rest.length) { log(`   all ${members.length} heat(s) are already in the ERP ✓`, "ok"); return; }
-          if (already.length) { h = mergeHeats(rest, rest); members = rest; keys = rest.map(x => data.date + "|" + x.heat); }
-          // this date's own heats (5/12/...) show which voucher is the date's
-          const pre = (keyOf(members[0]).match(/^(.*\/)\d+$/) || [])[1] || "@";
-          const mine = v => v.heats.some(t => hkDig(t).startsWith(hkDig(pre)));
-          r = null;
-          if (forceNew) log(`   NEW typed - a new voucher for ${members.map(m => m.heat).join(", ")}`, "h");
-          else {
-            const cands = dayHeats.filter(v => !v.approved && (mine(v) || (!v.heats.length && v.date === data.date)));
-            for (const c of cands) {
-              try { r = await addProdToVoucher(h, c.vr, log); break; }
-              catch (e) { if (!e.wrongDate) throw e; log(`   ${c.vr} is of another production date - not this one`, "h"); dayHeats = dayHeats.filter(x => x !== c); await backToListing(); }
-            }
-            const appr = dayHeats.filter(v => v.approved && mine(v));
-            if (!r && appr.length) throw Object.assign(new Error(`${appr.map(v => v.vr).join(", ")} (this date's voucher) is already approved, so heats ${members.map(m => m.heat).join(", ")} can't be added to it. To make a 2nd voucher for them, type NEW in the "Voucher of" box and Start again`), { stopAll: true });
-          }
-          if (!r) r = await newVoucher(h, data.mode, log);
-          if (r && r.vr && r.vr !== "DRY RUN") dayHeats.unshift({ vr: r.vr, date: data.date, approved: false, heats: members.map(keyOf) });
-        }
+          try { r = await addProdToVoucher(h, dayVr, log); }
+          catch (e) {   // 07-Dec-2026: a remembered number that is not in the ERP's list - look at the date's real vouchers instead
+            if (!/^Timed out waiting for voucher \S+ in the list/.test(e.message || "")) throw e;
+            log(`   ${dayVr} is not in the ERP's Production Entry list - looking at the vouchers of ${data.date} in the ERP instead`, "err");
+            dayVrGone = true; r = await prodByDate(); if (r && r.allIn) return;
+          } }
+        else if (findDay || forceNew || dayVrGone) { r = await prodByDate(); if (r && r.allIn) return; }
         else r = await newVoucher(h, data.mode, log);
         const rememberAll = (vr, key) => keys.forEach(kk => remember(kk, vr, key));
         if (r.already) { rememberAll(r.vr, APPROVE_DONE_KEY); okN += members.length; log(`   ${r.vr} was already approved ✓`, "ok"); }
