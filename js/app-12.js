@@ -656,6 +656,18 @@
       const mo = MON.findIndex(x => x.toLowerCase() === m[2].toLowerCase()); let y = +m[3]; if (y < 100) y += 2000; return y * 10000 + (mo + 1) * 100 + +m[1]; };
     const latest = (lines, q, v) => lines.filter(l => l[q] > 0 && l[v] > 0).sort((a, b) => dkey(b.date) - dkey(a.date))[0];
     const newKey = it => it.code ? "C:" + norm(it.code) : "N:" + norm(it.name);
+    // 08-Dec-2026: an estimated qty is bought in whole packs - rounded UP to the item's pack size: counted units (NOS, PKT,
+    // BOX ...) to whole numbers; weights / volumes to the smallest qty ever issued or indented for the item (e.g. 0.5 kg);
+    // no history: 0.5 for KG / LTR, else 1
+    const COUNTED = /^(NOS?|PCS?|PKTS?|PACKETS?|BOX(ES)?|SETS?|PAIRS?|ROLLS?|BTLS?|BOTTLES?|CANS?|BAGS?|BUNDLES?|DOZ(EN)?|REAMS?|EA(CH)?|UNITS?|JARS?|TINS?|CYL(INDER)?S?|COILS?|SHEETS?|LOTS?|JOBS?|AU|SERVICES?|NUMBERS?)$/i;
+    function packStep(it, iLines, cLines) {
+      const um = String(it.um || "").trim().replace(/\.$/, "");
+      if (COUNTED.test(um)) return 1;
+      const q = [...cLines.map(l => l.qty), ...iLines.map(l => l.net)].filter(v => v > 0).map(v => Math.round(v * 1000) / 1000);
+      if (q.length) return Math.min(...q);
+      return /^(KGS?|LTRS?|LITRES?|LITERS?|L)$/i.test(um) ? 0.5 : 1;
+    }
+    const upTo = (v, step) => !(v > 0) ? 0 : !(step > 0) ? v : Math.round(Math.ceil(v / step - 1e-9) * step * 1e4) / 1e4;
     const secTitle = sec => sec.isNew ? `NEW ITEMS (NOT IN AOP FY ${PFY})` : String(sec.title || "").trim().toUpperCase();
     const isNewLayout = head => /^% Variation$/i.test(String(head[21] || "").trim()) && /^Annual Indent Budget Qty/i.test(String(head[14] || "").trim());
     // one item row at R0 (k = serial no. - 1); returns its money figures for the SUMMARY (E F I N)
@@ -671,12 +683,13 @@
       else if (ln) { rate = ln.val / ln.net; src = `rate: indent ${ln.no}`; }
       rate = r4(rate || 0);
       const Fr = it.isNew ? r4(K.rB || rate) : r4(it.rate || 0);      // budgeted rate (AOP FY now); a new item has none - its actual rate
-      const est = r2(svc ? Math.max(0, G - actual) : (actual > 0 ? actual / cm * rest : Math.max(0, G - actual)));
+      const step = packStep(it, iLines, cLines);
+      const est = upTo(r2(svc ? Math.max(0, G - actual) : (actual > 0 ? actual / cm * rest : Math.max(0, G - actual))), step);
       let stk = svc ? null : stockOf(it);
       if (stk === null && !svc && !STOCK.rows && K.J != null) stk = K.J;   // no stock file: the opening qty of the WIP file
       const J = stk === null ? 0 : r4(stk), Np = svc ? 0 : r2(iLines.reduce((s, l) => s + (l.net > 0 ? l.pend : 0), 0));
       const Pp = Math.max(0, est - J - Np), R = Pp + Np, T = J + R - est, V = actual + est;
-      const X = K.X != null ? r2(K.X) : r2(V), AB = K.AB != null ? K.AB : svc ? 0 : (it.inv || 0), Z = X + AB - T;
+      const X = K.X != null ? r2(K.X) : upTo(r2(V), step), AB = K.AB != null ? K.AB : svc ? 0 : (it.inv || 0), Z = X + AB - T;
       const remark = K.remark != null ? K.remark : [it.remark, sec.isNew || it.isNew ? (r.c ? `issued ${soFar}` : `indented ${soFar}`) : "", svc ? `service: ${soFar} from indents` : "", src].filter(Boolean).join("; ");
       const c = { align: "center", wrap: true }, m = Object.assign({ fmt: NUM }, c);
       const sOld = X * Fr, sNew = X * rate, dif = sNew - sOld;
@@ -707,7 +720,7 @@
       HEAD.forEach((t, i) => { if (t === null) return; put(R0, i + 1, t, { bold: i < 17, fill: GREEN, wrap: i < 20, align: "center" }); });
       ws.getRow(R0).height = 49.5;
     }
-    return { cutL, openL, openS, endS, endL, febL, n0, FY, PFY, P, N, cm, rest, soFar, ahead, put, f, r2, L, GREEN, YELLOW, GREY, WIPF, NUM, NUM0, HEAD, WIDTHS, NCOL, newKey, writeRow, titleRow, headRow, secTitle, isNewLayout,
+    return { packStep, upTo, cutL, openL, openS, endS, endL, febL, n0, FY, PFY, P, N, cm, rest, soFar, ahead, put, f, r2, L, GREEN, YELLOW, GREY, WIPF, NUM, NUM0, HEAD, WIDTHS, NCOL, newKey, writeRow, titleRow, headRow, secTitle, isNewLayout,
       newRows: sec => sec.rows.filter(r => (r.a && r.a.qty > 0) || r.c) };
   }
 
@@ -981,7 +994,8 @@
       const iLines = r ? res.lines.filter(l => l.target === it) : [], cLines = r ? res.cLines.filter(l => l.target === it) : [];
       const actual = r2(svc ? (r && r.a ? r.a.qty : 0) : (r && r.c ? r.c.qty : 0));
       const G = m.G ? numv(cell(m.G).value) : 0;
-      const est = r2(svc ? Math.max(0, G - actual) : (actual > 0 ? actual / X.cm * X.rest : Math.max(0, G - actual)));
+      const um0 = m.um ? txt(cell(m.um).value) : "", step = X.packStep(Object.assign({}, it, { um: it.um || um0 }), iLines, cLines);
+      const est = X.upTo(r2(svc ? Math.max(0, G - actual) : (actual > 0 ? actual / X.cm * X.rest : Math.max(0, G - actual))), step);
       const stk = svc ? 0 : (STOCK.rows ? (stockOf(it) || 0) : null);
       const Np = svc ? 0 : r2(iLines.reduce((s, l) => s + (l.net > 0 ? l.pend : 0), 0));
       const li = latest(cLines, "qty", "val"), ln = latest(iLines, "net", "val");
@@ -999,7 +1013,7 @@
       if (m.J && stk !== null) cell(m.J).value = r4(stk);
       if (fresh) {
         if (m.G) cell(m.G).value = 0;
-        if (m.X) cell(m.X).value = r2(actual + est);
+        if (m.X) cell(m.X).value = X.upTo(r2(actual + est), step);
         if (m.AB) cell(m.AB).value = 0;
         if (m.rem) cell(m.rem).value = r && r.c ? `new item - issued ${X.soFar}` : `new item - indented ${X.soFar}`;
       }
