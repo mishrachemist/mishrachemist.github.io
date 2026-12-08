@@ -583,7 +583,8 @@
         if (cc < 0 || cp < 0) { const h = row.map(v => String(v).replace(/\s+/g, " ").trim());
           const a = h.findIndex(v => /^(item|material)\s*code$/i.test(v)), b = h.findIndex(v => /^pack\s*size/i.test(v));
           if (a >= 0 && b >= 0) { cc = a; cp = b; } return; }
-        const code = norm(row[cc]), v = parseFloat(String(row[cp]).replace(/[^0-9.]/g, ""));
+        const code = norm(row[cc]), t = String(row[cp]).trim(), n = parseFloat(t.replace(/[^0-9.]/g, ""));
+        const v = /^[\d.\s]*(g|gm|gms|gram|grams|ml)\b/i.test(t) ? n / 1000 : n;      // "500 G" / "125 ML" -> 0.5 / 0.125
         if (/^[A-Z]\d{5,}$/.test(code) && v > 0) sizes[code] = Math.round(v * 1e4) / 1e4;
       });
     });
