@@ -520,6 +520,57 @@
   // which "Move to final AOP" drops. Estimate Nov-Mar: average of the months so far x the months left; an item not consumed
   // so far (and services, J codes / SRN) -> what is left of its AOP budget. Budget qty FY next = estimated total of this FY.
   // everything the next FY AOP sheet needs (headings, styles, one item row) - used to make it and to add new items to it later
+  // ---------- Minimax item list (08-Dec-2026): the Central Stores list of Minimax items (any Excel with a "Material Code" /
+  // "Item Code" column). Only its item codes are used: in the Next FY AOP an item of the list sits in the MINIMAX section,
+  // an item not in it does not (-> CONSUMABLES, J code -> SRN), new items of the list join MINIMAX. Kept in OneDrive.
+  const MM_URL = AOP_ROOT + "/minimax_list.json:/content";
+  let MM = null;                                          // { file, at, codes: [...] }
+  const mmSet = () => MM && MM.codes && MM.codes.length ? new Set(MM.codes) : null;
+  async function mmLoad() {
+    if (MM) return MM;
+    const token = await getToken(); if (!token) return null;
+    const r = await fetch(MM_URL, { headers: { Authorization: "Bearer " + token }, cache: "no-store" }).catch(() => null);
+    MM = r && r.ok ? await r.json().catch(() => ({})) : {};
+    return MM;
+  }
+  function mmShow() {
+    const el = $("aovMmSt"); if (!el) return;
+    el.textContent = MM && MM.codes && MM.codes.length ? `${MM.codes.length} item code(s) · ${MM.file || ""}` : "No list yet";
+  }
+  function mmParse(wb) {
+    const codes = new Set();
+    wb.SheetNames.forEach(sn => {
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: false, defval: "" });
+      let col = -1;
+      rows.forEach(row => {
+        if (col < 0) { col = row.findIndex(v => /^(material|item)\s*code$/i.test(String(v).replace(/\s+/g, " ").trim())); return; }
+        const v = norm(row[col]); if (/^[A-Z]\d{5,}$/.test(v)) codes.add(v);
+      });
+    });
+    return [...codes];
+  }
+  $("aovMmBtn").addEventListener("click", () => $("aovMmFile").click());
+  $("aovMmFile").addEventListener("change", async () => {
+    const f = $("aovMmFile").files[0]; $("aovMmFile").value = ""; if (!f) return;
+    const st = $("status");
+    try {
+      const codes = mmParse(XLSX.read(await f.arrayBuffer(), { type: "array" }));
+      if (!codes.length) throw new Error(`no "Material Code" / "Item Code" column with item codes found in ${f.name}`);
+      const token = await getToken(); if (!token) return;
+      const body = { file: f.name, at: new Date().toISOString(), codes };
+      const r = await fetch(MM_URL, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error("OneDrive save failed (" + r.status + ")");
+      MM = body; mmShow();
+      st.className = "ok"; st.textContent = `🗂️ Minimax list: ${codes.length} item code(s) from ${f.name}.`;
+      if (R.res && R.res.hasCons) {                        // put the WIP AOP's items in their sections now
+        const said = st.textContent;
+        updateNextAop(R.res).then(msg => { if (msg) { st.className = "ok"; st.textContent = said + "\n" + msg; } })
+          .catch(e => { st.className = "err"; st.textContent = said + "\n⚠️ Next FY AOP not updated: " + e.message; });
+      } else st.textContent += " Compare (with a consumption file) puts the Next FY AOP items in their sections.";
+    } catch (e) { st.className = "err"; st.textContent = "Minimax list: " + e.message; }
+  });
+  mmLoad().then(mmShow).catch(() => {});
+
   // ---------- stock file (store inventory: Item Code / Item Name / UM / Qty / Value) - last upload kept on this phone ----------
   const STOCK_KEY = "moltrixAopStock";
   let STOCK = {};
@@ -671,6 +722,15 @@
       // sections and their rows; new items (only those really indented or issued) join them - 08-Dec-2026: no separate
       // NEW ITEMS section any more: J code -> SRN, others -> CONSUMABLES
       const secs = res.sections.filter(sec => !sec.isNew).map(sec => ({ sec, rows: sec.rows.slice() }));
+      await mmLoad().catch(() => null);
+      const mmS = mmSet(), mIdx = secs.findIndex(x => /MINIMAX/i.test(x.sec.title));
+      if (mmS && mIdx >= 0) {                                    // the Minimax list decides who sits in MINIMAX
+        const moved = [], titles = secs.map(x => x.sec.title);
+        secs.forEach((x, si) => { x.rows = x.rows.filter(r => { const c = norm(r.it.code); if (!c) return true;
+          const to = mmS.has(c) ? (si !== mIdx ? mIdx : -1) : (si === mIdx ? newHome(titles, r.it.code) : -1);
+          if (to >= 0 && to !== si) { moved.push([r, to]); return false; } return true; }); });
+        moved.forEach(([r, to]) => secs[to].rows.push(r));
+      }
       const nSec = res.sections.find(sec => sec.isNew);
       if (nSec) X.newRows(nSec).forEach(r => { const t = newHome(secs.map(x => x.sec.title), r.it.code); (secs[t] || secs[0]).rows.push(r); });
       const SR = 4, TOT = SR + secs.length;                         // summary lines, then its Total
@@ -755,6 +815,8 @@
   }
   // which section a new item joins: J code (service) -> SRN, others -> CONSUMABLES (index into titles; -1 none)
   function newHome(titles, code) {
+    const mm = mmSet(), mi = titles.findIndex(t => /MINIMAX/i.test(t));
+    if (mm && mi >= 0 && mm.has(norm(code))) return mi;          // an item of the Minimax list
     const want = /^J/i.test(String(code || "").trim()) ? /\bSRN\b/i : /CONSUMABLE/i;
     let k = titles.findIndex(t => want.test(t)); if (k < 0) k = titles.findIndex(t => !/NEW ITEMS/i.test(t));
     return k;
@@ -895,6 +957,40 @@
       const r = (code && code !== "-" && byKey.get("C:" + norm(code))) || (nm && byKey.get("N:" + norm(nm))) || null;
       if (fillRow(rn, sec, r, false)) nUpd++; else nNoData++;
     } });
+    // 1b) the Minimax list (when uploaded) puts the items in their sections: an item of the list in MINIMAX, others out of it
+    //     (-> CONSUMABLES, J code -> SRN). The whole row moves (values, formulas, look); serial numbers are counted again.
+    await mmLoad().catch(() => null);
+    const mmS = mmSet(), moved = [];
+    const delRow = rn => {
+      ws.spliceRows(rn, 1);
+      ws.eachRow(row => row.eachCell(c => { const f = fOf(c); if (f) c.value = { formula: f.replace(REF, (m0, pre, d1, col, d2, row) => pre + d1 + col + d2 + (+row > rn ? +row - 1 : +row)), result: c.value.result }; }));
+    };
+    const mIdx = Lay.secs.findIndex(sec => /MINIMAX/i.test(sec.title));
+    if (mmS && mIdx >= 0) {
+      const titles = Lay.secs.map(sec => sec.title), heads = Lay.secs.map(sec => { const h = []; for (let c = 1; c <= maxC; c++) h.push(hn(ws.getCell(sec.hRow, c).value)); return h.join("|"); });
+      const moves = [];
+      Lay.secs.forEach((sec, si) => { const m = sec.map; if (!m.code) return; for (let rn = sec.first; rn <= sec.last; rn++) {
+        const code = norm(txt(ws.getCell(rn, m.code).value)); if (!code) continue;
+        const to = mmS.has(code) ? (si !== mIdx ? mIdx : -1) : (si === mIdx ? newHome(titles, code) : -1);
+        if (to < 0 || to === si) continue;
+        if (heads[to] !== heads[si]) continue;                        // other columns there - left where it is
+        const cells = []; for (let c = 1; c <= maxC; c++) { const x = ws.getCell(rn, c); cells.push({ style: JSON.parse(JSON.stringify(x.style || {})), f: fOf(x), v: fOf(x) ? null : x.value }); }
+        moves.push({ rn, to, cells, height: ws.getRow(rn).height, label: txt(ws.getCell(rn, m.code).value) + " " + (m.name ? txt(ws.getCell(rn, m.name).value) : ""), into: titles[to] });
+      } });
+      if (moves.length) {
+        moves.slice().sort((a, b) => b.rn - a.rn).forEach(mv => delRow(mv.rn));
+        Lay = layout();
+        const byTo = new Map(); moves.forEach(mv => { if (!byTo.has(mv.to)) byTo.set(mv.to, []); byTo.get(mv.to).push(mv); });
+        [...byTo.keys()].sort((a, b) => b - a).forEach(k => {
+          const sec = Lay.secs[k], list = byTo.get(k), at = sec.last + 1;
+          insertRows(at, list.length);
+          list.forEach((mv, i) => { const rn = at + i; ws.getRow(rn).height = mv.height;
+            mv.cells.forEach((x, c0) => { const d = ws.getCell(rn, c0 + 1); d.style = x.style; d.value = x.f ? { formula: sameRowF(x.f, mv.rn, rn) } : x.v; }); });
+        });
+        Lay = layout();
+        moves.forEach(mv => moved.push(`${mv.label.trim()} → ${mv.into.replace(/^QAD-SMS\s+/i, "").replace(/\s+FY-?\s*\d{4}\/\d{2}\s*$/i, "")}`));
+      }
+    }
     // 2) new items (indented / issued for the first time, not in the file, not added before) join their section
     const newSec = res.sections.find(sec => sec.isNew);
     let added = await nextAopAddedLoad(token, name);
@@ -937,6 +1033,8 @@
       return t;
     };
     Lay.secs.forEach(sec => { for (let c = 1; c <= maxC; c++) { const x = ws.getCell(sec.hRow, c), t = txt(x.value); if (!t) continue; const u = fixHead(t); if (u !== t) x.value = u; } });
+    // serial numbers 1, 2, 3 ... in every section (rows moved / added)
+    Lay.secs.forEach(sec => { for (let rn = sec.first; rn <= sec.last; rn++) ws.getCell(rn, 1).value = rn - sec.first + 1; });
     // 4) the totals in every section's title row: SUM(first item : last item)
     Lay.secs.forEach(sec => { for (let c = 2; c <= maxC; c++) {
       const x = ws.getCell(sec.tRow, c), f = fOf(x); if (!f) continue;
@@ -998,7 +1096,8 @@
     }
     return `♻️ Next FY AOP (${name}) updated: rates, consumed till ${X.cutL}, pending indents, estimate ${X.ahead}` + (STOCK.rows ? `, stock as on ${STOCK.asOn || "?"}` : " (no stock file - opening qty kept)") +
       ` for ${nUpd} item(s)` + (nNoData ? `; ${nNoData} item(s) have no AOP / indent / issue (consumed 0)` : "") + (noRate ? `; ${noRate} without any rate` : "") +
-      (want.length ? `; ${want.length} new item(s) added - ${want.map(r => r.it.code || r.it.name).slice(0, 8).join(", ")}${want.length > 8 ? " ..." : ""}` : "") + "." + sumNote;
+      (want.length ? `; ${want.length} new item(s) added - ${want.map(r => r.it.code || r.it.name).slice(0, 8).join(", ")}${want.length > 8 ? " ..." : ""}` : "") + "." + sumNote +
+      (moved.length ? `\n🗂️ Minimax list: ${moved.length} item(s) moved - ${moved.join("; ")}.` : "");
   }
 
   // ---------- Move to final AOP: the WIP sheet becomes the final AOP format (CCM's FY 26-27 sheet: A-Q) ----------
