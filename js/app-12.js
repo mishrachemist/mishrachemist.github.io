@@ -751,7 +751,10 @@
       if (stk === null && !svc && !STOCK.rows && K.J != null) stk = K.J;   // no stock file: the opening qty of the WIP file
       const J = stk === null ? 0 : r4(stk), Np = svc ? 0 : r2(iLines.reduce((s, l) => s + (l.net > 0 ? l.pend : 0), 0));
       const Pp = Math.max(0, est - J - Np), R = Pp + Np, T = J + R - est, V = actual + est;
-      const X = K.X != null ? r2(K.X) : upTo(r2(V), step), AB = K.AB != null ? K.AB : svc ? 0 : (it.inv || 0), Z = X + AB - T;
+      const X = K.X != null ? r2(K.X) : upTo(r2(V), step);
+      // 08-Dec-2026: the stock left on 31 Mar (M) is used first - consumption above it is indented (O), what is left over
+      // stays as inventory (P): no indent for an item with no consumption
+      const Z = r4(Math.max(0, X - T)), AB = r4(Math.max(0, T - X));
       const remark = K.remark != null ? K.remark : [it.remark, sec.isNew || it.isNew ? (r.c ? `issued ${soFar}` : `indented ${soFar}`) : "", svc ? `service: ${soFar} from indents` : "", src].filter(Boolean).join("; ");
       const c = { align: "center", wrap: true }, m = Object.assign({ fmt: NUM }, c);
       const sOld = X * Fr, sNew = X * rate, dif = sNew - sOld;
@@ -763,8 +766,8 @@
       put(R0, 12, f(`K${R0}+J${R0}`, R), c);
       put(R0, 13, f(`(I${R0}+L${R0})-G${R0}`, T), c);
       put(R0, 14, X, c);
-      put(R0, 15, f(`(N${R0}+P${R0})-M${R0}`, Z), c);
-      put(R0, 16, AB, c);
+      put(R0, 15, f(`MAX(0,N${R0}-M${R0})`, Z), c);
+      put(R0, 16, f(`MAX(0,M${R0}-N${R0})`, AB), c);
       put(R0, 17, remark || null, { wrap: true });
       // S-V: next FY budget qty (N) x budgeted rate / x latest rate (the rates sit in the formulas, there is no rate column)
       put(R0, 19, f(`N${R0}*${Fr}`, sOld), m); put(R0, 20, f(`N${R0}*${rate}`, sNew), m);
@@ -971,8 +974,8 @@
         const k = /^Item Code/i.test(h) ? "code" : /^Material Description/i.test(h) ? "name" : /^UoM$/i.test(h) ? "um"
           : /^Consumption Rate \(Actual\)/i.test(h) ? "rA" : /^Consumption Rate \(Budgeted\)/i.test(h) ? "rB"
           : /^Budgeted Consumption Qty/i.test(h) ? "G" : /^Total Consumed Qty Till/i.test(h) ? "H"
-          : /Expected Opening Qty Till/i.test(h) ? (open++ ? "" : "J") : /^Assumption Total Expected Consumed Qty/i.test(h) ? "Lq"
-          : /^Pending Indent Qty/i.test(h) ? "N" : /^Annual Consumption Budget Qty/i.test(h) ? "X" : /^Annual Inventory Budget Qty/i.test(h) ? "AB"
+          : /^Total Expected Opening Qty Till .*(March|-Mar-)/i.test(h) ? "T" : /Expected Opening Qty Till/i.test(h) ? (open++ ? "" : "J") : /^Assumption Total Expected Consumed Qty/i.test(h) ? "Lq"
+          : /^Pending Indent Qty/i.test(h) ? "N" : /^Annual Consumption Budget Qty/i.test(h) ? "X" : /^Annual Inventory Budget Qty/i.test(h) ? "AB" : /^Annual Indent Budget Qty/i.test(h) ? "Z"
           : /^Remark/i.test(h) ? "rem" : /Value As per Old Rate/i.test(h) ? "vO" : /Value As per New Rate/i.test(h) ? "vN" : "";
         if (k && !m[k]) m[k] = c;
       }
@@ -1075,10 +1078,14 @@
       if (m.Lq) cell(m.Lq).value = est;
       if (m.N) cell(m.N).value = Np;
       if (m.J && stk !== null) cell(m.J).value = r4(stk);
+      if (m.X && m.T && m.Z && m.AB) {                                // indent only above the stock left on 31 Mar, else inventory
+        cell(m.Z).value = { formula: `MAX(0,${L(m.X)}${rn}-${L(m.T)}${rn})` };
+        cell(m.AB).value = { formula: `MAX(0,${L(m.T)}${rn}-${L(m.X)}${rn})` };
+      }
       if (fresh) {
         if (m.G) cell(m.G).value = 0;
         if (m.X) cell(m.X).value = X.upTo(r2(actual + est), step);
-        if (m.AB) cell(m.AB).value = 0;
+        if (m.AB && !m.Z) cell(m.AB).value = 0;
         if (m.rem) cell(m.rem).value = r && r.c ? `new item - issued ${X.soFar}` : `new item - indented ${X.soFar}`;
       }
       // the A-Q + S-V layout keeps the rates in its S / T formulas: N x old rate, N x new rate
@@ -1311,13 +1318,13 @@
       HEAD.forEach((x, i) => put(h, i + 1, x, { bold: true, fill: GREEN, wrap: true, align: "center" })); out.getRow(h).height = 56.25;
       const s = { 8: 0, 10: 0, 12: 0, 14: 0, 16: 0 };
       sec.items.forEach((it, k) => {
-        const r = first + k, c = { align: "center", wrap: true }, E = it.rate, I = it.open, K = it.next, O = it.inv, M = K + O - I;
+        const r = first + k, c = { align: "center", wrap: true }, E = it.rate, I = it.open, K = it.next, M = Math.max(0, K - I), O = Math.max(0, I - K);
         put(r, 1, k + 1, { align: "center" }); put(r, 2, it.code || "-"); put(r, 3, it.name); put(r, 4, it.um, { align: "center" });
         put(r, 5, E, c); put(r, 6, it.budQty, c); put(r, 7, it.used, c); put(r, 8, f(`G${r}*E${r}`, it.used * E), Object.assign({ fmt: NUM }, c));
         put(r, 9, I, c); put(r, 10, f(`I${r}*E${r}`, I * E), Object.assign({ fmt: NUM }, c));
         put(r, 11, K, c); put(r, 12, f(`K${r}*E${r}`, K * E), Object.assign({ fmt: NUM }, c));
-        put(r, 13, f(`K${r}+O${r}-I${r}`, M), c); put(r, 14, f(`M${r}*E${r}`, M * E), Object.assign({ fmt: NUM }, c));
-        put(r, 15, O, c); put(r, 16, f(`O${r}*E${r}`, O * E), Object.assign({ fmt: NUM }, c));
+        put(r, 13, f(`MAX(0,K${r}-I${r})`, M), c); put(r, 14, f(`M${r}*E${r}`, M * E), Object.assign({ fmt: NUM }, c));
+        put(r, 15, f(`MAX(0,I${r}-K${r})`, O), c); put(r, 16, f(`O${r}*E${r}`, O * E), Object.assign({ fmt: NUM }, c));
         put(r, 17, it.remark || null, { wrap: true }); out.getRow(r).height = 14.45;
         s[8] += it.used * E; s[10] += I * E; s[12] += K * E; s[14] += M * E; s[16] += O * E;
       });
