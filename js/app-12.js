@@ -663,19 +663,21 @@
       const it = r.it, svc = /^J/i.test(it.code || "") || /\bSRN\b/i.test(sec.title);
       const iLines = res.lines.filter(l => l.target === it), cLines = res.cLines.filter(l => l.target === it);
       const actual = r2(svc ? (r.a ? r.a.qty : 0) : (r.c ? r.c.qty : 0));
-      const G = it.isNew ? 0 : (it.cq || 0);
+      const K = r.keep || {};                                         // values kept from the WIP file (08-Dec-2026)
+      const G = K.G != null ? K.G : it.isNew ? 0 : (it.cq || 0);
       const li = latest(cLines, "qty", "val"), ln = latest(iLines, "net", "val");
-      let rate = it.isNew ? 0 : it.rate, src = "";
+      let rate = it.isNew ? (K.rA || K.rB || 0) : it.rate, src = "";
       if (li) { rate = li.val / li.qty; src = `rate: issue ${li.date}`; }
       else if (ln) { rate = ln.val / ln.net; src = `rate: indent ${ln.no}`; }
       rate = r4(rate || 0);
-      const Fr = it.isNew ? rate : r4(it.rate || 0);                  // budgeted rate (AOP FY now); a new item has none - its actual rate
+      const Fr = it.isNew ? r4(K.rB || rate) : r4(it.rate || 0);      // budgeted rate (AOP FY now); a new item has none - its actual rate
       const est = r2(svc ? Math.max(0, G - actual) : (actual > 0 ? actual / cm * rest : Math.max(0, G - actual)));
-      const stk = svc ? null : stockOf(it);
+      let stk = svc ? null : stockOf(it);
+      if (stk === null && !svc && !STOCK.rows && K.J != null) stk = K.J;   // no stock file: the opening qty of the WIP file
       const J = stk === null ? 0 : r4(stk), Np = svc ? 0 : r2(iLines.reduce((s, l) => s + (l.net > 0 ? l.pend : 0), 0));
       const Pp = Math.max(0, est - J - Np), R = Pp + Np, T = J + R - est, V = actual + est;
-      const X = r2(V), AB = svc ? 0 : (it.inv || 0), Z = X + AB - T;
-      const remark = [it.remark, sec.isNew || it.isNew ? (r.c ? `issued ${soFar}` : `indented ${soFar}`) : "", svc ? `service: ${soFar} from indents` : "", src].filter(Boolean).join("; ");
+      const X = K.X != null ? r2(K.X) : r2(V), AB = K.AB != null ? K.AB : svc ? 0 : (it.inv || 0), Z = X + AB - T;
+      const remark = K.remark != null ? K.remark : [it.remark, sec.isNew || it.isNew ? (r.c ? `issued ${soFar}` : `indented ${soFar}`) : "", svc ? `service: ${soFar} from indents` : "", src].filter(Boolean).join("; ");
       const c = { align: "center", wrap: true }, m = Object.assign({ fmt: NUM }, c);
       const sOld = X * Fr, sNew = X * rate, dif = sNew - sOld;
       put(R0, 1, k + 1, { align: "center" }); put(R0, 2, it.code || "-"); put(R0, 3, it.name); put(R0, 4, it.um, { align: "center" });
@@ -709,31 +711,26 @@
       newRows: sec => sec.rows.filter(r => (r.a && r.a.qty > 0) || r.c) };
   }
 
-  async function nextAop() {
-    const res = R.res, st = $("status");
-    if (!res || !res.hasCons) { st.className = "err"; st.textContent = "Compare with a consumption file first - the estimate needs it."; return; }
-    try {
-      st.className = "wait"; st.textContent = "Making the next FY AOP...";
+  // the Minimax list decides who sits in MINIMAX: list items into it, others out of it (-> CONSUMABLES, J code -> SRN)
+  function mmSort(secs) {
+    const mmS = mmSet(), mIdx = secs.findIndex(x => /MINIMAX/i.test(x.sec.title)), moved = [];
+    if (!mmS || mIdx < 0) return moved;
+    const titles = secs.map(x => x.sec.title);
+    secs.forEach((x, si) => { x.rows = x.rows.filter(r => { const c = norm(r.it.code); if (!c) return true;
+      const to = mmS.has(c) ? (si !== mIdx ? mIdx : -1) : (si === mIdx ? newHome(titles, r.it.code) : -1);
+      if (to >= 0 && to !== si) { moved.push([r, to]); return false; } return true; }); });
+    moved.forEach(([r, to]) => secs[to].rows.push(r));
+    return moved.map(([r, to]) => `${r.it.code || ""} ${r.it.name || ""}`.trim() + " → " + String(titles[to]).toUpperCase());
+  }
+  // the WIP workbook in the WIP format (A-Q, R spacer, S-V; SUMMARY on top) from sections given by prep(X)
+  async function buildWip(res, prep) {
       await psvLoadExcelJs();
       const wb = new ExcelJS.Workbook(); wb.calcProperties.fullCalcOnLoad = true;
       const ws0 = wb.addWorksheet(`QAD-SMS FY-${res.fyStart + 1}-${res.fyStart + 2}`);
       const X = nextAopCtx(res, ws0), ws = ws0;
       const { n0, FY, PFY, P, N, put, f, r2, L, GREEN, YELLOW, GREY, NUM, NUM0 } = X;
       X.WIDTHS.forEach((w, i) => { ws.getColumn(i + 1).width = w; });
-      // sections and their rows; new items (only those really indented or issued) join them - 08-Dec-2026: no separate
-      // NEW ITEMS section any more: J code -> SRN, others -> CONSUMABLES
-      const secs = res.sections.filter(sec => !sec.isNew).map(sec => ({ sec, rows: sec.rows.slice() }));
-      await mmLoad().catch(() => null);
-      const mmS = mmSet(), mIdx = secs.findIndex(x => /MINIMAX/i.test(x.sec.title));
-      if (mmS && mIdx >= 0) {                                    // the Minimax list decides who sits in MINIMAX
-        const moved = [], titles = secs.map(x => x.sec.title);
-        secs.forEach((x, si) => { x.rows = x.rows.filter(r => { const c = norm(r.it.code); if (!c) return true;
-          const to = mmS.has(c) ? (si !== mIdx ? mIdx : -1) : (si === mIdx ? newHome(titles, r.it.code) : -1);
-          if (to >= 0 && to !== si) { moved.push([r, to]); return false; } return true; }); });
-        moved.forEach(([r, to]) => secs[to].rows.push(r));
-      }
-      const nSec = res.sections.find(sec => sec.isNew);
-      if (nSec) X.newRows(nSec).forEach(r => { const t = newHome(secs.map(x => x.sec.title), r.it.code); (secs[t] || secs[0]).rows.push(r); });
+      const secs = prep(X);
       const SR = 4, TOT = SR + secs.length;                         // summary lines, then its Total
       let row = TOT + 3;
       const totals = [];
@@ -772,6 +769,24 @@
       ws.getRow(TOT).height = 19.15; ws.getRow(TOT + 2).height = 15.75;
       ws.views = [{ state: "frozen", xSplit: 0, ySplit: firstHead, zoomScale: 130 }];
       const buf = await wb.xlsx.writeBuffer();
+      return { buf, nItems, X, secs };
+  }
+
+  async function nextAop() {
+    const res = R.res, st = $("status");
+    if (!res || !res.hasCons) { st.className = "err"; st.textContent = "Compare with a consumption file first - the estimate needs it."; return; }
+    try {
+      st.className = "wait"; st.textContent = "Making the next FY AOP...";
+      // sections and their rows; new items (only those really indented or issued) join them - 08-Dec-2026: no separate
+      // NEW ITEMS section any more: J code -> SRN, others -> CONSUMABLES (Minimax list items -> MINIMAX)
+      await mmLoad().catch(() => null);
+      const { buf, nItems, X, secs } = await buildWip(res, X => {
+        const secs = res.sections.filter(sec => !sec.isNew).map(sec => ({ sec, rows: sec.rows.slice() }));
+        mmSort(secs);
+        const nSec = res.sections.find(sec => sec.isNew);
+        if (nSec) X.newRows(nSec).forEach(r => { const t = newHome(secs.map(x => x.sec.title), r.it.code); (secs[t] || secs[0]).rows.push(r); });
+        return secs;
+      });
       // into OneDrive -> AOP -> WIP, then open it in the Next FY AOP tile
       const pre = `${res.fyStart}-${res.fyStart + 1}`;
       const name = nextAopName(res);
@@ -910,6 +925,49 @@
       if (r.it.code) { const k = "C:" + norm(r.it.code); if (!byKey.has(k)) byKey.set(k, r); }
       if (r.it.name) { const k = "N:" + norm(r.it.name); if (!byKey.has(k)) byKey.set(k, r); }
     }));
+    // 0) the Next FY AOP stays in the WIP format (A-Q, R spacer, S-V as AOP_FORMAT_FY_27-28.xlsx - not a column more or
+    //    less). A file in another layout (e.g. imported with the rate columns, A-AD) is made again in the WIP format: its
+    //    sections, items and their order, the budget qty FY now, the next FY budget / inventory qty and the remarks are
+    //    kept; rates, consumed, stock, pending indents and the estimate come from the data (08-Dec-2026).
+    const fmtOk = Lay.secs.every(sec => { const h = []; for (let c = 1; c <= 22; c++) h.push(hn(ws.getCell(sec.hRow, c).value)); return X.isNewLayout(h) && !hn(ws.getCell(sec.hRow, 23).value); });
+    if (!fmtOk) {
+      await mmLoad().catch(() => null);
+      const core = t => String(t).replace(/^QAD-SMS\s+/i, "").replace(/\s+FY-?\s*\d{4}\/\d{2}\s*$/i, "").trim();
+      const newSec0 = res.sections.find(sec => sec.isNew);
+      let added0 = await nextAopAddedLoad(token, name); if (!added0) added0 = new Set();
+      const have0 = new Set(), newKeys = []; let moved0 = [], nKept = 0;
+      const out = await buildWip(res, X2 => {
+        const secs = Lay.secs.map(sec => ({ sec: { title: core(sec.title) }, rows: [] }));
+        Lay.secs.forEach((sec, si) => { const m = sec.map; for (let rn = sec.first; rn <= sec.last; rn++) {
+          const g = c => c ? ws.getCell(rn, c).value : null;
+          const num = c => { if (!c) return null; const v = g(c); return txt(v) === "" ? null : numv(v); };
+          const code = txt(g(m.code)), nm = txt(g(m.name)), um = txt(g(m.um));
+          if (!code && !nm) continue;
+          if (code && code !== "-") have0.add("C:" + norm(code)); if (nm) have0.add("N:" + norm(nm));
+          const d = (code && code !== "-" && byKey.get("C:" + norm(code))) || (nm && byKey.get("N:" + norm(nm))) || null;
+          const it = d ? d.it : { code: code === "-" ? "" : code, name: nm, um, isNew: true };
+          secs[si].rows.push({ it, a: d ? d.a : null, c: d ? d.c : null,
+            keep: { G: num(m.G), J: num(m.J), X: num(m.X), AB: num(m.AB), remark: m.rem ? txt(g(m.rem)) : null, rA: num(m.rA), rB: num(m.rB) } });
+          nKept++;
+        } });
+        moved0 = mmSort(secs);
+        if (newSec0) X2.newRows(newSec0).forEach(r => { const k = X2.newKey(r.it);
+          if (have0.has(k) || have0.has("N:" + norm(r.it.name)) || added0.has(k)) return;
+          newKeys.push(k); const t = newHome(secs.map(x => x.sec.title), r.it.code); (secs[t] || secs[0]).rows.push(r); });
+        return secs;
+      });
+      const up0 = await fetch(furl, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, body: out.buf });
+      if (!up0.ok) throw new Error("OneDrive upload failed (" + up0.status + ")");
+      await nextAopAddedSave(token, name, [...added0, ...newKeys, ...[...have0].filter(k => k.startsWith("C:"))]);
+      if (window._aopWip && window._aopWip.S && window._aopWip.S.name === name) {
+        const b0 = out.buf, ab = b0 instanceof ArrayBuffer ? b0 : b0.buffer.slice(b0.byteOffset, b0.byteOffset + b0.byteLength);
+        await window._aopWip.openFile(name, ab);
+      }
+      return `♻️ Next FY AOP (${name}) put in the WIP format (A-Q + S-V, as AOP_FORMAT_FY_27-28): ${nKept} item(s) of the file with their sections, budget qty FY ${res.fy}, ` +
+        `FY ${res.fyStart + 1}-${res.fyStart + 2} budget / inventory qty and remarks kept; rates, consumed till ${X.cutL}, pending indents, estimate ${X.ahead}` +
+        (STOCK.rows ? `, stock as on ${STOCK.asOn || "?"}` : "") + " from the data" + (STOCK.rows ? "" : " (no stock file: opening qty kept from the file)") +
+        (newKeys.length ? `; ${newKeys.length} new item(s) added` : "") + "." + (moved0.length ? `\n🗂️ Minimax list: ${moved0.length} item(s) moved - ${moved0.join("; ")}.` : "");
+    }
     const dkey = s => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{2,4})/.exec(String(s || "").trim()); if (!m) return 0;
       const mo = MON.findIndex(x => x.toLowerCase() === m[2].toLowerCase()); let y = +m[3]; if (y < 100) y += 2000; return y * 10000 + (mo + 1) * 100 + +m[1]; };
     const latest = (lines, q, v) => lines.filter(l => l[q] > 0 && l[v] > 0).sort((a, b) => dkey(b.date) - dkey(a.date))[0];
