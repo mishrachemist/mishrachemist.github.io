@@ -569,7 +569,8 @@
       } else st.textContent += " Compare (with a consumption file) puts the Next FY AOP items in their sections.";
     } catch (e) { st.className = "err"; st.textContent = "Minimax list: " + e.message; }
   });
-  mmLoad().then(mmShow).catch(() => {});
+  // (not at start-up: a token asked before the sign-in has finished sends the page to the login again and again)
+  $("aovChooseBtn").addEventListener("click", () => { if (!MM && typeof account !== "undefined" && account) mmLoad().then(mmShow).catch(() => {}); });
 
   // ---------- stock file (store inventory: Item Code / Item Name / UM / Qty / Value) - last upload kept on this phone ----------
   const STOCK_KEY = "moltrixAopStock";
