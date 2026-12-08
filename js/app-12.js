@@ -562,6 +562,53 @@
     try { const v = localStorage.getItem("aovConsTill"); if (v && [...sel.options].some(o => o.value === v)) sel.value = v; } catch (e) {}
     sel.addEventListener("change", () => { try { localStorage.setItem("aovConsTill", sel.value); } catch (e) {} });
   })();
+  // ---------- Pack size list (08-Dec-2026): Item Code + Pack size (kg / ltr per pack) - the estimate is rounded up to it ----------
+  const PK_URL = AOP_ROOT + "/pack_sizes.json:/content";
+  let PK = null;                                          // { file, at, sizes: { CODE: size } }
+  async function pkLoad() {
+    if (PK) return PK;
+    const token = await getToken(); if (!token) return null;
+    const r = await fetch(PK_URL, { headers: { Authorization: "Bearer " + token }, cache: "no-store" }).catch(() => null);
+    PK = r && r.ok ? await r.json().catch(() => ({})) : {};
+    return PK;
+  }
+  const packOf = code => { const v = PK && PK.sizes ? PK.sizes[norm(code)] : 0; return v > 0 ? v : 0; };
+  function pkShow() { const el = $("aovPkSt"); if (!el) return; const n = PK && PK.sizes ? Object.keys(PK.sizes).length : 0; el.textContent = n ? `${n} item(s) · ${PK.file || ""}` : "No list yet"; }
+  function pkParse(wb) {
+    const sizes = {};
+    wb.SheetNames.forEach(sn => {
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: "" });
+      let cc = -1, cp = -1;
+      rows.forEach(row => {
+        if (cc < 0 || cp < 0) { const h = row.map(v => String(v).replace(/\s+/g, " ").trim());
+          const a = h.findIndex(v => /^(item|material)\s*code$/i.test(v)), b = h.findIndex(v => /^pack\s*size/i.test(v));
+          if (a >= 0 && b >= 0) { cc = a; cp = b; } return; }
+        const code = norm(row[cc]), v = parseFloat(String(row[cp]).replace(/[^0-9.]/g, ""));
+        if (/^[A-Z]\d{5,}$/.test(code) && v > 0) sizes[code] = Math.round(v * 1e4) / 1e4;
+      });
+    });
+    return sizes;
+  }
+  $("aovPkBtn").addEventListener("click", () => $("aovPkFile").click());
+  $("aovPkFile").addEventListener("change", async () => {
+    const f = $("aovPkFile").files[0]; $("aovPkFile").value = ""; if (!f) return;
+    const st = $("status");
+    try {
+      const sizes = pkParse(XLSX.read(await f.arrayBuffer(), { type: "array" })), n = Object.keys(sizes).length;
+      if (!n) throw new Error(`no "Item Code" + "Pack size" columns with a size filled in found in ${f.name}`);
+      const token = await getToken(); if (!token) return;
+      const body = { file: f.name, at: new Date().toISOString(), sizes };
+      const r = await fetch(PK_URL, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error("OneDrive save failed (" + r.status + ")");
+      PK = body; pkShow();
+      st.className = "ok"; st.textContent = `📦 Pack size list: ${n} item(s) from ${f.name}.`;
+      if (R.res && R.res.hasCons) { const said = st.textContent;
+        updateNextAop(R.res).then(msg => { if (msg) { st.className = "ok"; st.textContent = said + "\n" + msg; } })
+          .catch(e => { st.className = "err"; st.textContent = said + "\n⚠️ Next FY AOP not updated: " + e.message; });
+      } else st.textContent += " Compare (with a consumption file) rounds the Next FY AOP estimate to these sizes.";
+    } catch (e) { st.className = "err"; st.textContent = "Pack size list: " + e.message; }
+  });
+  $("aovChooseBtn").addEventListener("click", () => { if (!PK && typeof account !== "undefined" && account) pkLoad().then(pkShow).catch(() => {}); });
   $("aovMmBtn").addEventListener("click", () => $("aovMmFile").click());
   $("aovMmFile").addEventListener("change", async () => {
     const f = $("aovMmFile").files[0]; $("aovMmFile").value = ""; if (!f) return;
@@ -676,6 +723,7 @@
     function packStep(it, iLines, cLines) {
       const um = String(it.um || "").trim().replace(/\.$/, "");
       if (COUNTED.test(um)) return 1;
+      const pk = packOf(it.code); if (pk) return pk;                 // the Pack size list
       const q = [...cLines.map(l => l.qty), ...iLines.map(l => l.net)].filter(v => v > 0).map(v => Math.round(v * 1000) / 1000);
       if (q.length) return Math.min(...q);
       return /^(KGS?|LTRS?|LITRES?|LITERS?|L)$/i.test(um) ? 0.5 : 1;
@@ -803,6 +851,7 @@
     if (!res || !res.hasCons) { st.className = "err"; st.textContent = "Compare with a consumption file first - the estimate needs it."; return; }
     try {
       st.className = "wait"; st.textContent = "Making the next FY AOP...";
+      await pkLoad().catch(() => null);
       // sections and their rows; new items (only those really indented or issued) join them - 08-Dec-2026: no separate
       // NEW ITEMS section any more: J code -> SRN, others -> CONSUMABLES (Minimax list items -> MINIMAX)
       await mmLoad().catch(() => null);
@@ -885,6 +934,7 @@
   async function updateNextAop(res) {
     if (!res.hasCons) return "";
     const token = await getToken(); if (!token) return "";
+    await pkLoad().catch(() => null);
     const name = await wipName(token, res);
     const furl = `${AOP_ROOT}/WIP/${encodeURIComponent(name)}:/content`;
     const fr = await fetch(furl, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
