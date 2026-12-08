@@ -652,7 +652,7 @@
   $("aovStockBtn").addEventListener("click", () => $("aovStockFile").click());
   $("aovStockDate").addEventListener("change", () => {
     const v = $("aovStockDate").value; if (!STOCK.rows) return;
-    STOCK.asOn = v ? v.split("-").reverse().join("-") : ""; try { localStorage.setItem(STOCK_KEY, JSON.stringify(STOCK)); } catch (e) {} stockShow();
+    STOCK.asOn = v ? v.split("-").reverse().join("-") : ""; try { localStorage.setItem(STOCK_KEY, JSON.stringify(STOCK)); } catch (e) {} stockShow(); stockToWip();
   });
   $("aovStockFile").addEventListener("change", async () => {
     const f = $("aovStockFile").files[0]; $("aovStockFile").value = ""; if (!f) return;
@@ -676,9 +676,21 @@
       try { localStorage.setItem(STOCK_KEY, JSON.stringify(STOCK)); } catch (e) {}
       stockShow(); if (R.res) secPdfButtons(R.res);
       if (!STOCK.asOn) st.innerHTML += ` <b style="color:#c0392b">Set the "Stock as on" date.</b>`;
+      stockToWip();
     } catch (e) { st.innerHTML = `<span style="color:#c0392b">Stock file: ${_escH(e.message)}</span>`; }
   });
   stockShow();
+  // 08-Dec-2026: a stock file fills the Next FY AOP's "Expected Opening Qty" at once (after a compare with a consumption
+  // file); its date should be the last day of the consumption period (e.g. 31-10-2026 for "Consumption till" October)
+  function stockToWip() {
+    const res = R.res, st = $("status"); if (!res || !res.hasCons || !STOCK.rows) return;
+    const k = (2000 + res.fyStart) * 12 + 3 + res.cm - 1, y = Math.floor(k / 12), m = k % 12, d = new Date(y, m + 1, 0).getDate();
+    const cut = `${String(d).padStart(2, "0")}-${String(m + 1).padStart(2, "0")}-${y}`;
+    const warn = STOCK.asOn && STOCK.asOn !== cut ? `\n⚠️ Stock is as on ${STOCK.asOn}, the consumption runs till ${cut} - the opening qty should be the stock as on ${cut}.` : "";
+    st.className = "wait"; st.textContent = "Putting the stock into the Next FY AOP...";
+    updateNextAop(res).then(msg => { st.className = msg ? "ok" : ""; st.textContent = (msg || "") + warn; })
+      .catch(e => { st.className = "err"; st.textContent = "⚠️ Next FY AOP not updated: " + e.message + warn; });
+  }
 
   // Next FY AOP (WIP) in the WIP format (AOP_FORMAT_FY_27-28): A-Q per item (quantities), R empty, S-V the value check
   // (next FY budget qty x old / new rate), SUMMARY at the top. Dates come from the data: consumption so far up to the end
