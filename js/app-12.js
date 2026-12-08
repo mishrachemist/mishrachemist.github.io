@@ -214,8 +214,11 @@
     // consumption (issues inside the AOP year only)
     const fyFrom = (2000 + aop.fyStart) * 12 + 3, fyTo = fyFrom + 11;
     const cAgg = new Map(), cMonths = new Set();
-    let cOut = 0;
-    const cLines = cons ? cons.lines.filter(l => { const ok = l.mk != null && l.mk >= fyFrom && l.mk <= fyTo; if (!ok) cOut++; l.inFy = ok; return ok; }) : [];
+    let cOut = 0, cLater = 0;
+    // 08-Dec-2026: "Consumption till" - only the issues up to that month count (e.g. till Oct while the file has Nov too)
+    const tillV = $("aovConsTill") ? $("aovConsTill").value : "", tm = /^(\d{4})-(\d{2})$/.exec(tillV), tillMk = tm ? +tm[1] * 12 + +tm[2] - 1 : null;
+    const cLines = cons ? cons.lines.filter(l => { const ok = l.mk != null && l.mk >= fyFrom && l.mk <= fyTo; if (!ok) cOut++;
+      const late = ok && tillMk != null && l.mk > tillMk; if (late) cLater++; l.inFy = ok && !late; return ok && !late; }) : [];
     cLines.forEach(l => {
       const it = match(l);
       cMonths.add(l.mk);
@@ -229,7 +232,8 @@
       it.rate = a && a.qty ? a.val / a.qty : (c && c.qty ? c.val / c.qty : 0);
     });
     const mList = [...cMonths].sort((a, b) => a - b);
-    const cm = mList.length ? Math.max(1, Math.min(12, mList[mList.length - 1] - fyFrom + 1)) : 12;
+    const cm = tillMk != null && tillMk >= fyFrom && tillMk <= fyTo ? tillMk - fyFrom + 1
+      : mList.length ? Math.max(1, Math.min(12, mList[mList.length - 1] - fyFrom + 1)) : 12;
     const status = (it, a) => {
       if (it.isNew) return !a ? "" : (a.qty === 0 ? "New item - indent cancelled" : "New item (not in AOP)");
       if (!a) return (it.qty || it.cost) ? "Not indented yet" : "No indent in AOP";
@@ -270,10 +274,10 @@
       let y = +m[3]; if (y < 100) y += 2000;
       months = Math.max(1, Math.min(12, (y * 12 + MO) - ((2000 + aop.fyStart) * 12 + 4) + 1));
     }
-    const missing = []; if (mList.length) for (let k = fyFrom; k <= mList[mList.length - 1]; k++) if (!cMonths.has(k)) missing.push(MON[k % 12]);
-    const cPeriod = mList.length ? `${monName(fyFrom)} to ${monName(mList[mList.length - 1])}` : "";
+    const missing = []; if (mList.length) for (let k = fyFrom; k <= fyFrom + cm - 1; k++) if (!cMonths.has(k)) missing.push(MON[k % 12]);
+    const cPeriod = mList.length || tillMk != null ? `${monName(fyFrom)} to ${monName(fyFrom + cm - 1)}` : "";
     return { sections, lines: ind.lines, period: ind.period, months, fy: aop.fy, fyStart: aop.fyStart, aopSheet: aop.sheet, aopName: R.aopName, indName: R.indName, consName: R.consName, dept: $("aovDept").value.trim(),
-      hasInd: ind.lines.length > 0, hasCons: !!cons, cSheet: cons ? cons.sheet : "", cLines, cOut, cm, cPeriod, cMonthsWith: mList.map(k => MON[k % 12]), cMissing: missing };
+      hasInd: ind.lines.length > 0, hasCons: !!cons, cSheet: cons ? cons.sheet : "", cLines, cOut, cLater, cTill: tillMk != null ? monName(tillMk) : "", cm, cPeriod, cMonthsWith: mList.map(k => MON[k % 12]), cMissing: missing };
   }
 
   /* ---------- show: a Summary tab + one tab per AOP section (Consumables, Minimax, SRN ...), items as cards ---------- */
@@ -292,6 +296,7 @@
     if (res.manDup) h += `<div class="aovNote">${res.manDup} app entr${res.manDup > 1 ? "ies are" : "y is"} now in the ERP file (same indent / slip no.) - counted once, from the file.</div>`;
     if (res.hasCons && res.cMissing.length) h += `<div class="aovNote aovWarn">⚠️ No issue lines for ${_escH(res.cMissing.join(", "))} in the consumption file. If those months had issues, add them and compare again.</div>`;
     if (res.hasCons && res.cOut) h += `<div class="aovNote">${res.cOut} issue line(s) outside FY ${res.fy} (or without a month) left out.</div>`;
+    if (res.hasCons && res.cLater) h += `<div class="aovNote">Consumption till ${res.cTill}: ${res.cLater} issue line(s) after it left out.</div>`;
     // tabs
     const tabs = [{ k: "sum", t: "📋 Summary" }].concat(res.sections.map((s, i) => ({ k: "s" + i, t: s.isNew ? "🆕 New items" : s.title, n: s.rows.filter(isActive).length, m: s.rows.filter(needsLook).length })));
     h += `<div class="aovTabs" role="tablist">` + tabs.map(t => `<button type="button" role="tab" class="aovTab${R.tab === t.k ? " on" : ""}" data-tab="${t.k}">${_escH(t.t)}` +
@@ -549,6 +554,14 @@
     });
     return [...codes];
   }
+  (function consTillInit() {
+    const sel = $("aovConsTill"); if (!sel) return;
+    const now = new Date(), y0 = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;   // FY start (April)
+    for (let k = 0; k < 24; k++) { const mk = (y0 - 1) * 12 + 3 + k; const o = document.createElement("option");
+      o.value = `${Math.floor(mk / 12)}-${String(mk % 12 + 1).padStart(2, "0")}`; o.textContent = `${MON[mk % 12]}-${Math.floor(mk / 12)}`; sel.appendChild(o); }
+    try { const v = localStorage.getItem("aovConsTill"); if (v && [...sel.options].some(o => o.value === v)) sel.value = v; } catch (e) {}
+    sel.addEventListener("change", () => { try { localStorage.setItem("aovConsTill", sel.value); } catch (e) {} });
+  })();
   $("aovMmBtn").addEventListener("click", () => $("aovMmFile").click());
   $("aovMmFile").addEventListener("change", async () => {
     const f = $("aovMmFile").files[0]; $("aovMmFile").value = ""; if (!f) return;
