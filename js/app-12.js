@@ -961,6 +961,22 @@
     await psvLoadExcelJs();
     const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await fr.arrayBuffer());
     const ws = wb.worksheets[0];
+    // 09-Dec-2026: the file stays as it is until consumption or stock after its own cut-off ("Total Consumed Qty Till
+    // 31st Oct-2026") comes in - a compare with the same months, a Minimax / pack size list, or the same stock changes nothing
+    const fileK = (() => { const MO = "janfebmaraprmayjunjulaugsepoctnovdec";
+      for (let rn = 1; rn <= Math.min(60, ws.rowCount); rn++) for (let c = 1; c <= 30; c++) {
+        let v = ws.getCell(rn, c).value; if (v && typeof v === "object") v = v.richText ? v.richText.map(t => t.text).join("") : v.result;
+        const m = /Total Consumed Qty Till\s+\d{1,2}(?:st|nd|rd|th)?\s+([A-Za-z]{3})[A-Za-z]*[-\s]+(\d{4})/i.exec(String(v == null ? "" : v));
+        if (m && MO.indexOf(m[1].toLowerCase()) >= 0) return +m[2] * 12 + MO.indexOf(m[1].toLowerCase()) / 3;
+      } return -1; })();
+    if (fileK >= 0) {
+      const resK = (2000 + res.fyStart) * 12 + 3 + res.cm - 1;
+      const sd = STOCK.rows && /^(\d{2})-(\d{2})-(\d{4})$/.exec(STOCK.asOn || ""), stockK = sd ? +sd[3] * 12 + (+sd[2] - 1) : -1;
+      if (resK <= fileK && stockK <= fileK) {
+        const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        return `ℹ️ Next FY AOP (${name}) kept as it is: it has the data till ${MON3[fileK % 12]}-${Math.floor(fileK / 12)}. It is updated when the consumption or the stock after that comes in.`;
+      }
+    }
     const X = nextAopCtx(res, ws), r2 = X.r2, r4 = v => Math.round(v * 1e4) / 1e4, L = X.L;
     const txt = v => { if (v && typeof v === "object") v = v.richText ? v.richText.map(t => t.text).join("") : (v.formula !== undefined || v.sharedFormula !== undefined ? v.result : v.text); return String(v == null ? "" : v).trim(); };
     const numv = v => { if (v && typeof v === "object") v = v.result; return typeof v === "number" && isFinite(v) ? v : (typeof v === "string" && v.trim() !== "" && isFinite(+v) ? +v : 0); };
