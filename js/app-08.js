@@ -166,16 +166,73 @@ function renderSopList() {
 
 document.getElementById("sopSearch").addEventListener("input", renderSopList);
 renderSopList();
-// the SOP / WI list is a separate file, so the app page opens without it; it arrives a moment later (kept on the phone)
+// 09-Dec-2026: the SOP / WI list is no longer in the public website - it is in the owner's OneDrive app folder
+// (Apps / Moltrix / SOP / sop_list.json). The owner reads it with his own sign-in; a granted account gets it from the
+// access server (action "soplist"). A copy is kept on the device (Cache Storage) and used until OneDrive has a newer one.
+const SOP_ONEDRIVE = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/SOP/sop_list.json";
+const SOP_CACHE = "moltrix-sop-v1";
+async function sopCacheGet(key) { try { const c = await caches.open(SOP_CACHE); const r = await c.match(key); return r ? r.json() : null; } catch (e) { return null; } }
+async function sopCachePut(key, obj) { try { const c = await caches.open(SOP_CACHE); await c.put(key, new Response(JSON.stringify(obj), { headers: { "Content-Type": "application/json" } })); } catch (e) {} }
+function sopShow(list) { SOP_LIST = Array.isArray(list) ? list : []; SOP_LOADED = true; _qIndex = null; renderSopList(); }
+async function sopFetchList() {
+  const em = accountEmail(account), key = "/sop/" + encodeURIComponent(em) + ".json";
+  const cached = await sopCacheGet(key);
+  if (cached && Array.isArray(cached.list) && !SOP_LIST.length) sopShow(cached.list);
+  if (accountRole(account) === "owner") {
+    const token = await getToken(); if (!token) return;
+    const H = { Authorization: "Bearer " + token };
+    const m = await fetch(SOP_ONEDRIVE + "?$select=eTag,lastModifiedDateTime", { headers: H, cache: "no-store" });
+    if (m.status === 404) throw new Error("SOP/sop_list.json is not in the OneDrive app folder");
+    if (!m.ok) throw new Error("OneDrive " + m.status);
+    const tag = (await m.json()).eTag || "";
+    if (cached && cached.tag === tag && Array.isArray(cached.list)) { if (!SOP_LOADED || !SOP_LIST.length) sopShow(cached.list); return; }
+    const r = await fetch(SOP_ONEDRIVE + ":/content", { headers: H, cache: "no-store" });
+    if (!r.ok) throw new Error("OneDrive " + r.status);
+    const list = await r.json();
+    await sopCachePut(key, { tag, list }); sopShow(list);
+  } else {
+    const j = await authCall({ action: "soplist", tag: (cached && cached.tag) || "" });
+    if (j && j.ok && j.same && cached) { sopShow(cached.list); return; }
+    if (!j || !j.ok || !Array.isArray(j.list)) { if (cached) return; throw new Error((j && j.error) || "the SOP / WI list is not shared with this account yet"); }
+    await sopCachePut(key, { tag: j.tag || "", list: j.list }); sopShow(j.list);
+  }
+}
 (function loadSopList(tries) {
-  fetch("data/sop_list.json").then(r => r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)))
-    .then(a => { SOP_LIST = Array.isArray(a) ? a : []; SOP_LOADED = true; _qIndex = null; renderSopList(); })
-    .catch(e => {
-      if (tries < 3) return setTimeout(() => loadSopList(tries + 1), 4000 * (tries + 1));
-      SOP_LOADED = true; const b = document.getElementById("sopList");
-      if (b) b.innerHTML = `<div style="color:var(--muted);font-size:13px;">The SOP / WI list couldn't load (${_escH(e.message)}) - check the internet and reopen the app.</div>`;
-    });
+  if (typeof account === "undefined" || !account) { setTimeout(() => loadSopList(tries), 2000); return; }   // after sign-in
+  sopFetchList().catch(e => {
+    if (tries < 3) return setTimeout(() => loadSopList(tries + 1), 4000 * (tries + 1));
+    if (SOP_LIST.length) return;   // the copy on this device is shown
+    SOP_LOADED = true; const b = document.getElementById("sopList");
+    if (b) b.innerHTML = `<div style="color:var(--muted);font-size:13px;">The SOP / WI list couldn't load (${_escH(e.message)}).</div>`;
+  });
 })(0);
+// owner: put a new SOP / WI list (.json) in OneDrive - the bot's SOP PDFs follow within the hour
+async function sopImport(file) {
+  const st = document.getElementById("sopImpSt");
+  try {
+    const txt = await file.text(); const list = JSON.parse(txt);
+    if (!Array.isArray(list) || !list.length || !list.every(x => x && x.id && x.no)) throw new Error("not a SOP / WI list");
+    if (!confirm(`Replace the SOP / WI list in OneDrive with ${file.name} (${list.length} documents)?`)) return;
+    st.textContent = "Uploading..."; const token = await getToken(); if (!token) return;
+    const H = { Authorization: "Bearer " + token };
+    const s = await fetch(SOP_ONEDRIVE + ":/createUploadSession", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, H), body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }) });
+    if (!s.ok) throw new Error("OneDrive " + s.status);
+    const { uploadUrl } = await s.json(), body = new TextEncoder().encode(txt), CH = 5 * 1024 * 1024;
+    for (let i = 0; i < body.length; i += CH) {
+      const part = body.subarray(i, Math.min(i + CH, body.length));
+      const r = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Range": `bytes ${i}-${i + part.length - 1}/${body.length}` }, body: part });
+      if (!r.ok && r.status !== 202) throw new Error("upload " + r.status);
+    }
+    st.textContent = `✅ ${list.length} SOP / WI saved.`;
+    await sopFetchList();
+  } catch (e) { st.textContent = "⚠️ " + e.message; }
+}
+(function sopImportInit() {
+  const b = document.getElementById("sopImpBtn"), f = document.getElementById("sopImpFile");
+  if (!b || !f) return;
+  b.addEventListener("click", () => { f.value = ""; f.click(); });
+  f.addEventListener("change", () => { if (f.files && f.files[0]) sopImport(f.files[0]); });
+})();
 
 (() => { const d = new Date(); d.setMonth(d.getMonth() - 1);
   document.getElementById("misMonth").value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; })();

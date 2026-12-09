@@ -564,7 +564,17 @@ function loadPdfJs() {
     sc.onload = () => {
       if (!window.pdfjsLib) { reject(new Error("pdf.js not available")); return; }
       window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
-      resolve(window.pdfjsLib);
+      // 09-Dec-2026 security (CVE-2024-4367): a crafted PDF (e.g. an uploaded calibration certificate) could run its own
+      // script inside Moltrix when pdf.js may build font code with eval. Every PDF is now opened with isEvalSupported off.
+      const lib = window.pdfjsLib, safe = Object.create(lib);
+      Object.defineProperty(safe, "getDocument", { value: src => {
+        const o = (typeof src === "string" || src instanceof URL) ? { url: String(src) }
+          : (src instanceof ArrayBuffer || ArrayBuffer.isView(src)) ? { data: src } : Object.assign({}, src);
+        o.isEvalSupported = false;
+        return lib.getDocument(o);
+      } });
+      window.pdfjsLib = safe;
+      resolve(safe);
     };
     sc.onerror = () => { _pdfjsLoading = null; reject(new Error("Couldn't load the PDF viewer (no internet?)")); };
     document.head.appendChild(sc);

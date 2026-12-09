@@ -3,15 +3,13 @@
 # report with its own code (tools/bot-report.mjs), so the PDF is the same as in the app. PDFs go to the OneDrive app
 # folder (bot/); the bot sends them to Telegram. req = "report|from|to" (one report) or "batch" (the ready set the
 # bot sends at once: yesterday's reports, Today's Summary, this month's MIS) or "sopall" (every SOP / WI as PDF in
-# English and Hindi, for the bot's /sop - also run by itself when data/sop_list.json changes). Nothing from the reports
+# English and Hindi, for the bot's /sop, from OneDrive SOP/sop_list.json - started again by the hourly "batch" when that
+# file changed). Nothing from the reports
 # goes into this log.
 # Uses the secret MS_REFRESH_TOKEN of the cloud WhatsApp sync (only read; the sync keeps it fresh).
 name: Moltrix bot report
 
 on:
-  push:
-    branches: [main]
-    paths: [data/sop_list.json]
   workflow_dispatch:
     inputs:
       job:
@@ -27,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: moltrix-bot-report-${{ (inputs.req == 'batch' || inputs.req == 'sopall' || !inputs.req) && (inputs.req || 'sopall') || inputs.job }}
@@ -46,7 +45,6 @@ jobs:
         with:
           sparse-checkout: |
             tools/bot-report.mjs
-            data/sop_list.json
           sparse-checkout-cone-mode: false
           fetch-depth: 1
       - uses: actions/cache@v4
@@ -57,13 +55,18 @@ jobs:
         if: ${{ !inputs.req || inputs.req == 'sopall' }}
         run: sudo apt-get install -y -q fonts-noto-core >/dev/null && fc-cache -f >/dev/null
       - name: Make the report(s)
+        id: make
         env:
           MS_REFRESH_TOKEN: ${{ secrets.MS_REFRESH_TOKEN }}
           JOB: ${{ inputs.job || 'sop' }}
           REQ: ${{ inputs.req || 'sopall' }}
-          SOP_FILE: data/sop_list.json
           PING: ${{ inputs.ping }}
           PW_DIR: /tmp/mx
         run: |
           [ -d /tmp/mx/node_modules/playwright-core ] || npm install --prefix /tmp/mx --no-audit --no-fund --silent playwright-core@1
           node tools/bot-report.mjs
+      - name: SOP / WI list changed -> make the SOP PDFs again
+        if: ${{ steps.make.outputs.sop_changed == '1' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST repos/${{ github.repository }}/actions/workflows/moltrix-bot-report.yml/dispatches -f ref=main -f "inputs[job]=sop" -f "inputs[req]=sopall"

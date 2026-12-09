@@ -72,8 +72,10 @@ async function getJson(token, name) {   // OneDrive app folder: bot/<name> as JS
 // every SOP / WI in English and Hindi as PDF (the app's own printable page); unchanged ones are skipped
 async function sopAll(ctx, page, token) {
   const crypto = await import("node:crypto");
-  // the documents: the repo's own data/sop_list.json when the workflow checked it out (a just-pushed change), else the live app's
-  const local = process.env.SOP_FILE && fs.existsSync(process.env.SOP_FILE) ? JSON.parse(fs.readFileSync(process.env.SOP_FILE, "utf8")) : null;
+  // the documents: OneDrive app folder SOP/sop_list.json (09-Dec-2026: no longer in the public website)
+  const sr = await fetch(`${GRAPH}/v1.0/me/drive/special/approot:/SOP/sop_list.json:/content`, { headers: { Authorization: "Bearer " + token } });
+  if (!sr.ok) throw new Error("SOP/sop_list.json not readable in OneDrive (" + sr.status + ")");
+  const local = await sr.json();
   await page.evaluate(async (L) => {
     if (L) { SOP_LIST = L; SOP_LOADED = true; }
     for (let i = 0; i < 100 && !SOP_LOADED; i++) await new Promise(r => setTimeout(r, 300));
@@ -258,6 +260,12 @@ async function main() {
         out(`${r.ok ? "✅" : "⚠️"} ${rep}${r.ok ? " (" + Math.round(r.buf.length / 1024) + " KB)" : ""}`);
       }
       await put(token, "ready/index.json", Buffer.from(JSON.stringify(index)), "application/json");
+      // SOP / WI list changed in OneDrive since the bot's SOP PDFs were made? -> the workflow starts "sopall" next
+      try {
+        const m = await fetch(`${GRAPH}/v1.0/me/drive/special/approot:/SOP/sop_list.json?$select=lastModifiedDateTime`, { headers: { Authorization: "Bearer " + token } });
+        const at = m.ok ? Date.parse((await m.json()).lastModifiedDateTime) : 0, si = await getJson(token, "sop/index.json");
+        if (at && (!si || !si.at || at > si.at) && process.env.GITHUB_OUTPUT) { fs.appendFileSync(process.env.GITHUB_OUTPUT, "sop_changed=1\n"); out("ℹ️ SOP / WI list changed - SOP PDFs will be made again."); }
+      } catch (e) {}
     } else {
       const [rep, from, to] = REQ.split("|");
       const r = await makeOne(page, dialogs, rep, from, to, 240000);
