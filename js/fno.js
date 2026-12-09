@@ -501,6 +501,23 @@
     try { if (localStorage.getItem("sigLogFresh") === "2026-12-03") return; logSave("fno", []); logSave("intra", []); localStorage.setItem("sigLogFresh", "2026-12-03"); } catch (e) {}
   })();
   const ckOf = chk => Object.fromEntries((chk || []).map(x => [x.k || x.name, x.ok === true ? 1 : x.ok === false ? 0 : null]));   // what each check said, for the 📊 Study
+  // ---------- A-grade (09-Dec-2026, from the study of the 03–09 Dec logs) ----------
+  // Every call is still made and logged as before; A-grade only marks the calls that did best in that study, so the two can be
+  // compared over the next weeks. Phone notifications go only for A-grade calls (USA: still 10/10 - too few US calls to study).
+  // F&O (Screener calls): signal 10:00–14:00 IST and the RSI check ✓.
+  // Intraday India: last candle volume below the usual (< 1×); BUY only from 12:00 with Nifty UP; SELL only before 12:00.
+  const AG = { FNO_FROM: "10:00", FNO_TO: "14:00", RV_MAX: 1, SPLIT: "12:00" };
+  function aGrade(e) {
+    if (!e || !e.ck || !e.t) return false;
+    if (e.kind === "opt") { if (e.src !== "scr") return false; const hm = istHM(new Date(e.t * 1000)); return hm >= AG.FNO_FROM && hm < AG.FNO_TO && e.ck.rsi === 1; }
+    if (e.mkt === "us" || e.rv == null || !(e.rv < AG.RV_MAX)) return false;
+    const hm = mSlot(MK.in, e.t);
+    return e.side === -1 ? hm < AG.SPLIT : hm >= AG.SPLIT && e.ck.nifty === 1;
+  }
+  const rowA = (S, x) => !!(x && x.a && x.a.go === "now") && aGrade(S.w === "fno"
+    ? { kind: "opt", src: "scr", t: Math.floor((S.at || Date.now()) / 1000), ck: ckOf(x.a.chk) }
+    : { kind: "stock", mkt: SCRS[S.w].mk, side: x.q.side, t: x.a.t, rv: x.a.rv, ck: ckOf(x.a.chk) });
+  const AG_BADGE = ' <b class="fOk agB" title="A-grade">A</b>';
   function logAdd(e) {
     if (!e.entry || !e.sl || e.entry === e.sl) return;
     const w = e.kind === "opt" ? "fno" : "intra", L = logLoad(w), day = e.kind === "opt" ? istDate(new Date(e.t * 1000)) : mDay(mkOf(e), e.t);
@@ -551,7 +568,7 @@
       if (e.day !== istDate() || (e.exp && ch.exp && e.exp !== ch.exp)) return;    // same strike of another expiry is another option
       const row = ch.rows.find(r => r.k === e.strike), lp = row ? ltp(e.type === "CE" ? row.ce : row.pe) : null;
       if (lp === null || !marketOpen()) return;
-      e.seen = (e.seen || 0) + 1; e.lastP = lp; changed = true;
+      e.seen = (e.seen || 0) + 1; e.lastP = lp; e.seenAt = Date.now(); changed = true;
       if (lp <= e.sl) { Object.assign(e, e.t1hit ? { status: "T1", r: 1 } : { status: "SL", r: -1 }, { final: true, endAt: istHM() }); }
       else if (lp >= e.t2) Object.assign(e, { status: "T2", r: 2, final: true, endAt: istHM() });
       else if (lp >= e.t1) { e.t1hit = true; e.status = "ACTIVE · T1"; }
@@ -573,11 +590,22 @@
     const j = await nse(`/api/option-chain-v3?type=${isIndex(sym) ? "Indices" : "Equity"}&symbol=${encodeURIComponent(sym)}&expiry=${encodeURIComponent(exp)}`);
     const ch = parseChain(j, exp); logWatchOptions(sym, ch); return ch;
   }
-  async function logRefreshOptions() {   // today's open option calls: read their chains again
+  // today's open option calls: read their chains again. 09-Dec-2026: ALL of them (was only the first 12 - on busy days the later
+  // calls were never read again and ended NOT WATCHED); the ones read longest ago go first, and it stops after 4 minutes so the
+  // background scan (8-minute limit) still finishes - the rest go first in the next scan.
+  const REFRESH_MAX_MS = 4 * 60000;
+  async function logRefreshOptions() {
     if (!marketOpen()) return;
-    const today = istDate(), seen = new Set(), pairs = [];
-    logLoad("fno").filter(e => e.kind === "opt" && !e.final && e.day === today && e.exp).forEach(e => { const k = e.sym + "\n" + e.exp; if (!seen.has(k)) { seen.add(k); pairs.push([e.sym, e.exp]); } });
-    for (const [sym, exp] of pairs.slice(0, 12)) { try { await chainOnly(sym, exp); } catch (e) {} }
+    const today = istDate(), by = new Map(), t0 = Date.now();
+    logLoad("fno").filter(e => e.kind === "opt" && !e.final && e.day === today && e.exp).forEach(e => {
+      const k = e.sym + "\n" + e.exp, at = e.seenAt || 0;
+      if (!by.has(k) || at < by.get(k).at) by.set(k, { sym: e.sym, exp: e.exp, at });
+    });
+    const pairs = [...by.values()].sort((a, b) => a.at - b.at);
+    for (const p of pairs) {
+      if (Date.now() - t0 > REFRESH_MAX_MS) break;
+      try { await chainOnly(p.sym, p.exp); } catch (e) {}
+    }
   }
   const LV = { fno: { view: null, busy: false }, intra: { view: null, busy: false } };
   async function logUpdate(w) {
@@ -611,7 +639,7 @@
     const cls = st => /T2|T1/.test(st) ? "fBuy" : st === "SL" ? "fSell" : /ACTIVE|PENDING/.test(st) ? "fWatch" : "fNone";
     const name = e => e.kind === "opt" ? ` ${e.strike} ${e.type}` : (e.side === -1 ? ' <span class="fNo">SELL</span>' : ' <span class="fOk">BUY</span>') + (e.mkt === "us" ? " 🇺🇸" : "");
     const when = e => e.kind === "opt" ? istHM(new Date(e.t * 1000)) : mSlot(mkOf(e), e.t) + mkOf(e).lbl;
-    const item = e => `<div class="lRow"><b>${esc(e.sym)}${name(e)}</b><small>${esc(e.day.slice(5).split("-").reverse().join("-"))} ${esc(when(e))}</small>
+    const item = e => `<div class="lRow"><b>${esc(e.sym)}${name(e)}${aGrade(e) ? AG_BADGE : ""}</b><small>${esc(e.day.slice(5).split("-").reverse().join("-"))} ${esc(when(e))}</small>
       <span>${f2(e.entry)} · <span class="fNo">${f2(e.sl)}</span> · <span class="fOk">${f2(e.t1)} / ${f2(e.t2)}</span></span>
       <i class="${cls(e.status)}">${esc(e.status)}${e.r != null && /^(SL|T1|T2|SQ OFF)$/.test(e.status) ? ` ${e.r >= 0 ? "+" : ""}${e.r}R` : ""}</i></div>`;
     const rm = relayMode(), lb = rm ? relay.busy : LV[w].busy;
@@ -641,6 +669,8 @@
     const groups = (key) => { const m = new Map(); done.forEach(e => { const k = key(e); if (k === undefined || k === null) return; if (!m.has(k)) m.set(k, []); m.get(k).push(e); }); return [...m.entries()]; };
     const out = [];
     out.push(table("All", [row("All closed calls", done)]));
+    const ag = done.filter(e => e.kind === "opt" ? e.src === "scr" : e.mkt !== "us");   // A-grade exists for these
+    if (ag.length) out.push(table("A-grade (rules of 09-Dec-2026)", [row("A-grade", ag.filter(aGrade)), row("Not A-grade", ag.filter(e => !aGrade(e)))]));
     if (w === "fno") out.push(table("Where from", groups(e => e.src === "scr" ? "Screener" : "Option chain").map(([k, l]) => row(k, l))));
     else out.push(table("Market", groups(e => e.mkt === "us" ? "🇺🇸 USA" : "🇮🇳 India").map(([k, l]) => row(k, l))));
     out.push(table("Side", groups(e => e.kind === "opt" ? "BUY " + e.type : e.side === -1 ? "SELL" : "BUY").map(([k, l]) => row(k, l))));
@@ -661,9 +691,9 @@
   function logRules(w) {
     const end = `T1+ = T1 or T2 reached. R = profit / risk (SL −1R, T1 +1R, T2 +2R). Before brokerage and tax. Saved on this device (included in Backup & Restore).`;
     if (w === "fno") return `Option calls only: every Option chain BUY CE / PE and every F&O Screener BUY CE / PE is saved once per day per strike. ` +
-      `NSE gives no premium candles here, so the premium is checked each time its option chain is read (this F&O screen, a Screener scan, ⟳ Update results, the background scan); SL / T1 / T2 are judged on those readings only. Calls not seen again are NOT WATCHED and not counted. ` + end;
+      `NSE gives no premium candles here, so the premium is checked each time its option chain is read (this F&O screen, a Screener scan, ⟳ Update results, the background scan); SL / T1 / T2 are judged on those readings only. Calls not seen again are NOT WATCHED and not counted. Each scan reads again every open call of the day, the ones read longest ago first. A = A-grade call. ` + end;
     return `Share calls only: every Intraday Screener BUY / SELL (India and USA) is saved once per day per stock; USA dates and times are New York time (ET). ` +
-      `Checked on Yahoo 15-min candles - entry must be reached within ${PEND_CANDLES} candles (else EXPIRED, not counted); then SL / T1 / T2 in candle order; SL and a target in the same candle count as SL; open trades are squared off at ${MK.in.sq} (India) / ${MK.us.sq} ET (USA) (SQ OFF, result in R). ` + end;
+      `Checked on Yahoo 15-min candles - entry must be reached within ${PEND_CANDLES} candles (else EXPIRED, not counted); then SL / T1 / T2 in candle order; SL and a target in the same candle count as SL; open trades are squared off at ${MK.in.sq} (India) / ${MK.us.sq} ET (USA) (SQ OFF, result in R). A = A-grade call (India only). ` + end;
   }
   const logClear = w => { if (confirm("Clear the whole " + (w === "fno" ? "F&O" : "Intraday") + " log on this device?")) { logSave(w, []); renderLog(w); } };
 
@@ -838,9 +868,9 @@
     return { exp, k: row.k, type, p, oi: oi(leg), sl: p ? tick(p * (1 - FNO_CFG.SL_PCT / 100)) : null, t1: p ? tick(p * (1 + FNO_CFG.T1_PCT / 100)) : null, t2: p ? tick(p * (1 + FNO_CFG.T2_PCT / 100)) : null };
   }
   const callName = (w, r) => w === "fno" ? "BUY " + (r.q.side === -1 ? "PE" : "CE") : r.q.side === -1 ? "SELL" : "BUY";
-  // a phone notification for every NEW call scored 10/10 (once per stock per day); every call still goes in the Log
+  // a phone notification for every NEW A-grade call (USA: scored 10/10) - once per stock per day; every call still goes in the Log
   function scrNotify(S, calls) {
-    calls = calls.filter(x => x.a && x.a.score >= SCR_CFG.NOTIFY_SCORE);
+    calls = calls.filter(x => x.a && (S.w === "us" ? x.a.score >= SCR_CFG.NOTIFY_SCORE : rowA(S, x)));
     if (!calls.length || !(window.MoltrixApp && MoltrixApp.notify)) return;
     const key = S.w + "ScrNotified";
     let seen = {}; try { seen = JSON.parse(localStorage.getItem(key) || "{}"); } catch (e) {}
@@ -852,7 +882,7 @@
     const one = S.w === "fno" ? x => `${x.q.symbol} ${x.opt.k} ${x.opt.type} · ${f2(x.opt.p)} · SL ${f2(x.opt.sl)} · T1 ${f2(x.opt.t1)} · T2 ${f2(x.opt.t2)}`
       : x => `${callName("intra", x)} ${x.q.symbol}${S.w === "us" ? " (US)" : ""} · Entry ${f2(x.a.entry)} · SL ${f2(x.a.sl)} · T1 ${f2(x.a.t1)} · T2 ${f2(x.a.t2)}`;
     const ic = S.w === "fno" ? "📋" : "⚡";
-    try { MoltrixApp.notify(fresh.length === 1 ? `${ic} ${S.w === "fno" ? `BUY ${fresh[0].q.symbol} ${fresh[0].opt.k} ${fresh[0].opt.type}` : `${callName("intra", fresh[0])} ${fresh[0].q.symbol}${S.w === "us" ? " (US)" : ""}`} (${fresh[0].a.score}/10)`
+    try { MoltrixApp.notify(fresh.length === 1 ? `${ic} ${S.w === "fno" ? `BUY ${fresh[0].q.symbol} ${fresh[0].opt.k} ${fresh[0].opt.type}` : `${callName("intra", fresh[0])} ${fresh[0].q.symbol}${S.w === "us" ? " (US)" : ""}`} (${S.w === "us" ? fresh[0].a.score + "/10" : "A-grade"})`
       : `${ic} ${fresh.length} new ${SCRS[S.w].name} calls`, fresh.slice(0, 6).map(one).join("\n")); } catch (e) {}
   }
   // the Market home-screen widget (Android app): PCR / signal / expiry of the indices + the last F&O Screener calls
@@ -988,7 +1018,7 @@
           + (a.block ? `<div class="sWarn">⚠ ${dn ? "support" : "resistance"} ${f2(a.block)} before T1</div>` : "");
       }
       return `<div class="sCard"${fno ? ` data-scrsym="${esc(q.symbol)}"` : ""}><div class="sTop"><b>${esc(q.symbol)}</b><span>${q.lp.toFixed(2)} <small class="${q.ch >= 0 ? "fOk" : "fNo"}">${q.ch >= 0 ? "+" : ""}${q.ch.toFixed(2)} %</small></span>
-          <i class="${tagCls}">${esc(tag)} · ${a.score}/10</i></div>
+          <i class="${tagCls}">${esc(tag)} · ${a.score}/10${rowA(S, r) ? AG_BADGE : ""}</i></div>
         <div class="sChips">${chips}</div>${lv}
         ${a.miss ? `<div class="sMiss">missing: ${esc(a.miss.join(", "))}</div>` : ""}</div>`;
     };
@@ -1005,7 +1035,9 @@
       `Call = ≥ ${c.SIGNAL_SCORE}/10 with the 3 musts (RSI not above ${c.RSI_MAX} / not below ${c.RSI_MIN}), ${c.WINDOW[0]}–${c.WINDOW[1]}; WATCH = 4–5. ` +
       (fno ? `F&O calls only: up side = BUY CE, down side = BUY PE - the ATM option of the nearest expiry (the next one when it expires today or tomorrow), entry = its last price, SL −${FNO_CFG.SL_PCT} %, T1 +${FNO_CFG.T1_PCT} %, T2 +${FNO_CFG.T2_PCT} % of the premium; options are read for the first ${C.optTop} calls. Tap a call for its option chain. `
         : `Intraday share calls only: BUY = last candle high + 0.05 %, SL = ${c.ATR_MULT} × ATR(14) below; SELL (short) = last candle low − 0.05 %, SL = ${c.ATR_MULT} × ATR(14) above; T1 / T2 = 1R / 2R; square off by ${MK.in.sq}. A SELL needs intraday short selling (MIS) allowed for that share at your broker. `) +
-      `Scan again every ${c.RESCAN_MIN} min while this tab is open; with 🔔 Background scan ON the app scans F&O and Intraday every ${c.RESCAN_MIN} min ${c.WINDOW[0]}–${c.WINDOW[1]} on weekdays with the app closed (each skipped when its tab scanned in the last 10 min) and adds the calls to their Log; a phone notification only for a new call scored 10/10 (once per stock per day). Delay of Yahoo data: NOT FOUND. A checklist, not a prediction; not investment advice.`;
+      `Scan again every ${c.RESCAN_MIN} min while this tab is open; with 🔔 Background scan ON the app scans F&O and Intraday every ${c.RESCAN_MIN} min ${c.WINDOW[0]}–${c.WINDOW[1]} on weekdays with the app closed (each skipped when its tab scanned in the last 10 min) and adds the calls to their Log; a phone notification only for a new A-grade call (once per stock per day). ` +
+      (fno ? `A-grade (marked A): signal ${AG.FNO_FROM}–${AG.FNO_TO} and RSI ✓. ` : `A-grade (marked A): last candle volume below ${AG.RV_MAX}× the usual; BUY only from ${AG.SPLIT} with Nifty UP; SELL only before ${AG.SPLIT}. `) +
+      `Delay of Yahoo data: NOT FOUND. A checklist, not a prediction; not investment advice.`;
   }
   function usRules() {
     const c = SCR_CFG, u = MK.us, C = SCRS.us;
