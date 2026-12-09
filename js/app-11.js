@@ -1119,9 +1119,30 @@ function aopEditor(P, AOP_DIR, opts) {
     for (let r = Math.min(s.r, e.r); r <= Math.max(s.r, e.r); r++) for (let c = Math.min(s.c, e.c); c <= Math.max(s.c, e.c); c++) out.push(cellNum(enc(r, c)));
     return out;
   }
+  // a range of this sheet or of another one ("Sheet1!$C:$C", "'Stock 31-10'!A4:A90", "C:C"): numbers for SUM & co.,
+  // the cells as they are (.raw - text kept) for SUMIF / COUNTIF
+  function refVals(tok) {
+    const m = /^(?:(?:'((?:[^']|'')+)'|([^'!]+))!)?(\$?[A-Z]{1,3})(\$?\d*)(?::(\$?[A-Z]{1,3})(\$?\d*))?$/i.exec(tok);
+    if (!m) throw new Error("unsupported");
+    const sh = m[1] !== undefined ? m[1].replace(/''/g, "'") : m[2], other = sh !== undefined && sh !== S.sheet;
+    const ws = other ? (S.wb && S.wb.Sheets[sh]) : S.ws; if (!ws) throw new Error("no sheet " + sh);
+    const rg = XLSX.utils.decode_range(ws["!ref"] || "A1:A1"), col = x => XLSX.utils.decode_col(x.replace(/\$/g, ""));
+    const c1 = col(m[3]), c2 = m[5] ? col(m[5]) : c1, r1 = m[4] ? +m[4].replace(/\$/g, "") - 1 : 0, r2 = m[5] ? (m[6] ? +m[6].replace(/\$/g, "") - 1 : rg.e.r) : r1;
+    const out = [], raw = [];
+    for (let r = Math.min(r1, r2); r <= Math.min(Math.max(r1, r2), rg.e.r); r++) for (let c = Math.min(c1, c2); c <= Math.max(c1, c2); c++) {
+      const a = enc(r, c), x = ws[a];
+      if (!other) { const n = cellNum(a); out.push(n); raw.push(x && !x.f && typeof x.v === "string" && !Object.prototype.hasOwnProperty.call(S.edits, a) ? x.v : n); }
+      else { const v = x ? x.v : undefined; out.push(typeof v === "number" ? v : 0); raw.push(v === undefined ? "" : v); }
+    }
+    out.raw = raw; return out;
+  }
+  const crit = (v, c) => {   // SUMIF / COUNTIF match: equal number, or the same text (case and edge spaces ignored)
+    if (typeof c === "number" || (typeof c === "string" && c.trim() !== "" && isFinite(+c))) return v !== "" && +v === +c;
+    return String(v == null ? "" : v).trim().toUpperCase() === String(c == null ? "" : c).trim().toUpperCase();
+  };
   function evalFormula(f) {
     const src = String(f).replace(/^=/, "");
-    const toks = []; const re = /\s*(\$?[A-Z]{1,3}\$?\d+:\$?[A-Z]{1,3}\$?\d+|\$?[A-Z]{1,3}\$?\d+|[A-Z][A-Z0-9.]*\(|\d+(?:\.\d+)?(?:E[+-]?\d+)?%?|"[^"]*"|<=|>=|<>|[-+*/^(),<>=&])/iy;
+    const toks = []; const re = /\s*((?:(?:'(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_.]*)!\$?[A-Z]{1,3}\$?\d*(?::\$?[A-Z]{1,3}\$?\d*)?)|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}(?![A-Z0-9(])|\$?[A-Z]{1,3}\$?\d+:\$?[A-Z]{1,3}\$?\d+|\$?[A-Z]{1,3}\$?\d+|[A-Z][A-Z0-9.]*\(|\d+(?:\.\d+)?(?:E[+-]?\d+)?%?|"[^"]*"|<=|>=|<>|[-+*/^(),<>=&])/iy;
     let m; re.lastIndex = 0;
     while (re.lastIndex < src.length) { m = re.exec(src); if (!m) { if (/^\s*$/.test(src.slice(re.lastIndex))) break; throw new Error("unsupported"); } toks.push(m[1]); }
     let i = 0;
@@ -1136,9 +1157,14 @@ function aopEditor(P, AOP_DIR, opts) {
       if (t === "+") return prim();
       if (/^"/.test(t)) return t.slice(1, -1);
       if (/^\d/.test(t)) return t.endsWith("%") ? parseFloat(t) / 100 : parseFloat(t);
-      if (/:/.test(t)) { const [a, b] = t.split(":"); return rangeVals(a, b); }
+      if (/!/.test(t) || /^\$?[A-Z]{1,3}:\$?[A-Z]{1,3}$/i.test(t)) { const v = refVals(t); return v.length === 1 && /!/.test(t) && !/:/.test(t) ? (typeof v.raw[0] === "number" ? v[0] : v.raw[0]) : v; }
+      if (/:/.test(t)) { const [a, b] = t.split(":"); return refVals(t.replace(/\$/g, "")); }
       if (/\($/.test(t)) {
         const fn = t.slice(0, -1).toUpperCase(), a = args();
+        if (fn === "SUMIF" || fn === "COUNTIF") {
+          const rg = Array.isArray(a[0]) ? a[0] : [a[0]], raw = rg.raw || rg, sr = fn === "SUMIF" && a[2] !== undefined ? (Array.isArray(a[2]) ? a[2] : [a[2]]) : rg;
+          let tot = 0; raw.forEach((v, k) => { if (crit(v, a[1])) tot += fn === "COUNTIF" ? 1 : (+sr[k] || 0); }); return tot;
+        }
         const flat = a.flat().map(x => typeof x === "number" ? x : (parseFloat(x) || 0));
         if (fn === "SUM") return flat.reduce((s, x) => s + x, 0);
         if (fn === "MIN") return Math.min(...flat);
@@ -1150,7 +1176,9 @@ function aopEditor(P, AOP_DIR, opts) {
         if (fn === "IFERROR") { const x = a[0]; return (typeof x === "number" && !isFinite(x)) ? a[1] : x; }
         throw new Error("unsupported function " + fn);
       }
-      return cellNum(t.replace(/\$/g, "").toUpperCase());
+      const ad = t.replace(/\$/g, "").toUpperCase(), xc = S.ws[ad];
+      if (xc && !xc.f && typeof xc.v === "string" && !Object.prototype.hasOwnProperty.call(S.edits, ad)) return xc.v;
+      return cellNum(ad);
     }
     const num = x => Array.isArray(x) ? (x[0] || 0) : (typeof x === "number" ? x : (parseFloat(x) || 0));
     function pow() { let v = prim(); while (peek() === "^") { next(); v = Math.pow(num(v), num(prim())); } return v; }
@@ -1393,7 +1421,7 @@ function aopEditor(P, AOP_DIR, opts) {
         bytes = await r.arrayBuffer();
       }
       S.name = name; S.bytes = bytes;
-      S.wb = XLSX.read(new Uint8Array(bytes), { type: "array", cellFormula: true, cellNF: false, cellStyles: false });
+      S.wb = XLSX.read(new Uint8Array(bytes), { type: "array", cellFormula: true, cellNF: false, cellStyles: false, sheetStubs: true });   // stubs: a formula saved without its result (e.g. by openpyxl) is kept
       const ss = $("aopSheet");
       ss.innerHTML = S.wb.SheetNames.map(n => `<option>${_escH(n)}</option>`).join("");
       ss.closest("div").style.display = S.wb.SheetNames.length > 1 ? "" : "none";
