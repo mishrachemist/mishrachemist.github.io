@@ -1558,7 +1558,7 @@ function aopEditor(P, AOP_DIR, opts) {
       const name = file.name.replace(/^\d{10,}_/, "").replace(/[\\/:*?"<>|#%]/g, "_");
       st.className = "wait"; st.textContent = `Putting ${name} in OneDrive...`;
       const token = await getToken(); if (!token) return;
-      const ex = await fetch(fileUrl(name), { method: "HEAD", headers: { Authorization: "Bearer " + token } }).catch(() => null);
+      const ex = await fetch(String(fileUrl(name)).replace(/:\/content$/, ":") + "?$select=id", { headers: { Authorization: "Bearer " + token }, cache: "no-store" }).catch(() => null);
       if (ex && ex.ok && !confirm(`${name} is already in the AOP folder. Replace it with this file?`)) { st.className = ""; st.textContent = ""; return; }
       const r = await fetch(fileUrl(name), { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, body: bytes });
       if (!r.ok) throw new Error("OneDrive upload failed (" + r.status + ")");
@@ -1595,7 +1595,7 @@ function aopEditor(P, AOP_DIR, opts) {
     try {
       const token = await getToken(); if (!token) return;
       const dest = `${AOP_ROOT}/${encodeURIComponent(S.name)}:/content`;
-      const ex = await fetch(dest, { method: "HEAD", headers: { Authorization: "Bearer " + token } }).catch(() => null);
+      const ex = await fetch(String(dest).replace(/:\/content$/, ":") + "?$select=id", { headers: { Authorization: "Bearer " + token }, cache: "no-store" }).catch(() => null);
       if (ex && ex.ok) { st.className = "err"; st.textContent = `🔒 ${S.name} is already a final AOP and final AOPs are locked - it was not changed. Give this WIP file another name (📥 Import it again under a new name) if it should be kept as well.`; return; }
       const hasWip = S.model && S.model.sections.some(sec => sec.head.some(h => /^\[WIP\]/.test(h)));
       if (!confirm(`Move ${S.name} to the AOP tile as a final AOP? Once moved it is locked (view and download only).` + (hasWip ? "\n\nThe [WIP] working columns are left out of the final AOP (kept in the WIP copy)." : "") + (S.model && window._wipToFinal && S.model.sections.some(sec => window._wipToFinal.isCcmWip(sec.head)) ? "\n\nThe final AOP is made in the final format (Rate, Budgeted / Consumed Qty, Expected Opening, Annual Consumption / Indent / Inventory Budget, Remark); the WIP copy keeps all its columns." : ""))) return;

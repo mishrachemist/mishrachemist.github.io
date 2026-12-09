@@ -883,7 +883,7 @@
       const name = nextAopName(res);
       const token = await getToken(); if (!token) return;
       const url = `${AOP_ROOT}/WIP/${encodeURIComponent(name)}:/content`;
-      const ex = await fetch(url, { method: "HEAD", headers: { Authorization: "Bearer " + token } }).catch(() => null);
+      const ex = await fetch(String(url).replace(/:\/content$/, ":") + "?$select=id", { headers: { Authorization: "Bearer " + token }, cache: "no-store" }).catch(() => null);
       if (ex && ex.ok && !confirm(`${name} is already in Next FY AOP (WIP). Make it again from these files? Changes saved in that file will be replaced.`)) { st.className = ""; st.textContent = ""; return; }
       const up = await fetch(url, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, body: buf });
       if (!up.ok) throw new Error("OneDrive upload failed (" + up.status + ")");
