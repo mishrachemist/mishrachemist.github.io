@@ -1,0 +1,22 @@
+# 09-Dec-2026 one-off, approved by the owner (removed again right after): the two release tags onto the
+# rewritten history (the session proxy may not write tags itself)
+name: One-off tags
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  tags:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: |
+          set -e
+          git cat-file -e 42d09b71916af602b6ed65ff66e9c82c968ea0b3^{commit}
+          git cat-file -e 4871b70d7f4f79d1a1864dbca4c45f359d28cf67^{commit}
+          git tag -f moltrix-erp-apk 42d09b71916af602b6ed65ff66e9c82c968ea0b3
+          git tag -f moltrix-notify 4871b70d7f4f79d1a1864dbca4c45f359d28cf67
+          git push -f origin refs/tags/moltrix-erp-apk refs/tags/moltrix-notify
+          git ls-remote origin 'refs/tags/*'
