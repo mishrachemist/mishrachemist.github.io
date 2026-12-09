@@ -33,9 +33,17 @@ var MOLTRIX = (function () {
   }
   function ensure() { if (props().getProperty('MOLTRIX_SETUP_V') !== SETUP_VERSION) setupTriggers(); }
 
+  // 09-Dec-2026: daily pause 09:00-12:00 India time - no sync is started. The row count is not noted in the pause,
+  // so at 12:00 the first look sees the new rows and starts the sync at once.
+  function quiet() {
+    var d = new Date(Date.now() + 330 * 60000), m = d.getUTCHours() * 60 + d.getUTCMinutes();
+    return m >= 9 * 60 && m < 12 * 60;
+  }
+
   // a new row in the inbox (MacroDroid -> doPost) -> start the sync now
   function watch() {
     ensure();
+    if (quiet()) return;
     var n = 0;
     SpreadsheetApp.getActive().getSheets().forEach(function (s) {
       if (!/^logins?$/i.test(s.getName())) n = Math.max(n, s.getLastRow());   // the inbox = the sheet with the most rows
@@ -46,7 +54,7 @@ var MOLTRIX = (function () {
     if (n > last && last > 0) syncNow(true);   // the very first run only remembers the count
   }
 
-  function hourly() { ensure(); syncNow(false); }
+  function hourly() { ensure(); if (quiet()) return; syncNow(false); }
   function setup() { setupTriggers(); watch(); syncNow(false); }
 
   return { version: SETUP_VERSION, syncNow: syncNow, watch: watch, hourly: hourly, setup: setup };

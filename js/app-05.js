@@ -1093,9 +1093,17 @@ function waLastSlotTime(now) {   // the latest fixed time that has already passe
   waSlotList().forEach(v => { const d = new Date(now); d.setHours(v[0], v[1], 0, 0); let t = d.getTime(); if (t > now) t -= 86400000; if (t > best) best = t; });
   return best;
 }
+// 09-Dec-2026: daily pause 09:00-12:00 (India time) - no automatic sync (cloud, real-time or scheduled) in this window;
+// 📥 Fetch WhatsApp by hand still works. Messages that came in the pause are fetched at 12:00.
+// The same window is in the cloud workflow (moltrix-wa-sync.yml) and formats/Moltrix_WA_Core.js.
+const WA_QUIET_FROM = 9 * 60, WA_QUIET_TO = 12 * 60;   // minutes of the day, India time
+function waQuietNow(now) {
+  const d = new Date((now || Date.now()) + 330 * 60000), m = d.getUTCHours() * 60 + d.getUTCMinutes();
+  return m >= WA_QUIET_FROM && m < WA_QUIET_TO;
+}
 function waNextSlotTime(now) {
   now = now || Date.now(); let best = Infinity;
-  waSlotList().forEach(v => { const d = new Date(now); d.setHours(v[0], v[1], 0, 0); let t = d.getTime(); if (t <= now) t += 86400000; if (t < best) best = t; });
+  waSlotList().forEach(v => { const d = new Date(now); d.setHours(v[0], v[1], 0, 0); let t = d.getTime(); if (t <= now) t += 86400000; if (!waQuietNow(t) && t < best) best = t; });
   return best;
 }
 // ☁️ Cloud auto sync ON/OFF (24-Nov-2026): "waCloudOff" = "1" travels to OneDrive with the WhatsApp state
@@ -1120,7 +1128,8 @@ function waSlotShowInfo() {
   if (!waSlotOn()) { el.textContent = uiT("Scheduled sync is off on this device."); return; }
   const nx = new Date(waNextSlotTime());
   el.textContent = uiT("Next scheduled sync: ") + nx.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) +
-    uiT(nx.toDateString() === new Date().toDateString() ? " today" : " tomorrow") + (waCloudOn() ? uiT(" (cloud)") : "");
+    uiT(nx.toDateString() === new Date().toDateString() ? " today" : " tomorrow") + (waCloudOn() ? uiT(" (cloud)") : "") +
+    "\n" + uiT("Paused every day 09:00-12:00 (📥 Fetch WhatsApp still works).");
 }
 
 function waAutoReason(now, forced) {   // "" = go ahead, otherwise the reason it is not running now
@@ -1130,6 +1139,7 @@ function waAutoReason(now, forced) {   // "" = go ahead, otherwise the reason it
   const c = waInboxCfg(); if (!c.url || !c.token) return "inbox not set up";
   if (waInboxBusy || waAutoRun) return "busy";
   if (navigator.onLine === false) return "offline";
+  if (waQuietNow(now)) return "paused 09:00-12:00";
   if (forced) return "";   // opened by MacroDroid with ?autofetch=1: run now
   const slotDue = waSlotOn() && waLastSlotTime(now) > waAutoLastAt();
   if (!slotDue) return waSlotOn() ? "not due" : "off";

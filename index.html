@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://get.geojs.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "f9c0de7324"; const APP_BUILT = "2026.12.09.1127";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "ee4c8896b0"; const APP_BUILT = "2026.12.09.1141";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -873,7 +873,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
                   <li><b>MacroDroid</b> (Play Store) on the Android phone that is in the WhatsApp groups: download the <a href="./formats/WA_Inbox_MacroDroid.macro" download style="color:var(--gold);font-weight:700;">📥 MacroDroid macro</a> and import it in MacroDroid. Then open the macro and change 3 things: <b>Trigger</b> (Notification received - WhatsApp) → title = your group names, separated by <b>|</b> (e.g. <i>Group A|Group B</i>); <b>HTTP Request</b> → URL = your Web app URL; parameter <b>token</b> = your TOKEN. Allow MacroDroid to read notifications.</li>
                   <li><b>WhatsApp:</b> keep notifications of those groups ON (not muted) and keep the phone on / connected.</li>
                   <li><b>This app:</b> tap the button below and enter the same Web app URL and TOKEN (last row: 0). Then Production → <b>📥 Fetch WhatsApp</b>.</li>
-                  <li><b>Scheduled sync:</b> Production Update → <b>🕗 Scheduled sync at fixed times</b> (every hour). The cloud fetches at those times, even when the app is closed and the PC is off (the phone must be on - MacroDroid puts each WhatsApp message in the Inbox). For a real-time sync (1-2 minutes after each WhatsApp message) add <a href="./formats/Moltrix_Hourly_Sync.gs" class="codeCopyLink" style="color:var(--gold);font-weight:700;">📋 Moltrix_Hourly_Sync.gs</a> at the end of the WA Inbox Apps Script and run moltrixSetupRealtime once (steps at the top of the file).</li>
+                  <li><b>Scheduled sync:</b> Production Update → <b>🕗 Scheduled sync at fixed times</b> (every hour, paused daily 09:00-12:00). The cloud fetches at those times, even when the app is closed and the PC is off (the phone must be on - MacroDroid puts each WhatsApp message in the Inbox). For a real-time sync (1-2 minutes after each WhatsApp message) add <a href="./formats/Moltrix_Hourly_Sync.gs" class="codeCopyLink" style="color:var(--gold);font-weight:700;">📋 Moltrix_Hourly_Sync.gs</a> at the end of the WA Inbox Apps Script and run moltrixSetupRealtime once (steps at the top of the file).</li>
                 </ol>
                               </details>
               <div class="btnRow">
@@ -2120,7 +2120,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
               <input type="text" id="waSlotTimes" placeholder="every hour" style="flex:1;margin:0;">
               <button class="secondary" id="waSlotSave" type="button" style="width:auto;margin:0;">💾 Save times</button>
             </div>
-            <div id="waSlotInfo" style="font-size:12px;opacity:.75;margin-top:2px;"></div>
+            <div id="waSlotInfo" style="font-size:12px;opacity:.75;margin-top:2px;white-space:pre-line;"></div>
             <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:10px;cursor:pointer;">
               <input type="checkbox" id="waPushToggle" style="width:auto;margin:0;"> 🔔 Notify this device when the cloud sync saves something
             </label>
@@ -3204,11 +3204,11 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   </div>
 </div>
 
-<script src="js/app-01.js?v=5d294ffb73"></script>
+<script src="js/app-01.js?v=a06e0b09fd"></script>
 <script src="js/app-02.js?v=5e524f8f53"></script>
 <script src="js/app-03.js?v=040e2a6392"></script>
 <script src="js/app-04.js?v=e05ef5cc1b"></script>
-<script src="js/app-05.js?v=619f70a153"></script>
+<script src="js/app-05.js?v=b6ea923966"></script>
 <script src="js/app-06.js?v=d38fe74552"></script>
 <script src="js/app-07.js?v=07e11d08b9"></script>
 <script src="js/app-08.js?v=75d91ccb3c"></script>

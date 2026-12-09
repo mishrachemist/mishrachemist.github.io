@@ -164,7 +164,7 @@ function uiHiDict() {
       "चालू - ऐप बंद हो और पीसी बंद हो तब भी WhatsApp इनबॉक्स के मैसेज Excel में जाते हैं। फ़ोन चालू होना चाहिए: MacroDroid ही मैसेज इनबॉक्स में डालता है।",
     "OFF - only 📥 Fetch WhatsApp in the app saves the messages.": "बंद - मैसेज केवल ऐप में 📥 Fetch WhatsApp दबाने पर सेव होंगे।",
     "Scheduled sync is off on this device.": "इस डिवाइस पर तय समय वाला सिंक बंद है।", "Next scheduled sync: ": "अगला तय सिंक: ",
-    " today": " आज", " tomorrow": " कल", " (cloud)": " (क्लाउड)",
+    " today": " आज", " tomorrow": " कल", " (cloud)": " (क्लाउड)", "Paused every day 09:00-12:00 (📥 Fetch WhatsApp still works).": "हर दिन 09:00-12:00 रुका रहता है (📥 Fetch WhatsApp चलता है)।",
     "✅ All": "✅ सभी", "⬜ None": "⬜ कोई नहीं", "💾 Save": "💾 सेव करें", "Close": "बंद करें", "Saving...": "सेव हो रहा है...",
     "✅ Saved - it applies the next time this account opens the app.": "✅ सेव हो गया - यह अकाउंट अगली बार ऐप खोलेगा तब लागू होगा।",
     "Tiles this account can open": "यह अकाउंट कौन-सी टाइल खोल सकता है", "🚫 Remove": "🚫 हटाएँ", "since": "से", "all tiles": "सभी टाइल",
