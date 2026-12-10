@@ -168,6 +168,7 @@
       case "read_document": return readDocument(String(a.name || ""), +a.part || 1);
       case "sheet_stats": return sheetStats(a);
       case "get_iso": return getIso(String(a.record || "all"), String(a.status || ""));
+      case "app_features": return appFeatures(String(a.query || ""));
     }
     return { error: "unknown tool " + name };
   }
@@ -865,6 +866,25 @@
     if (!Object.keys(out).length) return { error: "record: ncr, calibration, vendor, objectives, audit_9001, audit_17025 or all" };
     out.records_on = "this phone (the app's ISO 9001 screens)";
     return out;
+  }
+
+  /* ---------- app_features: what Moltrix itself has (its screens, what each screen offers, its help notes), so
+     questions about the app or ideas to improve it are answered from the app, not from general knowledge ---------- */
+  function appFeatures(query) {
+    let idx = [];
+    try { if (typeof buildQueryIndex === "function") { if (typeof _qIndex !== "undefined" && _qIndex) idx = _qIndex; else idx = buildQueryIndex() || []; } } catch (e) {}
+    if (!Array.isArray(idx) || !idx.length) { try { idx = (searchApp("report") || []).map(r => r.e); } catch (e) {} }
+    const screens = idx.filter(e => e.kind === "section"), faq = idx.filter(e => e.kind === "faq");
+    const outside = "Outside the app screens: the Telegram bot (all reports as PDF / JPG, a daily summary, off-spec heat alerts checked every hour, other users only if the owner approves them) and Kashvi (answers, reports, entries, standards / SOP / ISO records, documents, web search, photos and files).";
+    if (!query.trim()) {
+      return { screens: screens.map(e => e.title).filter((t, i, a) => a.indexOf(t) === i).join(" | ").slice(0, 3800),
+        help_notes: faq.map(f => f.title), also: outside, how: "ask app_features again with a topic (e.g. 'export Excel', 'alerts') to see what the matching screens offer" };
+    }
+    const toks = words(query), need = Math.max(1, Math.ceil(toks.length / 2));   // at least half the key words
+    const hits = screens.concat(faq).map(e => ({ e, n: hitsIn(e.title + " " + e.text + " " + (e.extra || ""), toks), s: hitsIn(e.title + " " + e.text + " " + (e.extra || ""), toks) + hitsIn(e.title, toks) * 2 })).filter(x => x.n >= need)
+      .sort((a, b) => b.s - a.s).slice(0, 5)
+      .map(x => ({ screen: x.e.kind === "faq" ? "help: " + x.e.title : x.e.title, open_with: x.e.go ? x.e.go + (x.e.sub ? "/" + x.e.sub[1] : "") : undefined, offers: passage(x.e.text + (x.e.extra ? " · " + x.e.extra : ""), query, 600) }));
+    return { query, found: hits.length ? hits : "NOT FOUND in the app's screens", also: outside };
   }
 
   window.kashviAI = ask;
