@@ -459,7 +459,7 @@
 (function pageAnim() {
   const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   function number(sb) { let i = 0; sb.querySelectorAll(":scope > .navItem").forEach(b => { b.style.setProperty("--ti", Math.min(i++, 20)); }); }
-  document.querySelectorAll("#mainSidebar, .sidebar.subNav").forEach(sb => {
+  document.querySelectorAll("#mainSidebar, .sidebar.subGrid").forEach(sb => {
     number(sb);
     new MutationObserver(() => number(sb)).observe(sb, { childList: true });
   });

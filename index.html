@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://get.geojs.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "31f103faf7"; const APP_BUILT = "2026.12.10.1915";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "c06ba8f05b"; const APP_BUILT = "2026.12.10.1931";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -221,9 +221,9 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   api.autoTable = wrapped;
 };
 </script>
-<link rel="stylesheet" href="css/app-1.css?v=f434b642c4">
+<link rel="stylesheet" href="css/app-1.css?v=b11251e853">
 
-<link rel="stylesheet" href="css/app-2.css?v=26a34b2e09">
+<link rel="stylesheet" href="css/app-2.css?v=9fc14ea840">
 <link rel="stylesheet" href="css/sheet.css?v=5674a841f3">
 <link rel="stylesheet" href="css/notes.css?v=18ace55621">
 </head>
@@ -764,7 +764,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 
           <div id="getStartedCaption" style="font-size:13px;opacity:.85;margin:0 4px 10px;">🚀 Get Started</div>
 
-          <div class="sidebar subNav" id="getStartedSubNav">
+          <div class="sidebar subGrid" id="getStartedSubNav">
             <button class="navItem" data-subgs="signature"><span class="navIcon">✍️</span> Signature</button>
             <button class="navItem" data-subgs="company"><span class="navIcon">🏢</span> Company Details</button>
             <button class="navItem" data-subgs="formats"><span class="navIcon">📦</span> Excel Formats</button>
@@ -966,7 +966,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 
         <div class="sectionPanel hidden" id="section-dashboard">
 
-          <div class="sidebar subNav" id="dashboardSubNav">
+          <div class="sidebar subGrid" id="dashboardSubNav">
             <button class="navItem" data-subdash="daily"><span class="navIcon">📅</span> Daily Summary</button>
             <button class="navItem" data-subdash="period"><span class="navIcon">📊</span> Period Summary</button>
             <button class="navItem" data-subdash="mom"><span class="navIcon">📈</span> Month-over-Month</button>
@@ -1091,7 +1091,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
         </div>
 
         <div class="sectionPanel hidden ownerOnly" id="section-aop">
-          <div class="sidebar subNav" id="aopSubNav">
+          <div class="sidebar subGrid" id="aopSubNav">
             <button class="navItem" data-subaop="app"><span class="navIcon">📑</span> AOP</button>
             <button class="navItem" data-subaop="vs"><span class="navIcon">📊</span> AOP vs Indent</button>
             <button class="navItem" data-subaop="next"><span class="navIcon">🛠️</span> Next FY AOP (WIP)</button>
@@ -1312,7 +1312,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
           .psvHistRow button{ width:auto !important; padding:5px 10px !important; font-size:12.5px !important; min-height:0 !important; }
         </style>
         <div class="sectionPanel hidden" id="section-stock">
-          <div class="sidebar subNav" id="stockSubNav">
+          <div class="sidebar subGrid" id="stockSubNav">
             <button class="navItem" data-substock="rm"><span class="navIcon">📦</span> Raw Material Stock</button>
             <button class="navItem" data-substock="psv"><span class="navIcon">📝</span> Physical Stock Verification</button>
             <button class="navItem" data-substock="lot"><span class="navIcon">📐</span> Stock Lot Calculator</button>
@@ -1574,7 +1574,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
         </div>
 
         <div class="sectionPanel hidden" id="section-erpprod">
-          <div class="sidebar subNav" id="erpSubNav">
+          <div class="sidebar subGrid" id="erpSubNav">
             <button class="navItem" data-suberp="prod"><span class="navIcon">📥</span> ERP Prod Download</button>
             <button class="navItem" data-suberp="entry"><span class="navIcon">🧾</span> ERP Entry</button>
             <button class="navItem" data-suberp="indreq"><span class="navIcon">🛒</span> Indent / Requisition</button>
@@ -1911,7 +1911,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 
         <div class="sectionPanel hidden" id="section-trends">
 
-          <div class="sidebar subNav" id="trendsSubNav">
+          <div class="sidebar subGrid" id="trendsSubNav">
             <button class="navItem" data-subtrend="linechart"><span class="navIcon">📉</span> Trend Charts</button>
             <button class="navItem" data-subtrend="pie"><span class="navIcon">🥧</span> Composition Breakdown</button>
             <button class="navItem" data-subtrend="sizewise"><span class="navIcon">📏</span> Size-wise Breakdown</button>
@@ -2033,7 +2033,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 
         <div class="sectionPanel hidden" id="section-whatsapp">
 
-          <div class="sidebar subNav" id="whatsappSubNav">
+          <div class="sidebar subGrid" id="whatsappSubNav">
             <button class="navItem" data-subwhatsapp="update"><span class="navIcon">📋</span> Production Update</button>
             <button class="navItem" data-subwhatsapp="hotout"><span class="navIcon">🔥</span> Hot Out Entry</button>
             <button class="navItem" data-subwhatsapp="rhf"><span class="navIcon">🧱</span> RHF Billets Entry</button>
@@ -2302,7 +2302,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 
         <div class="sectionPanel hidden" id="section-reports">
 
-          <div class="sidebar subNav" id="reportsSubNav">
+          <div class="sidebar subGrid" id="reportsSubNav">
             <button class="navItem" data-subreport="logsheet"><span class="navIcon">📋</span> Logsheet PDF</button>
             <button class="navItem" data-subreport="billetstock"><span class="navIcon">📦</span> Billet Stock Format</button>
             <button class="navItem" data-subreport="billetcum"><span class="navIcon">🧮</span> Billet Cum Report</button>
@@ -2476,7 +2476,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
           </div>
 
           <div class="sub-sectionPanel hidden" id="subreport-simn">
-          <div class="sidebar subNav" id="simnSubNav">
+          <div class="sidebar subGrid" id="simnSubNav">
             <button class="navItem" data-simn="quarter"><span class="navIcon">📊</span> PO vs Actual &amp; Raw Data</button>
             <button class="navItem" data-simn="monthly"><span class="navIcon">⚖️</span> Monthly Weight &amp; Average</button>
           </div>
@@ -2657,7 +2657,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 
         <div class="sectionPanel hidden" id="section-iso9001">
 
-          <div class="sidebar subNav" id="iso9001SubNav">
+          <div class="sidebar subGrid" id="iso9001SubNav">
             <button class="navItem" data-subiso="ncr"><span class="navIcon">⚠️</span> NCR / CAPA Log</button>
             <button class="navItem" data-subiso="calibration"><span class="navIcon">🛠️</span> Calibration Log</button>
             <button class="navItem" data-subiso="vendor"><span class="navIcon">🤝</span> Vendor Rating</button>
@@ -2986,7 +2986,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
           <div class="rkTicker hidden" id="rkTicker" role="marquee" aria-label="वैश्विक जोखिम समीक्षा">
             <div class="rkWin"><div class="rkRun" id="rkRun"></div></div>
           </div>
-          <div class="sidebar subNav" id="marketSubNav">
+          <div class="sidebar subGrid" id="marketSubNav">
             <button class="navItem" data-submkt="ind"><span class="navIcon"><img class="mkFlag" alt="India" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 40'%3E%3Crect width='60' height='40' fill='%23fff'/%3E%3Crect width='60' height='13.34' fill='%23FF9933'/%3E%3Crect y='26.66' width='60' height='13.34' fill='%23138808'/%3E %3Ccircle cx='30' cy='20' r='5.6' fill='none' stroke='%23000080' stroke-width='0.9'/%3E%3Cg stroke='%23000080' stroke-width='0.45'%3E%3Cline x1='30' y1='20' x2='35.40' y2='20.00'/%3E%3Cline x1='30' y1='20' x2='35.22' y2='21.40'/%3E%3Cline x1='30' y1='20' x2='34.68' y2='22.70'/%3E%3Cline x1='30' y1='20' x2='33.82' y2='23.82'/%3E%3Cline x1='30' y1='20' x2='32.70' y2='24.68'/%3E%3Cline x1='30' y1='20' x2='31.40' y2='25.22'/%3E%3Cline x1='30' y1='20' x2='30.00' y2='25.40'/%3E%3Cline x1='30' y1='20' x2='28.60' y2='25.22'/%3E%3Cline x1='30' y1='20' x2='27.30' y2='24.68'/%3E%3Cline x1='30' y1='20' x2='26.18' y2='23.82'/%3E%3Cline x1='30' y1='20' x2='25.32' y2='22.70'/%3E%3Cline x1='30' y1='20' x2='24.78' y2='21.40'/%3E%3Cline x1='30' y1='20' x2='24.60' y2='20.00'/%3E%3Cline x1='30' y1='20' x2='24.78' y2='18.60'/%3E%3Cline x1='30' y1='20' x2='25.32' y2='17.30'/%3E%3Cline x1='30' y1='20' x2='26.18' y2='16.18'/%3E%3Cline x1='30' y1='20' x2='27.30' y2='15.32'/%3E%3Cline x1='30' y1='20' x2='28.60' y2='14.78'/%3E%3Cline x1='30' y1='20' x2='30.00' y2='14.60'/%3E%3Cline x1='30' y1='20' x2='31.40' y2='14.78'/%3E%3Cline x1='30' y1='20' x2='32.70' y2='15.32'/%3E%3Cline x1='30' y1='20' x2='33.82' y2='16.18'/%3E%3Cline x1='30' y1='20' x2='34.68' y2='17.30'/%3E%3Cline x1='30' y1='20' x2='35.22' y2='18.60'/%3E%3C/g%3E%3Ccircle cx='30' cy='20' r='1.1' fill='%23000080'/%3E%3C/svg%3E"></span> IND MKT</button>
             <button class="navItem" data-submkt="us"><span class="navIcon"><img class="mkFlag" alt="USA" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 76 40'%3E%3Crect width='76' height='40' fill='%23fff'/%3E%3Crect y='0.000' width='76' height='3.077' fill='%23B22234'/%3E%3Crect y='6.154' width='76' height='3.077' fill='%23B22234'/%3E%3Crect y='12.308' width='76' height='3.077' fill='%23B22234'/%3E%3Crect y='18.462' width='76' height='3.077' fill='%23B22234'/%3E%3Crect y='24.615' width='76' height='3.077' fill='%23B22234'/%3E%3Crect y='30.769' width='76' height='3.077' fill='%23B22234'/%3E%3Crect y='36.923' width='76' height='3.077' fill='%23B22234'/%3E%3Crect width='30.4' height='21.54' fill='%233C3B6E'/%3E%3Cg fill='%23fff'%3E%3Ccircle cx='2.6' cy='2.4' r='0.8'/%3E%3Ccircle cx='7.6' cy='2.4' r='0.8'/%3E%3Ccircle cx='12.6' cy='2.4' r='0.8'/%3E%3Ccircle cx='17.6' cy='2.4' r='0.8'/%3E%3Ccircle cx='22.6' cy='2.4' r='0.8'/%3E%3Ccircle cx='27.6' cy='2.4' r='0.8'/%3E%3Ccircle cx='5.1' cy='5.0' r='0.8'/%3E%3Ccircle cx='10.1' cy='5.0' r='0.8'/%3E%3Ccircle cx='15.1' cy='5.0' r='0.8'/%3E%3Ccircle cx='20.1' cy='5.0' r='0.8'/%3E%3Ccircle cx='25.1' cy='5.0' r='0.8'/%3E%3Ccircle cx='2.6' cy='7.6' r='0.8'/%3E%3Ccircle cx='7.6' cy='7.6' r='0.8'/%3E%3Ccircle cx='12.6' cy='7.6' r='0.8'/%3E%3Ccircle cx='17.6' cy='7.6' r='0.8'/%3E%3Ccircle cx='22.6' cy='7.6' r='0.8'/%3E%3Ccircle cx='27.6' cy='7.6' r='0.8'/%3E%3Ccircle cx='5.1' cy='10.2' r='0.8'/%3E%3Ccircle cx='10.1' cy='10.2' r='0.8'/%3E%3Ccircle cx='15.1' cy='10.2' r='0.8'/%3E%3Ccircle cx='20.1' cy='10.2' r='0.8'/%3E%3Ccircle cx='25.1' cy='10.2' r='0.8'/%3E%3Ccircle cx='2.6' cy='12.8' r='0.8'/%3E%3Ccircle cx='7.6' cy='12.8' r='0.8'/%3E%3Ccircle cx='12.6' cy='12.8' r='0.8'/%3E%3Ccircle cx='17.6' cy='12.8' r='0.8'/%3E%3Ccircle cx='22.6' cy='12.8' r='0.8'/%3E%3Ccircle cx='27.6' cy='12.8' r='0.8'/%3E%3Ccircle cx='5.1' cy='15.4' r='0.8'/%3E%3Ccircle cx='10.1' cy='15.4' r='0.8'/%3E%3Ccircle cx='15.1' cy='15.4' r='0.8'/%3E%3Ccircle cx='20.1' cy='15.4' r='0.8'/%3E%3Ccircle cx='25.1' cy='15.4' r='0.8'/%3E%3Ccircle cx='2.6' cy='18.0' r='0.8'/%3E%3Ccircle cx='7.6' cy='18.0' r='0.8'/%3E%3Ccircle cx='12.6' cy='18.0' r='0.8'/%3E%3Ccircle cx='17.6' cy='18.0' r='0.8'/%3E%3Ccircle cx='22.6' cy='18.0' r='0.8'/%3E%3Ccircle cx='27.6' cy='18.0' r='0.8'/%3E%3Ccircle cx='5.1' cy='20.6' r='0.8'/%3E%3Ccircle cx='10.1' cy='20.6' r='0.8'/%3E%3Ccircle cx='15.1' cy='20.6' r='0.8'/%3E%3Ccircle cx='20.1' cy='20.6' r='0.8'/%3E%3Ccircle cx='25.1' cy='20.6' r='0.8'/%3E%3C/g%3E%3C/svg%3E"></span> US MKT</button>
             <button class="navItem" data-submkt="intra"><span class="navIcon"><img class="mkFlag" alt="Intraday" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 40'%3E%3Crect width='60' height='40' rx='4' fill='%230b1220'/%3E%3Cpath d='M33 4 L19 23 H28 L25 36 L41 15 H31 Z' fill='%23facc15' stroke='%23f59e0b' stroke-width='1.2' stroke-linejoin='round'/%3E%3C/svg%3E"></span> INTRADAY</button>
@@ -3033,7 +3033,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
         </div>
 
         <div class="sectionPanel hidden" id="section-element">
-          <div class="sidebar subNav" id="elementSubNav">
+          <div class="sidebar subGrid" id="elementSubNav">
             <button class="navItem" data-subelem="solution"><span class="navIcon">🧪</span> Solution Preparation</button>
             <button class="navItem" data-subelem="ptable"><span class="navIcon">🧩</span> Periodic Table</button>
             <button class="navItem" data-subelem="safety"><span class="navIcon">🦺</span> Safety Posters</button>
@@ -3205,7 +3205,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   </div>
 </div>
 
-<script src="js/app-01.js?v=3700e99416"></script>
+<script src="js/app-01.js?v=b04c8ecd8f"></script>
 <script src="js/app-02.js?v=5e524f8f53"></script>
 <script src="js/app-03.js?v=5622b14357"></script>
 <script src="js/app-04.js?v=e05ef5cc1b"></script>
@@ -3232,7 +3232,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 <script src="js/nav-drawer.js?v=ae0d7c34f2"></script>
 
 
-<script src="js/home-effects.js?v=2cf3e2e025"></script>
+<script src="js/home-effects.js?v=ed74c6f158"></script>
 
 <script src="js/iso-monthly-pack.js?v=36d49ccbb5"></script>
 <script src="js/sticky-sponge-iron.js?v=ad998a7ea8"></script>

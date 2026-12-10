@@ -222,13 +222,17 @@ body.erpPhone .irqPhoneOnlyBtn{ display:inline-flex; }
 .sidebar.grouped:not(.subNav) > .navGroupHead.hidden{ display:none; }
 #mainSidebar.grouped{ grid-auto-flow:row !important; }   /* no "dense" filling - a tile must stay under its own heading */
 .sidebar[data-ico="group"]:not(.subNav) > .navItem[data-grp="tools"] .navIcon{ background:#F5C4B3; color:#712B13; }
-/* Inner menu pages: big tiles like Home (icon above, name below) */
-.sidebar.subNav{ display:grid !important; grid-template-columns:repeat(auto-fill, minmax(104px, 1fr)) !important; gap:12px !important; }
-.sidebar.subNav > .navItem{ min-height:118px !important; padding:14px 8px !important; gap:10px !important; flex-direction:column !important; align-items:center !important; justify-content:center !important; }
-.sidebar.subNav[data-ico="classic"] > .navItem .navIcon, .sidebar.subNav:not([data-ico]) > .navItem .navIcon{ font-size:40px !important; line-height:1 !important; }
-.sidebar.subNav > .navItem .subLabel{ font-size:13px !important; font-weight:700; line-height:1.25 !important; text-align:center; }
-.sidebar.subNav[data-ico="cards"]{ grid-template-columns:repeat(2, minmax(0,1fr)) !important; }
-.sidebar.subNav[data-ico="cards"] > .navItem{ min-height:72px !important; flex-direction:row !important; justify-content:flex-start !important; }
+/* Inner menu pages (Reports, Dashboard, Trends ...): .sidebar.subGrid gets every Home tile rule - same box, same name below */
+.sidebar.subGrid > .navItem .navShort{ white-space:normal; text-overflow:clip; overflow:hidden; overflow-wrap:anywhere; line-height:1.2;
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; }
+.sidebar.subGrid[data-ico="cards"] > .navItem .navShort{ grid-row:1 / span 2; align-self:center; }
+/* Icons grow with their box (Home and inner pages): emoji ~half the box, line icons ~56% */
+html body .sidebar.sidebar[data-ico]:not([data-ico="cards"]) > .navItem{ container-type:inline-size; }   /* box = min(tile width, 96px) */
+html body .sidebar.sidebar[data-ico="classic"] > .navItem .navIcon,
+html body .sidebar.sidebar[data-ico="outline"] > .navItem .navIcon{ font-size:calc(min(100cqi, 96px) * .52); line-height:1; }
+html body .sidebar.sidebar[data-ico]:not([data-ico="classic"]):not([data-ico="outline"]):not([data-ico="cards"]) > .navItem .navIcon .navSvg{ width:56%; height:56%; }
+html body .sidebar.sidebar[data-ico]:not([data-ico="classic"]):not([data-ico="outline"]):not([data-ico="cards"]) > .navItem .navIcon.noSvg{ font-size:calc(min(100cqi, 96px) * .46); line-height:1; }
+html body .sidebar.sidebar[data-ico="cards"] > .navItem .navIcon.noSvg{ font-size:22px; line-height:1; }
 /* Header buttons: a bigger place to tap (the icon itself stays the same size) */
 #hamburgerBtn, #langCornerBtn, #notifBellBtn, #refreshCornerBtn{ min-width:40px; min-height:40px; }
 #hamburgerBtn::after, #langCornerBtn::after, #notifBellBtn::after, #refreshCornerBtn::after{ content:""; position:absolute; inset:-6px; }
