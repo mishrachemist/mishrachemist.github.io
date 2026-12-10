@@ -167,12 +167,30 @@ function renderSopList() {
 document.getElementById("sopSearch").addEventListener("input", renderSopList);
 renderSopList();
 // 09-Dec-2026: the SOP / WI list is no longer in the public website - it is in the owner's OneDrive app folder
-// (Apps / Moltrix / SOP / sop_list.json). The owner reads it with his own sign-in; a granted account gets it from the
-// access server (action "soplist"). A copy is kept on the device (Cache Storage) and used until OneDrive has a newer one.
+// (Apps / Moltrix / SOP / sop_list.json). The owner reads it with his own sign-in and hands a gzip copy to the access
+// server (SMS Access Apps Script, action "sopput") when it changed; a granted account gets it from there ("soplist"). A copy is kept on the device (Cache Storage) and used until OneDrive has a newer one.
 const SOP_ONEDRIVE = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/SOP/sop_list.json";
 const SOP_CACHE = "moltrix-sop-v1";
 async function sopCacheGet(key) { try { const c = await caches.open(SOP_CACHE); const r = await c.match(key); return r ? r.json() : null; } catch (e) { return null; } }
 async function sopCachePut(key, obj) { try { const c = await caches.open(SOP_CACHE); await c.put(key, new Response(JSON.stringify(obj), { headers: { "Content-Type": "application/json" } })); } catch (e) {} }
+async function sopGzB64(text) {   // text -> gzip -> base64
+  const buf = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+  let bin = ""; for (let i = 0; i < buf.length; i += 32768) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 32768));
+  return btoa(bin);
+}
+async function sopUnGzB64(b64) {   // base64 -> gunzip -> text
+  const bin = atob(b64), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+}
+// owner: give the access server a copy for the granted accounts whenever the OneDrive list changed (once per change)
+async function sopShare(tag, list) {
+  const k = "sopSharedTag:" + accountEmail(account);
+  try { if (localStorage.getItem(k) === tag) return; } catch (e) {}
+  try {
+    const j = await authCall({ action: "sopput", tag, gz: await sopGzB64(JSON.stringify(list)) });
+    if (j && j.ok) { try { localStorage.setItem(k, tag); } catch (e) {} }
+  } catch (e) {}
+}
 function sopShow(list) { SOP_LIST = Array.isArray(list) ? list : []; SOP_LOADED = true; _qIndex = null; renderSopList(); }
 async function sopFetchList() {
   const em = accountEmail(account), key = "/sop/" + encodeURIComponent(em) + ".json";
@@ -185,16 +203,17 @@ async function sopFetchList() {
     if (m.status === 404) throw new Error("SOP/sop_list.json is not in the OneDrive app folder");
     if (!m.ok) throw new Error("OneDrive " + m.status);
     const tag = (await m.json()).eTag || "";
-    if (cached && cached.tag === tag && Array.isArray(cached.list)) { if (!SOP_LOADED || !SOP_LIST.length) sopShow(cached.list); return; }
+    if (cached && cached.tag === tag && Array.isArray(cached.list)) { if (!SOP_LOADED || !SOP_LIST.length) sopShow(cached.list); sopShare(tag, cached.list); return; }
     const r = await fetch(SOP_ONEDRIVE + ":/content", { headers: H, cache: "no-store" });
     if (!r.ok) throw new Error("OneDrive " + r.status);
     const list = await r.json();
-    await sopCachePut(key, { tag, list }); sopShow(list);
+    await sopCachePut(key, { tag, list }); sopShow(list); sopShare(tag, list);
   } else {
     const j = await authCall({ action: "soplist", tag: (cached && cached.tag) || "" });
     if (j && j.ok && j.same && cached) { sopShow(cached.list); return; }
-    if (!j || !j.ok || !Array.isArray(j.list)) { if (cached) return; throw new Error((j && j.error) || "the SOP / WI list is not shared with this account yet"); }
-    await sopCachePut(key, { tag: j.tag || "", list: j.list }); sopShow(j.list);
+    const list = j && j.ok && j.gz ? JSON.parse(await sopUnGzB64(j.gz)) : (j && j.ok ? j.list : null);
+    if (!Array.isArray(list)) { if (cached) return; throw new Error((j && j.error) || "the SOP / WI list is not shared with this account yet"); }
+    await sopCachePut(key, { tag: j.tag || "", list }); sopShow(list);
   }
 }
 (function loadSopList(tries) {
