@@ -8,7 +8,7 @@
   "use strict";
   const LIBS = {
     XLSX: ["vendor/xlsx-0.20.3/xlsx.full.min.js"],
-    jspdf: ["vendor/jspdf-2.5.1/jspdf.umd.min.js", "vendor/jspdf-autotable-3.8.2/jspdf.plugin.autotable.min.js"],
+    jspdf: ["vendor/jspdf-4.2.1/jspdf.umd.min.js", "vendor/jspdf-autotable-5.0.9/jspdf.plugin.autotable.min.js"],
     Chart: ["vendor/chart.js-4.5.0/chart.umd.min.js"],
   };
   const after = { jspdf: () => { try { if (typeof window.mzZeroBlank === "function") window.mzZeroBlank(); } catch (e) {} } };

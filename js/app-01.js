@@ -312,6 +312,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "✨ New look: side menu in groups (Market & Tools together), bigger tiles inside each screen, bigger tap buttons, slim top strip on phone, Kashvi moves aside while you scroll; PDF reports now made with the newer jsPDF 4.2",
   "🛡️ Safer files: PDFs (e.g. calibration certificates) now open without running any script inside them, and Excel files are read with the fixed SheetJS 0.20.3",
   "📋 SOP / WI list is now kept in your OneDrive (Apps → Moltrix → SOP), not on the public website; granted accounts and your other sign-ins still see it; owner: 📥 Import SOP list for a new list",
   "🅰️ F&O and Intraday screeners: the best calls are marked A (A-grade) - phone notification only for A-grade calls (USA: 10/10); the F&O Log now reads every open call again",
