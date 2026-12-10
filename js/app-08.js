@@ -192,29 +192,30 @@ async function sopShare(tag, list) {
   } catch (e) {}
 }
 function sopShow(list) { SOP_LIST = Array.isArray(list) ? list : []; SOP_LOADED = true; _qIndex = null; renderSopList(); }
+async function sopFromServer(key, cached) {   // the access server's copy (owner shares it from his OneDrive)
+  const j = await authCall({ action: "soplist", tag: (cached && cached.tag) || "" });
+  if (j && j.ok && j.same && cached) { sopShow(cached.list); return; }
+  const list = j && j.ok && j.gz ? JSON.parse(await sopUnGzB64(j.gz)) : (j && j.ok ? j.list : null);
+  if (!Array.isArray(list)) { if (cached) return; throw new Error((j && j.error) || "the SOP / WI list is not shared with this account yet"); }
+  await sopCachePut(key, { tag: j.tag || "", list }); sopShow(list);
+}
 async function sopFetchList() {
   const em = accountEmail(account), key = "/sop/" + encodeURIComponent(em) + ".json";
   const cached = await sopCacheGet(key);
   if (cached && Array.isArray(cached.list) && !SOP_LIST.length) sopShow(cached.list);
-  if (accountRole(account) === "owner") {
-    const token = await getToken(); if (!token) return;
-    const H = { Authorization: "Bearer " + token };
-    const m = await fetch(SOP_ONEDRIVE + "?$select=eTag,lastModifiedDateTime", { headers: H, cache: "no-store" });
-    if (m.status === 404) throw new Error("SOP/sop_list.json is not in the OneDrive app folder");
-    if (!m.ok) throw new Error("OneDrive " + m.status);
-    const tag = (await m.json()).eTag || "";
-    if (cached && cached.tag === tag && Array.isArray(cached.list)) { if (!SOP_LOADED || !SOP_LIST.length) sopShow(cached.list); sopShare(tag, cached.list); return; }
-    const r = await fetch(SOP_ONEDRIVE + ":/content", { headers: H, cache: "no-store" });
-    if (!r.ok) throw new Error("OneDrive " + r.status);
-    const list = await r.json();
-    await sopCachePut(key, { tag, list }); sopShow(list); sopShare(tag, list);
-  } else {
-    const j = await authCall({ action: "soplist", tag: (cached && cached.tag) || "" });
-    if (j && j.ok && j.same && cached) { sopShow(cached.list); return; }
-    const list = j && j.ok && j.gz ? JSON.parse(await sopUnGzB64(j.gz)) : (j && j.ok ? j.list : null);
-    if (!Array.isArray(list)) { if (cached) return; throw new Error((j && j.error) || "the SOP / WI list is not shared with this account yet"); }
-    await sopCachePut(key, { tag: j.tag || "", list }); sopShow(list);
-  }
+  if (accountRole(account) !== "owner") return sopFromServer(key, cached);
+  const token = await getToken(); if (!token) return;
+  const H = { Authorization: "Bearer " + token };
+  const m = await fetch(SOP_ONEDRIVE + "?$select=eTag,lastModifiedDateTime", { headers: H, cache: "no-store" });
+  // 10-Dec-2026: an owner account whose own OneDrive has no SOP list (e.g. the gmail / hotmail sign-in) reads the server copy
+  if (m.status === 404) return sopFromServer(key, cached);
+  if (!m.ok) throw new Error("OneDrive " + m.status);
+  const tag = (await m.json()).eTag || "";
+  if (cached && cached.tag === tag && Array.isArray(cached.list)) { if (!SOP_LOADED || !SOP_LIST.length) sopShow(cached.list); sopShare(tag, cached.list); return; }
+  const r = await fetch(SOP_ONEDRIVE + ":/content", { headers: H, cache: "no-store" });
+  if (!r.ok) throw new Error("OneDrive " + r.status);
+  const list = await r.json();
+  await sopCachePut(key, { tag, list }); sopShow(list); sopShare(tag, list);
 }
 (function loadSopList(tries) {
   if (typeof account === "undefined" || !account) { setTimeout(() => loadSopList(tries), 2000); return; }   // after sign-in
