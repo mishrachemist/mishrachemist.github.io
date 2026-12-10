@@ -11,6 +11,8 @@
   let busy = false;
   let lastReportAt = 0;    // set when a PDF / JPG preview opens
   let closeAfter = false;  // a screen was opened for the user: close the chat after the answer so it can be seen
+  let pendingAttach = null; // a file attached with 📎, sent with the next question { name, text }
+  const attached = {};      // files attached in this session (name -> text), readable with read_document
 
   // ---------- the app's reports (same map as the cloud runner tools/bot-report.mjs) ----------
   const REPORTS = {
@@ -89,16 +91,19 @@
     // ERP work (03-Dec-2026): start an entry, explain a run's log, heats still pending - done with the app's own code, no model
     try { if (await erpLocal(question)) { busy = false; return; } }
     catch (e) { busy = false; say("⚠️ " + String(e && e.message || e).slice(0, 300), false); return; }
-    hist.push({ role: "user", content: question });
+    const att = pendingAttach; pendingAttach = null; showAttach();
+    hist.push({ role: "user", content: att ? attachNote(att) + "\n---\n" + question : question });
     const thinking = say("Thinking...", false);
     try {
       for (let round = 0; round < MAX_ROUNDS; round++) {
         const res = await brain();
         if (!res.ok) throw Object.assign(new Error(res.error || "no reply"), { soft: !res.limit });
         const m = res.message;
+        (res.steps || []).forEach(x => hist.push(x));   // the brain's own tools (web search, calculate), already done
         if (m.tool_calls && m.tool_calls.length) {
           hist.push({ role: "assistant", content: m.content || "", tool_calls: m.tool_calls });
           for (const c of m.tool_calls) {
+            if (res.done && res.done[c.id] != null) { hist.push({ role: "tool", tool_call_id: c.id, content: String(res.done[c.id]) }); continue; }
             let result;
             try { result = await runTool(c.function.name, JSON.parse(c.function.arguments || "{}")); }
             catch (e) { result = { error: String(e && e.message || e).slice(0, 300) }; }
@@ -128,6 +133,12 @@
     } finally { busy = false; }
   }
   function trimHistory() {   // keep the last few exchanges, starting at a user message
+    // the free AI counts every word sent each time: finished turns keep only short tool results, and an attached
+    // file only its first line (read_document still gives its text)
+    hist.forEach(m => {
+      if (m.role === "tool" && m.content.length > 700) m.content = m.content.slice(0, 700) + " …(cut - ask the tool again for more)";
+      if (m.role === "user" && /^Attached: /.test(m.content) && !/^[^\n]* - text not repeated/.test(m.content)) { const i = m.content.indexOf("\n---\n"); m.content = m.content.split("\n")[0] + " - text not repeated" + (i > 0 ? m.content.slice(i) : ""); }
+    });
     if (hist.length <= 16) return;
     let i = hist.length - 16; while (i < hist.length && hist[i].role !== "user") i++;
     hist = hist.slice(i);
@@ -153,6 +164,9 @@
       case "fill_form": return fillForm(String(a.screen || ""), a.values || {});
       case "press_button": return pressButton(String(a.screen || ""), String(a.button_id || ""));
       case "get_market": return getMarket();
+      case "search_knowledge": return searchKnowledge(String(a.query || ""));
+      case "read_document": return readDocument(String(a.name || ""), +a.part || 1);
+      case "sheet_stats": return sheetStats(a);
     }
     return { error: "unknown tool " + name };
   }
@@ -562,6 +576,259 @@
       _askChatTarget = "kashviChat"; ask(t.trim());
     });
   })();
+
+  /* ===================== knowledge (10-Dec-2026) =====================
+     search_knowledge looks in the app's own knowledge (Indian Standards, SOP / WI, help notes - the same index as the
+     app's search) and in the documents of the OneDrive folder "Kashvi" (PDF, Word, text, CSV, Excel). Their text is
+     read once and kept in this phone's cache (Cache Storage, per file version), so the next questions are quick. */
+  const KB_FOLDER = "Kashvi", GRAPH = "https://graph.microsoft.com/v1.0";
+  const KB_TYPES = /\.(pdf|docx|txt|md|csv|xlsx|xls)$/i;
+  const words = q => (typeof qTokens === "function" ? qTokens(q) : String(q).toLowerCase().split(/[^a-z0-9.%ऀ-ॿ]+/)).filter(w => w.length > 1);
+  // the parts of a text that match the question best, in their own order, up to max characters
+  function passage(text, query, max) {
+    const toks = words(query);
+    const parts = String(text).split(/\n+| · |(?<=[.;:])\s+(?=[A-Z0-9(])/).map(x => x.trim()).filter(Boolean);
+    if (!toks.length) return String(text).slice(0, max);
+    const scored = parts.map((p, i) => { const l = p.toLowerCase(); return { i, p, s: toks.reduce((a, t) => a + (l.includes(t) ? 1 : 0), 0) }; });
+    const pick = new Set(); let len = 0;
+    scored.filter(x => x.s > 0).sort((a, b) => b.s - a.s || a.i - b.i).some(x => {
+      [x.i - 1, x.i, x.i + 1].forEach(k => { if (k >= 0 && k < parts.length && !pick.has(k) && len < max) { pick.add(k); len += parts[k].length + 1; } });
+      return len >= max;
+    });
+    const out = [...pick].sort((a, b) => a - b).map(k => parts[k]).join("\n");
+    return (out || String(text).slice(0, max)).slice(0, max);
+  }
+  const hitsIn = (text, toks) => { const l = String(text).toLowerCase(); return toks.reduce((a, t) => a + (l.includes(t) ? 1 : 0), 0); };
+
+  let _kbList = null, _kbAt = 0;
+  async function kbFiles() {   // the folder's files (and one level of sub-folders), kept 5 minutes
+    if (_kbList && Date.now() - _kbAt < 300000) return _kbList;
+    const token = await getToken();
+    const list = async path => {
+      const r = await fetch(GRAPH + "/me/drive/root:/" + path.split("/").map(encodeURIComponent).join("/") + ":/children?$select=id,name,size,file,folder,eTag&$top=200", { headers: { Authorization: "Bearer " + token } });
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error("OneDrive error " + r.status);
+      return (await r.json()).value || [];
+    };
+    const top = await list(KB_FOLDER);
+    if (!top) { _kbList = []; _kbAt = Date.now(); return _kbList; }
+    let files = top.filter(f => f.file).map(f => Object.assign({ path: f.name }, f));
+    for (const d of top.filter(f => f.folder).slice(0, 10)) {
+      const sub = await list(KB_FOLDER + "/" + d.name) || [];
+      files = files.concat(sub.filter(f => f.file).map(f => Object.assign({ path: d.name + "/" + f.name }, f)));
+    }
+    _kbList = files.filter(f => KB_TYPES.test(f.name) && f.size < 25e6).slice(0, 80); _kbAt = Date.now();
+    return _kbList;
+  }
+  async function kbText(f) {   // a file's text: from the cache, or read now (and cached)
+    const key = "https://kashvi-kb.local/" + encodeURIComponent(f.id + "|" + f.eTag);
+    let cache = null; try { cache = await caches.open("kashvi-kb"); const hit = await cache.match(key); if (hit) return await hit.text(); } catch (e) {}
+    const token = await getToken();
+    const r = await fetch(GRAPH + "/me/drive/items/" + f.id + "/content", { headers: { Authorization: "Bearer " + token } });
+    if (!r.ok) throw new Error("could not open " + f.name + " (" + r.status + ")");
+    const text = (await fileText(f.name, await r.arrayBuffer(), f.id)).text || "";
+    try { if (cache && text) await cache.put(key, new Response(text)); } catch (e) {}
+    return text;
+  }
+  async function searchKnowledge(query) {
+    query = query.trim(); if (!query) return { error: "empty query" };
+    const toks = words(query), found = [];
+    if (typeof searchApp === "function") {
+      try {
+        const need = toks.length <= 2 ? toks.length : Math.ceil(toks.length * 0.6);   // most of the key words must be in it
+        searchApp(query).filter(r => r.e.kind !== "section" && hitsIn(r.e.title + " " + r.e.text + " " + (r.e.extra || ""), toks) >= need).slice(0, 3).forEach(r => {
+          const e = r.e, src = { std: "Indian Standard (Moltrix app)", sop: "SOP / WI (Moltrix app)", faq: "Moltrix app help" }[e.kind] || "Moltrix app";
+          const full = e.kind === "sop" && typeof SOP_LIST !== "undefined" && typeof sopPlainText === "function"
+            ? sopPlainText(SOP_LIST.find(x => x.id === e.sop) || {}) : e.text + (e.extra ? " · " + e.extra : "");
+          found.push({ source: src, title: e.title, text: passage(full, query, 1300) });
+        });
+      } catch (e) {}
+    }
+    let files = [], note = "";
+    try { files = await kbFiles(); } catch (e) { note = "OneDrive folder '" + KB_FOLDER + "' could not be read: " + e.message; }
+    if (!note && !files.length) note = "OneDrive folder '" + KB_FOLDER + "' is empty or missing - documents put there can be searched.";
+    const scored = [];
+    for (const f of files) {
+      let t = ""; try { t = await kbText(f); } catch (e) { continue; }
+      const s = hitsIn(f.path, toks) * 2 + hitsIn(t, toks);
+      if (s > 0) scored.push({ f, t, s });
+    }
+    scored.sort((a, b) => b.s - a.s).slice(0, 3).forEach(x => found.push({ source: "OneDrive " + KB_FOLDER + "/" + x.f.path, title: x.f.name, text: passage(x.t, query, 1300), parts: Math.ceil(x.t.length / 3500) }));
+    return { query, found: found.length ? found : "NOT FOUND", documents_in_folder: files.length, note: note || undefined };
+  }
+  async function readDocument(name, part) {
+    const n = name.toLowerCase().trim(); if (!n) return { error: "name needed" };
+    let text = null, title = name;
+    const ak = Object.keys(attached).find(k => k.toLowerCase() === n || k.toLowerCase().includes(n));
+    if (ak) { text = attached[ak]; title = ak; }
+    else {
+      const files = await kbFiles();
+      const f = files.find(x => x.name.toLowerCase() === n || x.path.toLowerCase() === n) || files.find(x => x.path.toLowerCase().includes(n));
+      if (!f) return { error: "NOT FOUND - no document named " + name };
+      text = await kbText(f); title = f.path;
+    }
+    const parts = Math.max(1, Math.ceil(text.length / 3500)); part = Math.min(Math.max(1, part), parts);
+    return { document: title, part, of_parts: parts, text: text.slice((part - 1) * 3500, part * 3500) || "(no text)" };
+  }
+
+  /* ---------- a file's text: PDF (pdf.js; pictures only -> read as pictures), Word, text, CSV, Excel, photo ---------- */
+  async function fileText(name, buf, driveId) {
+    const ext = (/\.([a-z0-9]+)$/i.exec(name) || [, ""])[1].toLowerCase();
+    if (/^(txt|md|csv)$/.test(ext)) return { text: new TextDecoder().decode(buf).slice(0, 400000) };
+    if (/^(xlsx|xls)$/.test(ext)) {
+      const wb = XLSX.read(new Uint8Array(buf), { type: "array" });
+      return { text: wb.SheetNames.slice(0, 6).map(sn => "Sheet " + sn + ":\n" + XLSX.utils.sheet_to_csv(wb.Sheets[sn], { blankrows: false }).split("\n").slice(0, 300).join("\n")).join("\n\n").slice(0, 400000) };
+    }
+    if (ext === "docx") return { text: await docxText(buf, driveId) };
+    if (ext === "pdf") {
+      const lib = await loadPdfJs();
+      const pdf = await lib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
+      const pages = [];
+      for (let i = 1; i <= Math.min(pdf.numPages, 80); i++) {
+        const c = await (await pdf.getPage(i)).getTextContent();
+        let line = "", lastY = null, out = [];
+        c.items.forEach(it => { const y = it.transform ? Math.round(it.transform[5]) : 0; if (lastY !== null && Math.abs(y - lastY) > 3) { out.push(line); line = ""; } line += (line && !/\s$/.test(line) ? " " : "") + it.str; lastY = y; });
+        out.push(line);
+        pages.push(out.join("\n").replace(/[ \t]+/g, " ").trim());
+      }
+      const text = pages.map((t, i) => t ? "[page " + (i + 1) + "]\n" + t : "").filter(Boolean).join("\n");
+      return { text, pdf, scanned: text.replace(/\[page \d+\]|\s/g, "").length < 30 * pages.length };   // almost no text: pictures of pages
+    }
+    throw new Error("this file type cannot be read: " + name);
+  }
+  async function docxText(buf, driveId) {
+    try {
+      const z = XLSX.CFB.read(new Uint8Array(buf), { type: "array" });
+      const e = XLSX.CFB.find(z, "word/document.xml") || XLSX.CFB.find(z, "/word/document.xml");
+      if (e && e.content) {
+        const xml = new TextDecoder().decode(e.content instanceof Uint8Array ? e.content : new Uint8Array(e.content));
+        return xml.replace(/<\/w:p>/g, "\n").replace(/<w:tab\/>/g, "\t").replace(/<\/w:tc>/g, " | ").replace(/<[^>]+>/g, "")
+          .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/\n{3,}/g, "\n\n").trim();
+      }
+    } catch (e) {}
+    if (!driveId) throw new Error("Word file could not be read");
+    const token = await getToken();   // OneDrive turns the Word file into a PDF
+    const r = await fetch(GRAPH + "/me/drive/items/" + driveId + "/content?format=pdf", { headers: { Authorization: "Bearer " + token } });
+    if (!r.ok) throw new Error("Word file could not be read (" + r.status + ")");
+    return (await fileText("x.pdf", await r.arrayBuffer())).text;
+  }
+  async function vision(images, question) {   // pictures -> their text, read by the brain's vision model
+    const token = await getToken();
+    const r = await fetch(BRAIN + "?kashvi=1", { method: "POST", body: JSON.stringify({ token, vision: 1, images, question: String(question || "").slice(0, 400) }) });
+    if (!r.ok) throw new Error("Kashvi's brain did not answer (" + r.status + ")");
+    const j = await r.json(); if (!j.ok) throw new Error(j.error || "picture not read");
+    return j.text;
+  }
+  const canvasJpeg = (cv, maxSide) => {
+    const k = Math.min(1, maxSide / Math.max(cv.width, cv.height));
+    if (k < 1) { const c2 = document.createElement("canvas"); c2.width = Math.round(cv.width * k); c2.height = Math.round(cv.height * k); c2.getContext("2d").drawImage(cv, 0, 0, c2.width, c2.height); cv = c2; }
+    return cv.toDataURL("image/jpeg", 0.85);
+  };
+  function imageJpeg(file) {
+    return new Promise((res, rej) => {
+      const img = new Image(); img.onload = () => { const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext("2d").drawImage(img, 0, 0); URL.revokeObjectURL(img.src); res(canvasJpeg(c, 1600)); };
+      img.onerror = () => rej(new Error("picture could not be opened")); img.src = URL.createObjectURL(file);
+    });
+  }
+  async function readAttachment(file) {
+    if (file.size > 25e6) throw new Error("file too large (max 25 MB)");
+    if (/^image\//.test(file.type) || /\.(jpe?g|png|webp|heic)$/i.test(file.name)) return { text: await vision([await imageJpeg(file)]), how: "picture" };
+    const r = await fileText(file.name, await file.arrayBuffer());
+    if (r.pdf && r.scanned) {   // a scanned PDF: read its first 3 pages as pictures
+      const imgs = [];
+      for (let i = 1; i <= Math.min(3, r.pdf.numPages); i++) {
+        const pg = await r.pdf.getPage(i), vp = pg.getViewport({ scale: 1 }), sc = Math.min(2, 1600 / Math.max(vp.width, vp.height));
+        const v2 = pg.getViewport({ scale: sc }), c = document.createElement("canvas"); c.width = v2.width; c.height = v2.height;
+        await pg.render({ canvasContext: c.getContext("2d"), viewport: v2 }).promise; imgs.push(canvasJpeg(c, 1600));
+      }
+      return { text: await vision(imgs), how: "scanned PDF, first " + imgs.length + " page(s) read as pictures" };
+    }
+    return { text: r.text, how: "text" };
+  }
+  function attachNote(a) {
+    const head = "Attached: " + a.name + " (" + a.how + ", " + a.text.length + " characters" + (a.text.length > 4000 ? "; this is part 1 - read_document gives the rest" : "") + ")";
+    return head + "\n" + a.text.slice(0, 4000);
+  }
+  function showAttach() {
+    const b = $("kashviAttach"); if (!b) return;
+    b.textContent = pendingAttach ? "📎✓" : "📎";
+    b.title = pendingAttach ? "Attached: " + pendingAttach.name + " (goes with your next question)" : "Attach a photo, PDF, Word, Excel or text file";
+  }
+  (function attachButton() {   // 📎 in Kashvi's chat box (photo / camera / PDF / Word / Excel / text)
+    const send = $("kashviSend"); if (!send || $("kashviAttach")) return;
+    const pick = document.createElement("input"); pick.type = "file"; pick.hidden = true;
+    pick.accept = "image/*,.pdf,.docx,.txt,.md,.csv,.xlsx,.xls";
+    const b = document.createElement("button"); b.id = "kashviAttach"; b.type = "button"; b.setAttribute("aria-label", "Attach a file");
+    b.style.cssText = "background:none;border:none;font-size:20px;cursor:pointer;padding:0 6px;";
+    send.parentNode.insertBefore(b, $("kashviMic") || send); send.parentNode.appendChild(pick); showAttach();
+    // only the owner's accounts use the AI brain: the 📎 shows only for them
+    const owner = () => { try { return !!account && typeof accountRole === "function" && accountRole(account) === "owner"; } catch (e) { return false; } };
+    const panel = $("kashviPanel"), vis = () => { b.style.display = owner() ? "" : "none"; };
+    vis(); if (panel) new MutationObserver(vis).observe(panel, { attributes: true, attributeFilter: ["class"] });
+    b.addEventListener("click", () => { if (pendingAttach) { pendingAttach = null; showAttach(); say("📎 Attachment removed.", false); return; } pick.value = ""; pick.click(); });
+    let reading = 0;
+    pick.addEventListener("change", async () => {
+      const f = pick.files && pick.files[0]; if (!f) return;
+      const my = ++reading;   // only the last picked file counts
+      const note = say("📎 " + f.name + " - reading...", false);
+      try {
+        const r = await readAttachment(f);
+        if (my !== reading) { note.remove(); return; }
+        if (!r.text || !r.text.trim()) throw new Error("no text found in it");
+        pendingAttach = { name: f.name, text: r.text.trim(), how: r.how }; attached[f.name] = pendingAttach.text; showAttach();
+        note.textContent = "📎 " + f.name + " is read (" + pendingAttach.text.length + " characters). Now ask your question about it.";
+        const inp = $("kashviInput"); if (inp) inp.focus();
+      } catch (e) { note.textContent = "⚠️ " + f.name + ": " + String(e && e.message || e).slice(0, 200); }
+    });
+  })();
+
+  /* ---------- sheet_stats: count / sum / average / min / max of a sheet range, with a filter and groups ---------- */
+  const colNum = L => String(L).toUpperCase().split("").reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0);
+  const colName = n => { let s = ""; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+  async function sheetStats(a) {
+    const [y, m0] = monthOf(String(a.month || "")); const w = await workbook(y, m0);
+    if (!w) return { error: "NOT FOUND - no Reports file for " + a.month };
+    const range = String(a.range || "").toUpperCase().replace(/\s/g, "");
+    const rm = /^([A-Z]{1,3})(\d{1,5}):([A-Z]{1,3})(\d{1,5})$/.exec(range); if (!rm) return { error: "range like A3:AH900" };
+    if (+rm[4] - +rm[2] > 3000) return { error: "max 3000 rows at a time" };
+    const v = await rangeValues(w.wb, String(a.sheet || ""), range);
+    if (v.length < 2) return { error: "NOT FOUND - no rows" };
+    const c0 = colNum(rm[1]), head = v[0].map((h, i) => String(h == null ? "" : h).replace(/\s+/g, " ").trim() || colName(c0 + i));
+    const colOf = x => {
+      x = String(x || "").trim(); if (!x) return -1;
+      if (/^[A-Z]{1,3}$/i.test(x) && colNum(x) >= c0 && colNum(x) < c0 + head.length) return colNum(x) - c0;
+      const l = x.toLowerCase(); let i = head.findIndex(h => h.toLowerCase() === l); if (i < 0) i = head.findIndex(h => h.toLowerCase().includes(l)); return i;
+    };
+    let rows = v.slice(1).filter(r => r.some(c => c !== "" && c != null));
+    if (a.where) {
+      const f = /^(.+?)\s*(>=|<=|!=|=|>|<|contains)\s*(.+)$/i.exec(String(a.where)); if (!f) return { error: "where like 'C > 0.12' or 'Grade = SAE 1008'" };
+      const ci = colOf(f[1]); if (ci < 0) return { error: "column not found: " + f[1] };
+      const op = f[2].toLowerCase(), want = f[3].trim().replace(/^['"]|['"]$/g, ""), wn = parseFloat(want);
+      rows = rows.filter(r => { const c = r[ci], n = typeof c === "number" ? c : parseFloat(c), sv = String(c == null ? "" : c).trim().toLowerCase();
+        if (op === "contains") return sv.includes(want.toLowerCase());
+        if (op === "=") return isNaN(wn) || isNaN(n) ? sv === want.toLowerCase() : n === wn;
+        if (op === "!=") return isNaN(wn) || isNaN(n) ? sv !== want.toLowerCase() : n !== wn;
+        if (isNaN(n) || isNaN(wn)) return false;
+        return op === ">" ? n > wn : op === "<" ? n < wn : op === ">=" ? n >= wn : n <= wn; });
+    }
+    let cols = (Array.isArray(a.columns) ? a.columns : []).map(colOf).filter(i => i >= 0);
+    if (!cols.length) cols = head.map((h, i) => i).filter(i => !/date/i.test(head[i]) && rows.some(r => typeof r[i] === "number"));
+    cols = cols.slice(0, 12);
+    const r4 = x => Math.round(x * 10000) / 10000;
+    const stat = (list, i) => { const ns = list.map(r => r[i]).filter(x => typeof x === "number"); if (!ns.length) return { count: 0 };
+      const sum = ns.reduce((p, q) => p + q, 0); return { count: ns.length, sum: r4(sum), avg: r4(sum / ns.length), min: r4(Math.min(...ns)), max: r4(Math.max(...ns)) }; };
+    const out = { file: w.path, sheet: a.sheet, range, rows_used: rows.length, where: a.where || undefined, columns: {} };
+    cols.forEach(i => { out.columns[colName(c0 + i) + " " + head[i]] = stat(rows, i); });
+    if (a.group_by) {
+      const gi = colOf(a.group_by); if (gi < 0) return { error: "group_by column not found: " + a.group_by };
+      const isDate = /date/i.test(head[gi]), key = c => typeof c === "number" && isDate && c > 40000 ? serialIso(c) : String(c == null || c === "" ? "(blank)" : c).trim();
+      const g = {}; rows.forEach(r => { (g[key(r[gi])] = g[key(r[gi])] || []).push(r); });
+      out.group_by = head[gi]; out.groups = Object.keys(g).slice(0, 40).map(k => { const o = { group: k, rows: g[k].length };
+        cols.slice(0, 4).forEach(i => { const s = stat(g[k], i); if (s.count) o[head[i]] = { sum: s.sum, avg: s.avg }; }); return o; });
+      if (Object.keys(g).length > 40) out.groups_note = Object.keys(g).length + " groups - first 40 shown";
+    }
+    return out;
+  }
 
   window.kashviAI = ask;
 })();

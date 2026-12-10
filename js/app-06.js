@@ -1481,7 +1481,8 @@ function openKashvi() {
   if (!chat.dataset.greeted) {
     chat.dataset.greeted = "1";
     _askChatTarget = "kashviChat";
-    askDataAppendMessage("Hi, I am Kashvi, how may I help you?\nAsk me anything about Moltrix - figures, any report, or an entry to fill (I ask before saving).", false);
+    askDataAppendMessage("Hi, I am Kashvi, how may I help you?\nAsk me anything about Moltrix - figures, any report, or an entry to fill (I ask before saving)." +
+      (account && typeof accountRole === "function" && accountRole(account) === "owner" ? "\nI can also search standards, SOPs and your documents (OneDrive folder \"Kashvi\"), look things up on the internet, and read a photo or file you attach with 📎." : ""), false);
     if (!account) askDataAppendMessage("You can ask me about Indian Standards and SOPs without signing in. Plant figures need sign-in.", false);
   }
   setTimeout(() => document.getElementById("kashviInput").focus(), 200);
