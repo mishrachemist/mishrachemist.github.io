@@ -275,6 +275,15 @@ async function answerAnyQuery(question) {
   new MutationObserver(ms => { if (ms.some(m => m.target === document.body || WATCH.has(m.target.id) || (m.target.contains && m.target.contains(document.getElementById("mainSidebar"))))) syncSoon(); })
     .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden"] });
   sync();
+  // 10-Dec-2026: while scrolling, Kashvi tucks to the screen edge (back 1.2 s after the scrolling stops)
+  let tuckT = 0;
+  document.addEventListener("scroll", () => {
+    if (fab.classList.contains("dragging") || document.body.classList.contains("askFabHidden")) return;
+    const r = fab.getBoundingClientRect();
+    document.body.classList.toggle("askFabLeft", r.left + r.width / 2 < innerWidth / 2);
+    document.body.classList.add("askFabTuck");
+    clearTimeout(tuckT); tuckT = setTimeout(() => document.body.classList.remove("askFabTuck"), 1200);
+  }, { capture: true, passive: true });
 })();
 
 /* ===================== INDIAN STANDARDS TAB ===================== */

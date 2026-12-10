@@ -60,7 +60,7 @@ function uiHiDict() {
     "Search": "खोजें", "Get Started": "शुरुआत करें", "File Location": "फ़ाइल लोकेशन", "Settings": "सेटिंग्स", "Download Android App": "एंड्रॉइड ऐप डाउनलोड करें", "Dark Mode": "डार्क मोड",
     "Theme Colour": "थीम रंग", "Icon Style": "आइकन स्टाइल", "Backup & Restore": "बैकअप और रिस्टोर", "Error Log": "एरर लॉग", "Home": "होम", "More": "और", "Fetch": "फ़ेच", "Fetching": "फ़ेच हो रहा",
     "★ Pinned": "★ पिन किए गए", "Production": "उत्पादन", "Quality": "गुणवत्ता", "Stock & Raw Material": "स्टॉक और कच्चा माल",
-    "Documents": "दस्तावेज़",
+    "Documents": "दस्तावेज़", "Market & Tools": "मार्केट और टूल्स",
     "Dashboard - Daily Summary": "डैशबोर्ड - दैनिक सारांश", "Dashboard - Period Summary": "डैशबोर्ड - अवधि सारांश",
     "Month-over-Month & Year-over-Year": "माह-दर-माह और वर्ष-दर-वर्ष", "Raw Material Stock Report": "कच्चा माल स्टॉक रिपोर्ट",
     "R.M Description": "आर.एम विवरण", "⚠️ Out of Spec Chemistry": "⚠️ आउट ऑफ स्पेक केमिस्ट्री",
@@ -312,6 +312,10 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "🛡️ Safer files: PDFs (e.g. calibration certificates) now open without running any script inside them, and Excel files are read with the fixed SheetJS 0.20.3",
+  "📋 SOP / WI list is now kept in your OneDrive (Apps → Moltrix → SOP), not on the public website; granted accounts and your other sign-ins still see it; owner: 📥 Import SOP list for a new list",
+  "🅰️ F&O and Intraday screeners: the best calls are marked A (A-grade) - phone notification only for A-grade calls (USA: 10/10); the F&O Log now reads every open call again",
+  "⏸️ WhatsApp auto sync pauses every day 09:00-12:00 (📥 Fetch WhatsApp still works); the messages of the pause are fetched at 12:00",
   "🔒 Fingerprint asked less often: a refresh within a minute does not ask again (slow network), and a Microsoft sign-in renewal waits until the app is unlocked",
   "🥇 Market: Gold and Silver tabs above the daily quote - rates by karat / purity in g, 10 g, 100 g, kg, ounce and tola, charts from 1 week to 10 years, 1 day / week / month / year change, MCX and Comex live rates and bullion news (updated every hour by the cloud sync)",
   "🔥 Crucibles in ONE monthly file: with 2-3 crucibles the file has Prod. / Strip Mill / BIS Doc sheets for each (Prod. B, Prod. C …); Daily Stock, Daily Prod Format and Monthly Prod add all crucibles. Heat messages (F-A/F-B/F-C) go to their crucible's sheet; Logsheet, Strip Mill, BIS Doc and out-of-spec reports cover all crucibles together; dashboards have a Crucible picker",
@@ -354,9 +358,12 @@ const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the n
   "⭐ Home tiles: the pin star in the corner is gone",
   "🎨 Clean theme: new embossed-paper look (mandala and diya pressed into the page), header in the same paper colour with an orange line; 🌙 Night mode = black, ☀️ Day mode = cream/white - Day / Night is now only for the Clean theme"
 ];
+// 10-Dec-2026: the popup follows the newest line itself (a new first line = shown once), so it can't get stuck on an
+// old version number again; "Version" shows the build date
+function changelogKey() { let h = 0; const t = CHANGELOG_ITEMS[0] || ""; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return "c" + (h >>> 0).toString(36); }
 function maybeShowChangelog() {
   const lastSeen = localStorage.getItem("changelogVersionSeen");
-  if (lastSeen === APP_VERSION) return; // already seen this version
+  if (lastSeen === changelogKey()) return; // already seen this note
   const overlay = document.createElement("div");
   overlay.className = "milestoneOverlay";
   overlay.innerHTML = `
@@ -364,14 +371,14 @@ function maybeShowChangelog() {
       <div class="milestoneEmoji" style="text-align:center;">✨</div>
       <div class="milestoneTitle" style="text-align:center;color:var(--gold);">What's New</div>
       <div style="font-size:14px;line-height:1.5;color:var(--ink);margin:4px 0 6px;">${CHANGELOG_ITEMS[0]}</div>
-      <div style="font-size:11px;color:var(--muted);margin:0 0 16px;">Version ${APP_VERSION}</div>
+      <div style="font-size:11px;color:var(--muted);margin:0 0 16px;">Version ${typeof APP_BUILT !== "undefined" && APP_BUILT ? APP_BUILT : APP_VERSION}</div>
       <button class="primary" id="changelogCloseBtn" style="width:100%;">Got it!</button>
     </div>
   `;
   document.body.appendChild(overlay);
   document.getElementById("changelogCloseBtn").addEventListener("click", () => {
     overlay.remove();
-    localStorage.setItem("changelogVersionSeen", APP_VERSION);
+    localStorage.setItem("changelogVersionSeen", changelogKey());
   });
 }
 
@@ -482,8 +489,9 @@ const NAV_GROUP = { dashboard: "prod", whatsapp: "prod", nextday: "prod", erppro
   smartsummary: "prod", whatif: "prod", heatwiseconsumption: "prod",
   outofspec: "qual", edgecrack: "qual", partyreports: "qual", iso9001: "qual", inwardqc: "qual",
   stock: "stock", rmdesc: "stock", debitnote: "stock",
-  reports: "docs", indstd: "docs", sopwi: "docs", askdata: "docs", element: "qual", marketdash: "prod", aop: "docs" };
-const NAV_GROUP_LABEL = { pinned: "★ Pinned", prod: "Production", qual: "Quality", stock: "Stock & Raw Material", docs: "Documents" };
+  reports: "docs", indstd: "docs", sopwi: "docs", askdata: "tools", element: "qual", marketdash: "tools", aop: "docs",
+  market: "tools", msheet: "tools", notes: "tools" };
+const NAV_GROUP_LABEL = { pinned: "★ Pinned", prod: "Production", qual: "Quality", stock: "Stock & Raw Material", docs: "Documents", tools: "Market & Tools" };
 const NAV_SUB = { dashboard: "Production overview", stock: "Billet & RM stock", rmdesc: "Raw material details",
   outofspec: "Chemistry out of spec", erpprod: "ERP production & ERP entry", debitnote: "SI debit notes", trends: "Trend charts",
   whatsapp: "WhatsApp / paste entry", heatwiseconsumption: "Consumption per heat", partyreports: "Party test certificates",
@@ -541,7 +549,7 @@ function setupNavIcons(root) {
     }
   });
   if (!root) {
-    ["pinned", "prod", "qual", "stock", "docs"].forEach(g => {
+    ["pinned", "prod", "qual", "stock", "docs", "tools"].forEach(g => {
       if (!sb.querySelector(`.navGroupHead[data-grp="${g}"]`)) {
         const h = document.createElement("div");
         h.className = "navGroupHead"; h.dataset.grp = g; h.dataset.enText = NAV_GROUP_LABEL[g]; h.textContent = uiT(NAV_GROUP_LABEL[g]);
@@ -556,9 +564,11 @@ function setupNavIcons(root) {
 function applyNavGroupOrder() {
   const sb = document.getElementById("mainSidebar");
   if (!sb) return;
-  const on = sb.dataset.ico === "sections";
+  // 10-Dec-2026: the home tiles are grouped under headings in every icon style except "Cards"
+  const on = sb.dataset.ico !== "cards";
+  sb.classList.toggle("grouped", on);
   const pinned = (typeof getPinnedSections === "function") ? getPinnedSections() : [];
-  const base = { pinned: 100, prod: 200, qual: 300, stock: 400, docs: 500 };
+  const base = { pinned: 100, prod: 200, qual: 300, stock: 400, docs: 500, tools: 600 };
   const items = Array.from(sb.querySelectorAll(":scope > .navItem"));
   items.forEach((btn, i) => {
     if (!on) { btn.style.order = ""; return; }

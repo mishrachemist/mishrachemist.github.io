@@ -2616,6 +2616,11 @@
     transition:opacity .4s, transform .4s;
   }
   #askFabBubble.gone{ opacity:0; transform:translateY(6px); pointer-events:none; }
+  /* 10-Dec-2026: while the page scrolls, Kashvi slides to the screen edge so she doesn't cover the tiles */
+  #askFab{ transition:transform .35s ease, opacity .35s ease; }
+  body.askFabTuck #askFab:not(.dragging){ animation:none; transform:translateX(62%) scale(.8); opacity:.55; }
+  body.askFabTuck.askFabLeft #askFab:not(.dragging){ transform:translateX(-62%) scale(.8); }
+  body.askFabTuck #askFabBubble{ opacity:0; pointer-events:none; }
   body.askFabHidden #askFab, body.askFabHidden #askFabBubble{ display:none; }
   /* hidden by default - shown only after sign-in (class added by script) */
   body:not(.askFabOn) #askFab, body:not(.askFabOn) #askFabBubble{ display:none; }

@@ -212,3 +212,36 @@ body.erpPhone .irqPhoneOnlyBtn{ display:inline-flex; }
 .fnoRoot #gwTgl.on,.fnoRoot #scrBgTgl.on{background:#16a34a!important;color:#fff!important;border-color:#16a34a!important}
 .fnoRoot .scrBgRow{margin:0 0 8px}
 .fnoRoot .scrBgRow:empty{display:none}
+
+/* ===== 10-Dec-2026 look improvements ===== */
+/* Home tiles under group headings (every icon style except Cards) */
+.sidebar.grouped:not(.subNav) > .navGroupHead{
+  display:block; grid-column:1 / -1; font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase;
+  padding:8px 2px 4px; margin-top:2px; color:var(--cl-accent, var(--gold-soft)); border-bottom:1px solid var(--cl-line, rgba(var(--navy-text-rgb),.14));
+}
+.sidebar.grouped:not(.subNav) > .navGroupHead.hidden{ display:none; }
+#mainSidebar.grouped{ grid-auto-flow:row !important; }   /* no "dense" filling - a tile must stay under its own heading */
+.sidebar[data-ico="group"]:not(.subNav) > .navItem[data-grp="tools"] .navIcon{ background:#F5C4B3; color:#712B13; }
+/* Inner menu pages: big tiles like Home (icon above, name below) */
+.sidebar.subNav{ display:grid !important; grid-template-columns:repeat(auto-fill, minmax(104px, 1fr)) !important; gap:12px !important; }
+.sidebar.subNav > .navItem{ min-height:118px !important; padding:14px 8px !important; gap:10px !important; flex-direction:column !important; align-items:center !important; justify-content:center !important; }
+.sidebar.subNav[data-ico="classic"] > .navItem .navIcon, .sidebar.subNav:not([data-ico]) > .navItem .navIcon{ font-size:40px !important; line-height:1 !important; }
+.sidebar.subNav > .navItem .subLabel{ font-size:13px !important; font-weight:700; line-height:1.25 !important; text-align:center; }
+.sidebar.subNav[data-ico="cards"]{ grid-template-columns:repeat(2, minmax(0,1fr)) !important; }
+.sidebar.subNav[data-ico="cards"] > .navItem{ min-height:72px !important; flex-direction:row !important; justify-content:flex-start !important; }
+/* Header buttons: a bigger place to tap (the icon itself stays the same size) */
+#hamburgerBtn, #langCornerBtn, #notifBellBtn, #refreshCornerBtn{ min-width:40px; min-height:40px; }
+#hamburgerBtn::after, #langCornerBtn::after, #notifBellBtn::after, #refreshCornerBtn::after{ content:""; position:absolute; inset:-6px; }
+/* Bottom bar names easier to read */
+.bottomTabItem > span:last-child, #bottomTabFetchLabel{ font-size:11.5px !important; }
+/* Phone: the two top cards as one slim strip, so more tiles fit on the first screen */
+@media (max-width: 600px){
+  #mainSidebar[data-ico] > .homeHeroRow{ grid-template-columns:minmax(0,1fr) 100px; gap:10px; padding:10px 0 4px; max-width:none; }
+  #mainSidebar[data-ico] .homeHeroRow > .quickInsights,
+  #mainSidebar[data-ico] .homeHeroRow > #dayStickerWrap{ aspect-ratio:auto; height:100px; }
+  #mainSidebar[data-ico] .greetingCardInner{ flex-direction:row; align-items:center; justify-content:flex-start; gap:12px; padding:10px 14px; }
+  #mainSidebar[data-ico] .greetingAvatar{ width:54px; height:54px; flex:none; }
+  #mainSidebar[data-ico] .greetingTextWrap{ flex:1 1 auto !important; min-width:0 !important; max-width:100% !important; overflow:hidden; }
+  #mainSidebar[data-ico] .greetingName{ font-size:clamp(13px, 3.9vw, 16px) !important; line-height:1.15 !important; white-space:normal !important; overflow-wrap:anywhere; }
+  #mainSidebar[data-ico] .greetingHello, #mainSidebar[data-ico] .greetingRole{ font-size:12px !important; }
+}
