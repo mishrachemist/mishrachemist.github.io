@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://get.geojs.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "c06ba8f05b"; const APP_BUILT = "2026.12.10.1931";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "a423311b9d"; const APP_BUILT = "2026.12.10.1949";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -1095,6 +1095,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
             <button class="navItem" data-subaop="app"><span class="navIcon">📑</span> AOP</button>
             <button class="navItem" data-subaop="vs"><span class="navIcon">📊</span> AOP vs Indent</button>
             <button class="navItem" data-subaop="next"><span class="navIcon">🛠️</span> Next FY AOP (WIP)</button>
+            <button class="navItem" data-subaop="alert"><span class="navIcon">🚨</span> Budget Alerts</button>
           </div>
           <div class="contentArea hidden" id="aopSubContent">
           <div class="backBar">
@@ -1116,6 +1117,20 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
               <button class="secondary" id="aopXlsxBtn" type="button">📊 Excel</button>
               <button class="secondary" id="aopPdfBtn" type="button">📄 PDF</button>
             </div>
+          </div>
+          </div>
+          <div class="sub-sectionPanel hidden" id="subaop-alert">
+          <div class="card aov">
+            <h2>🚨 Budget Alerts &amp; Indent List</h2>
+            <div class="aovField"><label for="aalFile">🛠️ Next FY AOP (WIP) file</label><select id="aalFile"><option value="">…</option></select></div>
+            <div class="aovInfo" id="aalInfo"></div>
+            <div class="aovNote" id="aalSt"></div>
+            <div id="aalOut"></div>
+            <div class="btnRow" style="margin-top:14px;">
+              <button class="secondary" id="aalReload" type="button">🔄 Refresh</button>
+              <button class="primary" id="aalPdf" type="button">📄 Requisition &amp; Indent PDF</button>
+            </div>
+            <div class="aovNote">🔔 A notification comes when an item first crosses 80% of this FY's budget qty, and again at 100% - checked when the app opens (at most every 6 hours) and after the app updates the WIP file.</div>
           </div>
           </div>
           <div class="sub-sectionPanel hidden" id="subaop-vs">
@@ -3205,7 +3220,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   </div>
 </div>
 
-<script src="js/app-01.js?v=b04c8ecd8f"></script>
+<script src="js/app-01.js?v=b3f57291cf"></script>
 <script src="js/app-02.js?v=5e524f8f53"></script>
 <script src="js/app-03.js?v=5622b14357"></script>
 <script src="js/app-04.js?v=e05ef5cc1b"></script>
@@ -3216,7 +3231,8 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 <script src="js/app-09.js?v=1b4178322d"></script>
 <script src="js/app-10.js?v=bf8dd50e70"></script>
 <script src="js/app-11.js?v=db268ed988"></script>
-<script src="js/app-12.js?v=7c65410008"></script>
+<script src="js/app-12.js?v=07484a6e48"></script>
+<script src="js/aop-alert.js?v=a216b095c4"></script>
 <script src="js/app-13.js?v=6800e59221"></script>
 
 <script src="js/billet-yard-stock.js?v=72a7161ff9"></script>
@@ -3603,7 +3619,7 @@ async function downloadAndroidApk() {
 <script src="js/error-log.js?v=52373c776e"></script>
 <script src="js/widgets.js?v=c565ba6962"></script>
 <script src="js/info-notes.js?v=133c976721"></script>
-<script src="js/fno.js?v=f1316c1e09"></script>
+<script src="js/fno.js?v=c63a5e2e80"></script>
 <script src="js/sheet-fns.js?v=640bfbf43e"></script>
 <script src="js/notes.js?v=f28132c384"></script>
 <script src="js/sheet.js?v=884118dc18"></script>

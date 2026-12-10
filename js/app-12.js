@@ -604,7 +604,7 @@
       PK = body; pkShow();
       st.className = "ok"; st.textContent = `📦 Pack size list: ${n} item(s) from ${f.name}.`;
       if (R.res && R.res.hasCons) { const said = st.textContent;
-        updateNextAop(R.res).then(msg => { if (msg) { st.className = "ok"; st.textContent = said + "\n" + msg; } })
+        updateNextAop(R.res).then(msg => { if (window.aopAlertCheck) window.aopAlertCheck(true); if (msg) { st.className = "ok"; st.textContent = said + "\n" + msg; } })
           .catch(e => { st.className = "err"; st.textContent = said + "\n⚠️ Next FY AOP not updated: " + e.message; });
       } else st.textContent += " Compare (with a consumption file) rounds the Next FY AOP estimate to these sizes.";
     } catch (e) { st.className = "err"; st.textContent = "Pack size list: " + e.message; }
@@ -625,7 +625,7 @@
       st.className = "ok"; st.textContent = `🗂️ Minimax list: ${codes.length} item code(s) from ${f.name}.`;
       if (R.res && R.res.hasCons) {                        // put the WIP AOP's items in their sections now
         const said = st.textContent;
-        updateNextAop(R.res).then(msg => { if (msg) { st.className = "ok"; st.textContent = said + "\n" + msg; } })
+        updateNextAop(R.res).then(msg => { if (window.aopAlertCheck) window.aopAlertCheck(true); if (msg) { st.className = "ok"; st.textContent = said + "\n" + msg; } })
           .catch(e => { st.className = "err"; st.textContent = said + "\n⚠️ Next FY AOP not updated: " + e.message; });
       } else st.textContent += " Compare (with a consumption file) puts the Next FY AOP items in their sections.";
     } catch (e) { st.className = "err"; st.textContent = "Minimax list: " + e.message; }
@@ -688,7 +688,7 @@
     const cut = `${String(d).padStart(2, "0")}-${String(m + 1).padStart(2, "0")}-${y}`;
     const warn = STOCK.asOn && STOCK.asOn !== cut ? `\n⚠️ Stock is as on ${STOCK.asOn}, the consumption runs till ${cut} - the opening qty should be the stock as on ${cut}.` : "";
     st.className = "wait"; st.textContent = "Putting the stock into the Next FY AOP...";
-    updateNextAop(res).then(msg => { st.className = msg ? "ok" : ""; st.textContent = (msg || "") + warn; })
+    updateNextAop(res).then(msg => { if (window.aopAlertCheck) window.aopAlertCheck(true); st.className = msg ? "ok" : ""; st.textContent = (msg || "") + warn; })
       .catch(e => { st.className = "err"; st.textContent = "⚠️ Next FY AOP not updated: " + e.message + warn; });
   }
 
@@ -1983,7 +1983,7 @@
         (nCanc ? ` ${nCanc} cancelled indent line(s) left out.` : "") + (nDum ? ` ${nDum} dummy ₹1 indent line(s) left out (${(mm.ind.dummyNos || []).join(", ")}).` : "");
       // new items indented / issued since the Next FY AOP (WIP) was made -> added to it
       const said = st.textContent;
-      if (R.res.hasCons || R.res.hasInd) updateNextAop(R.res).then(msg => { if (msg) { st.className = "ok"; st.textContent = said + "\n" + msg; } })
+      if (R.res.hasCons || R.res.hasInd) updateNextAop(R.res).then(msg => { if (window.aopAlertCheck) window.aopAlertCheck(true); if (msg) { st.className = "ok"; st.textContent = said + "\n" + msg; } })
         .catch(e => { st.className = "err"; st.textContent = said + "\n⚠️ Next FY AOP not updated: " + e.message; });
     } catch (e) { st.className = "err"; st.textContent = "Compare error: " + e.message; }
   });

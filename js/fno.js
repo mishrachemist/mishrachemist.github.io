@@ -613,6 +613,7 @@
     if (X.busy || !native()) return;
     X.busy = true; renderLog(w);
     try { if (w === "fno") { await logRefreshOptions(); logCloseOptions(); } else await logEvalStocks(); } finally { X.busy = false; renderLog(w); relayQueue(); }
+    agWeekly().catch(() => {});
   }
   function stats(list) {
     const done = list.filter(e => /^(SL|T1|T2|SQ OFF)$/.test(e.status));
@@ -647,6 +648,7 @@
         <span class="fStatus scrStat"><span>${L.length} calls</span><span class="mzInfoNote fRules" data-info-for="#${v.id} .scrStat">${esc(logRules(w))}</span></span>
         ${rm ? "" : `<button type="button" data-act="logclr" class="scrGo" title="Clear">🗑</button>`}</div>
       ${LOG_PARTS[w].map(part).join("")}
+      ${agWeekHtml(w, logLoad(w))}
       ${studyHtml(w, logLoad(w))}
       <div class="fBox"><div class="fHead">Calls</div>${L.slice(0, 80).map(item).join("") || "<small>-</small>"}</div>`;
     if (window.mzInfoAttach) window.mzInfoAttach(v);
@@ -687,6 +689,56 @@
       out.push(table("Risk (SL distance)", groups(e => e.risk == null ? null : e.risk < 0.5 ? "< 0.5 %" : e.risk < 1 ? "0.5–1 %" : e.risk < 2 ? "1–2 %" : "≥ 2 %").map(([k, l]) => row(k, l))));
     } else out.push(table("Days to expiry", groups(e => e.dte == null ? null : e.dte <= 2 ? "0–2" : e.dte <= 7 ? "3–7" : e.dte <= 15 ? "8–15" : "> 15").map(([k, l]) => row(k, l))));
     return `<div class="fBox">${head}${out.join("")}<small>Greyed rows: fewer than ${STUDY_MIN} closed calls - too few to judge. T1+ = T1 or T2 reached; Avg R = average profit / risk. Only calls made from 03-Dec-2026 (new rules) are counted.</small></div>`;
+  }
+  // ---------- 🅰️ A-grade week by week (10-Dec-2026): is the 09-Dec rule still working? ----------
+  // Weeks are Monday-Sunday (call dates as logged). Only calls that can be A-grade are counted (F&O: Screener calls; Intraday:
+  // India). Every Monday the phone sends one notification for the week just over.
+  const AGW = { MIN: 10, WEEKS: 6, KEY: "agWeekSent" };
+  const dPlus = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const monOf = iso => dPlus(iso, -((new Date(iso + "T00:00:00Z").getUTCDay() + 6) % 7));
+  const agPool = (w, L) => L.filter(e => w === "fno" ? e.kind === "opt" && e.src === "scr" : e.kind === "stock" && e.mkt !== "us");
+  function agWeek(w, L, mon) {
+    const sun = dPlus(mon, 6), wk = agPool(w, L).filter(e => e.day >= mon && e.day <= sun);
+    const a = stats(wk.filter(aGrade)), o = stats(wk.filter(e => !aGrade(e)));
+    const open = wk.filter(aGrade).filter(e => /^(PENDING|ACTIVE)/.test(e.status)).length;
+    const verdict = a.n < AGW.MIN ? "few" : (a.avgR > 0 && (o.avgR === null || a.avgR >= o.avgR) ? "ok" : "bad");
+    return { mon, sun, a, o, open, verdict };
+  }
+  const agVerdict = v => v === "ok" ? "✅ working" : v === "bad" ? "⚠️ not working" : "too few";
+  const ddmm = iso => iso.slice(8, 10) + "-" + iso.slice(5, 7);
+  function agWeekHtml(w, L) {
+    const thisMon = monOf(istDate()), rows = [];
+    for (let k = 0; k < AGW.WEEKS; k++) {
+      const x = agWeek(w, L, dPlus(thisMon, -7 * k));
+      if (!x.a.signals && !x.o.signals) continue;
+      const r = v => v === null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(2), pc = v => v === null ? "-" : v.toFixed(0) + " %";
+      rows.push(`<tr><td>${ddmm(x.mon)} – ${ddmm(x.sun)}${k ? "" : " <small>(now)</small>"}</td><td>${x.a.n}</td><td class="fOk">${pc(x.a.t1)}</td><td>${r(x.a.avgR)}</td><td>${r(x.o.avgR)}</td>` +
+        `<td class="${x.verdict === "ok" ? "fOk" : x.verdict === "bad" ? "fNo" : ""}">${k ? agVerdict(x.verdict) : "…"}</td></tr>`);
+    }
+    return `<div class="fBox"><div class="fHead">🅰️ A-grade · week by week <small>${w === "fno" ? "F&O Screener calls" : "India calls"}</small></div>` +
+      (rows.length ? `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th>Week</th><th>A closed</th><th>A T1+</th><th>A Avg R</th><th>Others Avg R</th><th></th></tr></thead><tbody>${rows.join("")}</tbody></table></div>` +
+        `<small>✅ working = A-grade Avg R above 0 and not below the other calls; fewer than ${AGW.MIN} closed A-grade calls = too few to judge. A notification comes every Monday for the week just over.</small>`
+        : "<small>No calls in the last weeks.</small>") + `</div>`;
+  }
+  let agBusy = false;
+  async function agWeekly() {   // phone only: once per week, for the week just over
+    if (!native() || agBusy) return;
+    const lastMon = dPlus(monOf(istDate()), -7);
+    let sent = ""; try { sent = localStorage.getItem(AGW.KEY) || ""; } catch (e) {}
+    if (sent >= lastMon) return;
+    agBusy = true;
+    try {
+      try { await logEvalStocks(); } catch (e) {}
+      logCloseOptions();
+      const F = agWeek("fno", logLoad("fno"), lastMon), I = agWeek("intra", logLoad("intra"), lastMon);
+      try { localStorage.setItem(AGW.KEY, lastMon); } catch (e) {}
+      if (!F.a.signals && !F.o.signals && !I.a.signals && !I.o.signals) return;
+      const r = v => v === null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(2) + "R";
+      const line = (nm, x) => `${nm}: ${agVerdict(x.verdict)} - ${x.a.n} A-grade closed, T1+ ${x.a.t1 === null ? "-" : x.a.t1.toFixed(0) + "%"}, Avg ${r(x.a.avgR)} (others ${r(x.o.avgR)})`;
+      const title = `🅰️ A-grade week ${ddmm(F.mon)} – ${ddmm(F.sun)}`, body = line("F&O", F) + "\n" + line("Intraday", I);
+      try { if (window.MoltrixApp && MoltrixApp.notify) MoltrixApp.notify(title, body); } catch (e) {}
+      try { if (typeof addNotification === "function") addNotification(title + ": " + body.replace(/\n/g, " · "), "🅰️"); } catch (e) {}
+    } finally { agBusy = false; }
   }
   function logRules(w) {
     const end = `T1+ = T1 or T2 reached. R = profit / risk (SL −1R, T1 +1R, T2 +2R). Before brokerage and tax. Saved on this device (included in Backup & Restore).`;
@@ -951,6 +1003,7 @@
     setTimeout(() => { renderScr(SC.fno); renderScr(SC.intra); }, 300);
   }
   async function bgScan() {
+    try { await agWeekly(); } catch (e) {}
     const hm = istHM();
     if (!marketOpen() || hm < SCR_CFG.WINDOW[0] || hm > SCR_CFG.WINDOW[1]) return { skip: "outside " + SCR_CFG.WINDOW.join("–") };
     let checked = 0, calls = 0; const errs = [], skips = [];
@@ -1109,8 +1162,9 @@
     hide() { state.open = false; clearTimeout(state.timer); clearTimeout(SC.fno.timer); if (!ist.open) clearTimeout(relay.timer); const r = $("fnoRoot"); if (r) r.classList.add("hidden"); },
     refresh() { if (relayMode()) { relayLoad(true); return; } if (state.tab === "scr") scan(SC.fno); else if (state.tab === "log") logUpdate("fno"); else refresh(true); },
     bgScan,
-    _test: { scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad("fno"), logSave: L => logSave("fno", L), logEvalStock: evalStock, scr: SC.fno, intraScr: SC.intra,
+    _test: { agWeek, agWeekHtml, agWeekly, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad("fno"), logSave: L => logSave("fno", L), logEvalStock: evalStock, scr: SC.fno, intraScr: SC.intra,
       intraScan: (bars, nb, side, mk) => intra(bars, nb, side, mk ? MK[mk] : MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); });
+  if (native()) setTimeout(() => agWeekly().catch(() => {}), 30000);
 })();
