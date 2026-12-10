@@ -805,6 +805,12 @@
     return { ok: true, note: (m.date ? `Done ${dmy(m.date)}` : "Done") + (m.note ? " · " + m.note : "") };
   }
 
+  // read by Kashvi: each checklist with its ready / not-ready status
+  window.auditStatus = () => {
+    const o = {}; Object.keys(LISTS).forEach(k => { o[k] = LISTS[k].map(r => { const st = status(r); return { clause: r[1], item: r[2], ready: !!st.ok, note: st.note, checked_by_app: !!r[3] }; }); });
+    return o;
+  };
+
   function render() {
     $("auStd9001").className = std === "9001" ? "primary" : "secondary";
     $("auStd17025").className = std === "17025" ? "primary" : "secondary";

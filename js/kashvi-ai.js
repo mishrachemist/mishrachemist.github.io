@@ -167,6 +167,7 @@
       case "search_knowledge": return searchKnowledge(String(a.query || ""));
       case "read_document": return readDocument(String(a.name || ""), +a.part || 1);
       case "sheet_stats": return sheetStats(a);
+      case "get_iso": return getIso(String(a.record || "all"), String(a.status || ""));
     }
     return { error: "unknown tool " + name };
   }
@@ -827,6 +828,42 @@
         cols.slice(0, 4).forEach(i => { const s = stat(g[k], i); if (s.count) o[head[i]] = { sum: s.sum, avg: s.avg }; }); return o; });
       if (Object.keys(g).length > 40) out.groups_note = Object.keys(g).length + " groups - first 40 shown";
     }
+    return out;
+  }
+
+  /* ---------- get_iso: the app's ISO 9001 / NABL records (NCR / CAPA, calibration log, vendor evaluations,
+     quality objectives, audit-ready checklists) ---------- */
+  function getIso(record, status) {
+    const today = typeof todayISO === "function" ? todayISO() : new Date().toISOString().slice(0, 10);
+    const in30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+    const flat = o => { const r = {}; Object.keys(o || {}).forEach(k => { const v = o[k]; if (v == null || v === "" || typeof v === "object") return; r[k] = typeof v === "string" ? v.slice(0, 160) : v; }); return r; };
+    const safe = f => { try { return f(); } catch (e) { return []; } };
+    const out = {}, want = k => record === "all" || record === k || (record === "audit" && /^audit/.test(k));
+    if (want("ncr")) {
+      let l = safe(() => getNcrList()).map(flat);
+      const open = l.filter(r => r.status !== "closed");
+      if (/open/i.test(status)) l = open; else if (/closed/i.test(status)) l = l.filter(r => r.status === "closed");
+      out.ncr = { total: safe(() => getNcrList()).length, open: open.length, past_target: open.filter(r => r.targetDate && r.targetDate < today).length,
+        list: record === "all" ? undefined : l.slice(-40) };
+    }
+    if (want("calibration")) {
+      let l = safe(() => getCalList()).map(flat);
+      const over = l.filter(r => r.dueDate && r.dueDate < today), soon = l.filter(r => r.dueDate && r.dueDate >= today && r.dueDate <= in30);
+      if (/over/i.test(status)) l = over; else if (/due|soon/i.test(status)) l = soon;
+      out.calibration = { instruments: safe(() => getCalList()).length, overdue: over.length, due_in_30_days: soon.length, today,
+        list: record === "all" ? undefined : l.slice(0, 60) };
+    }
+    if (want("vendor")) { const l = safe(() => getVenList()).map(flat); out.vendor_evaluations = { total: l.length, list: record === "all" ? undefined : l.slice(-40) }; }
+    if (want("objectives")) { let t = {}; try { t = getObjTargets() || {}; } catch (e) {} out.quality_objective_targets = t; }
+    if (want("audit_9001") || want("audit_17025")) {
+      let a = {}; try { a = typeof auditStatus === "function" ? auditStatus() : {}; } catch (e) {}
+      const pick = k => { const l = a[k] || []; return { ready: l.filter(x => x.ready).length + " of " + l.length, items: record === "all" ? l.filter(x => !x.ready).map(x => x.clause + " " + x.item) : l }; };
+      if (want("audit_9001")) out.audit_ready_iso9001 = pick("9001");
+      if (want("audit_17025")) out.audit_ready_nabl_17025 = pick("17025");
+      if (record === "all") out.note = "audit items listed are the ones NOT ready";
+    }
+    if (!Object.keys(out).length) return { error: "record: ncr, calibration, vendor, objectives, audit_9001, audit_17025 or all" };
+    out.records_on = "this phone (the app's ISO 9001 screens)";
     return out;
   }
 
