@@ -169,6 +169,12 @@
       case "sheet_stats": return sheetStats(a);
       case "get_iso": return getIso(String(a.record || "all"), String(a.status || ""));
       case "app_features": return appFeatures(String(a.query || ""));
+      case "edit_photo": case "make_poster": case "edit_video": case "make_slideshow": case "generate_image": case "ai_edit_photo": case "generate_video": case "list_media": {
+        const M = window.kashviMedia; if (!M) return { error: "photo / video tools did not load - reopen the app" };
+        if (name === "list_media") return { files: M.list() };
+        const fn = { edit_photo: "editPhoto", make_poster: "makePoster", edit_video: "editVideo", make_slideshow: "makeSlideshow", generate_image: "generateImage", ai_edit_photo: "aiEditPhoto", generate_video: "generateVideo" }[name];
+        return M[fn](a);
+      }
     }
     return { error: "unknown tool " + name };
   }
@@ -759,7 +765,7 @@
   (function attachButton() {   // 📎 in Kashvi's chat box (photo / camera / PDF / Word / Excel / text)
     const send = $("kashviSend"); if (!send || $("kashviAttach")) return;
     const pick = document.createElement("input"); pick.type = "file"; pick.hidden = true;
-    pick.accept = "image/*,.pdf,.docx,.txt,.md,.csv,.xlsx,.xls";
+    pick.accept = "image/*,video/*,.pdf,.docx,.txt,.md,.csv,.xlsx,.xls"; pick.multiple = true;
     const b = document.createElement("button"); b.id = "kashviAttach"; b.type = "button"; b.setAttribute("aria-label", "Attach a file");
     b.style.cssText = "background:none;border:none;font-size:20px;cursor:pointer;padding:0 6px;";
     send.parentNode.insertBefore(b, $("kashviMic") || send); send.parentNode.appendChild(pick); showAttach();
@@ -769,15 +775,30 @@
     vis(); if (panel) new MutationObserver(vis).observe(panel, { attributes: true, attributeFilter: ["class"] });
     b.addEventListener("click", () => { if (pendingAttach) { pendingAttach = null; showAttach(); say("📎 Attachment removed.", false); return; } pick.value = ""; pick.click(); });
     let reading = 0;
+    const isImg = f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic)$/i.test(f.name), isVid = f => /^video\//.test(f.type) || /\.(mp4|webm|mov|3gp|mkv)$/i.test(f.name);
     pick.addEventListener("change", async () => {
-      const f = pick.files && pick.files[0]; if (!f) return;
-      const my = ++reading;   // only the last picked file counts
+      const files = [...(pick.files || [])]; if (!files.length) return;
+      const my0 = ++reading;
+      // photos and videos are kept for editing (edit_photo, edit_video, slideshow ...); one photo alone is also read
+      const mediaFiles = files.filter(f => isImg(f) || isVid(f));
+      const kept = [];
+      if (mediaFiles.length && window.kashviMedia) for (const f of mediaFiles.slice(0, 30)) { try { kept.push(await kashviMedia.register(f)); } catch (e) {} }
+      if (files.length > 1 || (mediaFiles.length && isVid(files[0]))) {
+        if (my0 !== reading) return;
+        const docs = files.filter(f => !isImg(f) && !isVid(f));
+        const desc = kept.map(k => k.name + " (" + (k.kind === "video" ? "video " + (k.dur ? Math.round(k.dur * 10) / 10 + " s, " : "") : "photo ") + (k.w ? k.w + "x" + k.h : "") + ")").join(", ");
+        pendingAttach = { name: kept.map(k => k.name).join(", ") || files[0].name, text: (desc ? "Kept for editing: " + desc + "." : "") + (docs.length ? " Not read (attach documents one at a time): " + docs.map(d => d.name).join(", ") : ""), how: "photos / videos" };
+        showAttach(); say("📎 " + (kept.length ? kept.length + " photo / video file(s) ready: " + kept.map(k => k.name).join(", ") + ". Tell me what to do with them." : "Attach documents one at a time."), false);
+        return;
+      }
+      const f = files[0];
+      const my = my0;   // only the last picked file counts
       const note = say("📎 " + f.name + " - reading...", false);
       try {
         const r = await readAttachment(f);
         if (my !== reading) { note.remove(); return; }
         if (!r.text || !r.text.trim()) throw new Error("no text found in it");
-        pendingAttach = { name: f.name, text: r.text.trim(), how: r.how }; attached[f.name] = pendingAttach.text; showAttach();
+        pendingAttach = { name: f.name, text: r.text.trim() + (kept.length ? "\n(The photo is also kept for editing as " + kept[0].name + ".)" : ""), how: r.how }; attached[f.name] = pendingAttach.text; showAttach();
         note.textContent = "📎 " + f.name + " is read (" + pendingAttach.text.length + " characters). Now ask your question about it.";
         const inp = $("kashviInput"); if (inp) inp.focus();
       } catch (e) { note.textContent = "⚠️ " + f.name + ": " + String(e && e.message || e).slice(0, 200); }
