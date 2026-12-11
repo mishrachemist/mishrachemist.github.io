@@ -226,6 +226,12 @@ body.erpPhone .irqPhoneOnlyBtn{ display:inline-flex; }
 .sidebar.subGrid > .navItem .navShort{ white-space:normal; text-overflow:clip; overflow:hidden; overflow-wrap:anywhere; line-height:1.2;
   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; }
 .sidebar.subGrid[data-ico="cards"] > .navItem .navShort{ grid-row:1 / span 2; align-self:center; }
+/* Phone (11-Dec-2026): 4 tiles a row with long names looked crowded - inner pages get 3 a row, more space between tiles,
+   names at most 3 lines (the Home screen keeps 4 a row) */
+@media (max-width:600px){
+  html body .sidebar.subGrid[data-ico]:not([data-ico="cards"]){ grid-template-columns:repeat(3, minmax(0, 1fr)) !important; gap:18px 16px !important; padding:6px 10px 14px !important; }
+  html body .sidebar.subGrid[data-ico]:not([data-ico="cards"]) > .navItem .navShort{ font-size:12.5px; -webkit-line-clamp:3; margin-top:6px; }
+}
 /* Icons grow with their box (Home and inner pages): emoji ~half the box, line icons ~56% */
 html body .sidebar.sidebar[data-ico]:not([data-ico="cards"]) > .navItem{ container-type:inline-size; }   /* box = min(tile width, 96px) */
 html body .sidebar.sidebar[data-ico="classic"] > .navItem .navIcon,
