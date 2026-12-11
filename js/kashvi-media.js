@@ -5,9 +5,8 @@
      make_poster    poster / notice / certificate from a template (company name, date, optional photo, signature)
      edit_video     trim, mute, make smaller (compress), join clips, speed
      make_slideshow photos + captions -> a short video
-   AI (Cloudflare Workers AI through the Moltrix relay Worker, which checks that the token belongs to an owner account):
-     generate_image (free daily quota), ai_edit_photo (free daily quota), generate_video (costs money - the user
-     confirms each time).
+   AI (Cloudflare Workers AI, free daily allowance, through the Moltrix relay Worker, which checks that the token
+     belongs to an owner account): generate_image, ai_edit_photo. No AI video: it would need Cloudflare's paid plan.
    Files are kept by name for this session: what the user attaches with 📎 and what Kashvi makes, so one result
    can be edited again ("make it smaller", "add a title"). */
 (function () {
@@ -400,11 +399,9 @@
   }
 
   // =================== AI (Cloudflare Workers AI through the relay Worker) ===================
-  async function aiCall(body, wantVideo) {
+  async function aiCall(body) {
     const token = await getToken();
     const r = await fetch(AI_URL, { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const ct = r.headers.get("content-type") || "";
-    if (wantVideo && r.ok && /^video\//.test(ct)) return { video: await r.blob() };
     let j = null; try { j = await r.json(); } catch (e) {}
     if (!r.ok || !j || !j.ok) throw new Error((j && j.error) || "AI service error " + r.status);
     return j;
@@ -435,29 +432,5 @@
       return { created: name, from: src, width: out.naturalWidth, height: out.naturalHeight, note: "changed by AI; the AI redraws the picture, so small details can differ from the original" };
     } catch (e) { st.done(); return { error: String(e.message || e) }; }
   }
-  function confirmCard(text) {   // Yes / No in the chat; resolves true / false
-    return new Promise(res => {
-      window._askChatTarget = "kashviChat";
-      const b = askDataAppendMessage(text, false), row = document.createElement("div"); row.style.cssText = "display:flex;gap:8px;margin-top:8px";
-      const mk = (l, v, cls) => { const x = document.createElement("button"); x.type = "button"; x.textContent = l; x.className = cls; x.style.cssText = "flex:1;margin:0"; x.onclick = () => { row.remove(); b.appendChild(document.createTextNode(v ? "\n✅ Yes" : "\n❌ No")); res(v); }; row.appendChild(x); };
-      mk("✅ Yes, make it", true, "primary"); mk("❌ No", false, "secondary"); b.appendChild(row);
-      const chat = $("kashviChat"); if (chat) chat.scrollTop = chat.scrollHeight;
-    });
-  }
-  async function generateVideo(a) {
-    const prompt = String(a.prompt || "").trim().slice(0, 2000); if (!prompt) return { error: "prompt needed" };
-    const sec = 6, portrait = /portrait|vertical|story|reel/i.test(String(a.shape || ""));
-    const ok = await confirmCard("🎥 An AI video is not free: Cloudflare charges about $0.03 per second for 720p (its price list, Dec 2026) - about $0.18 for this " + sec + "-second video, on your Cloudflare account (needs the Workers Paid plan).\nMake it?");
-    if (!ok) return { cancelled: true, note: "the user said No - nothing was made or charged" };
-    const st = status("🎥 Making the AI video (can take a few minutes)...");
-    try {
-      const j = await aiCall({ op: "video", prompt, duration: sec, portrait, audio: !!a.sound, confirm: true }, true);
-      if (!j.video) throw new Error("no video came back");
-      const name = put(newName("ai-video", "mp4"), j.video, { w: portrait ? 720 : 1280, h: portrait ? 1280 : 720, dur: sec });
-      st.done(); show(name, "🎥 " + name + " (AI-made video)");
-      return { created: name, seconds: sec, note: "made by AI (Cloudflare, paid)" };
-    } catch (e) { st.done(); return { error: String(e.message || e) }; }
-  }
-
-  window.kashviMedia = { register, find, list, editPhoto, makePoster, editVideo, makeSlideshow, generateImage, aiEditPhoto, generateVideo, _media: media };
+  window.kashviMedia = { register, find, list, editPhoto, makePoster, editVideo, makeSlideshow, generateImage, aiEditPhoto, _media: media };
 })();

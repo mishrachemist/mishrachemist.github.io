@@ -169,10 +169,10 @@
       case "sheet_stats": return sheetStats(a);
       case "get_iso": return getIso(String(a.record || "all"), String(a.status || ""));
       case "app_features": return appFeatures(String(a.query || ""));
-      case "edit_photo": case "make_poster": case "edit_video": case "make_slideshow": case "generate_image": case "ai_edit_photo": case "generate_video": case "list_media": {
+      case "edit_photo": case "make_poster": case "edit_video": case "make_slideshow": case "generate_image": case "ai_edit_photo": case "list_media": {
         const M = window.kashviMedia; if (!M) return { error: "photo / video tools did not load - reopen the app" };
         if (name === "list_media") return { files: M.list() };
-        const fn = { edit_photo: "editPhoto", make_poster: "makePoster", edit_video: "editVideo", make_slideshow: "makeSlideshow", generate_image: "generateImage", ai_edit_photo: "aiEditPhoto", generate_video: "generateVideo" }[name];
+        const fn = { edit_photo: "editPhoto", make_poster: "makePoster", edit_video: "editVideo", make_slideshow: "makeSlideshow", generate_image: "generateImage", ai_edit_photo: "aiEditPhoto" }[name];
         return M[fn](a);
       }
     }
