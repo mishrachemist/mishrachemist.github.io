@@ -15,7 +15,7 @@
   const DIR = AOP_ROOT + "/PMS", ACT = DIR + "/actuals.json:/content";
   const MON = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
   const S = { name: "", aop: null, act: null, busy: false };
-  const ME_SHARE = 0.2;
+  const ME_SHARE = 0.2, HRS = 8;     // 1 man-day = 8 hours
   const SHOW_SMS = false;            // 12-Dec-2026: only QAD-SMS's data for now (the whole-SMS targets are read but not shown)              // share of QAD-SMS's training given by the manager himself
   const esc = v => (typeof _escH === "function" ? _escH(v) : String(v == null ? "" : v).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";"));
   const num = v => { if (typeof v === "number") return isFinite(v) ? v : null; const s = String(v == null ? "" : v).replace(/,/g, "").trim(); return s !== "" && isFinite(+s) ? +s : null; };
@@ -165,22 +165,24 @@
         note: tOk && T.c != null ? `${f(T.c / A.qad.total * 100, 1)}% of the year's budget used` : "", ok: tOk && T.c != null ? T.c <= part : null });
     }
     // training: SMS man-days per person × QAD persons; monthly plan the same way
-    const trTot = { year: 0, now: 0 };
+    const trTot = { md: 0, heads: 0, mdNow: 0 };    // whole SMS: man-days (staff + sub-staff), headcount, man-days planned till now
     const tr = (reT, reH, k, who, hc) => {
       const t = row(reT), hh = row(reH); if (!t || !hh || !hh.target) return;
       const per = t.target / hh.target, perM = t.months.map(v => (v || 0) / hh.target);
       const year = per * hc, soFar = perM.slice(0, n).reduce((a, b) => a + b, 0) * hc, act = sumAct(k);
-      trTot.year += year; trTot.now += soFar;
+      trTot.md += t.target; trTot.heads += hh.target; trTot.mdNow += t.months.slice(0, n).reduce((a, b) => a + (b || 0), 0);
       out.push({ name: "Training - " + who, unit: "man-days", year: f(year, 1), now: f(soFar, 1), act: f(act, 1), ok: act >= soFar - 1e-9,
         note: `${f(per, 2)} man-day(s) per person a year × ${hc}` });
     };
     tr(/training.*\(\s*staff/i, /^staff\s*headcount\s*num/i, "trS", "staff", h.S);
     tr(/training.*sub/i, /^sub-?\s*staff\s*headcount\s*num/i, "trU", "sub-staff", h.U);
-    // 12-Dec-2026: 20 % of QAD-SMS's training is to be given by the manager himself
-    if (trTot.year > 0) {
-      const y = trTot.year * ME_SHARE, nw = trTot.now * ME_SHARE, act = sumAct("trMe");
-      out.push({ name: "Training given by me (" + Math.round(ME_SHARE * 100) + "% of QAD-SMS)", unit: "man-days", year: `${f(y, 1)} (${f(y * 8, 1)} hrs)`, now: `${f(nw, 1)} (${f(nw * 8, 1)} hrs)`,
-        act: `${f(act, 1)} (${f(act * 8, 1)} hrs)`, ok: act >= nw - 1e-9, note: `${Math.round(ME_SHARE * 100)}% of ${f(trTot.year, 1)} man-days; 1 man-day = 8 hrs` });
+    // 12-Dec-2026: training to be given by the manager himself = 20 % of QAD-SMS's man-hours of training:
+    // AOP man-days (staff + sub-staff) ÷ SMS headcount (staff + sub-staff) × QAD-SMS manpower (staff + sub-staff), 8 hrs a man-day
+    if (trTot.heads > 0) {
+      const qadN = h.S + h.U, per = trTot.md / trTot.heads, md = per * qadN, mdNow = trTot.mdNow / trTot.heads * qadN;
+      const y = md * ME_SHARE * HRS, nw = mdNow * ME_SHARE * HRS, act = sumAct("trMe");                 // entered in hours
+      out.push({ name: "Training given by me (" + Math.round(ME_SHARE * 100) + "% of QAD-SMS)", unit: "hours", year: `${f(y, 1)} hrs`, now: `${f(nw, 1)} hrs`, act: `${f(act, 1)} hrs`, ok: act >= nw - 1e-9,
+        note: `${f(trTot.md, 2)} man-days ÷ ${f(trTot.heads, 2)} persons = ${f(per, 3)} per person × ${qadN} = ${f(md, 2)} man-days (${f(md * HRS, 1)} hrs); ${Math.round(ME_SHARE * 100)}% of it` });
     }
     // attrition: the same % for QAD
     const at = (re, k, who, hc) => {
@@ -228,7 +230,7 @@
     if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
     fillMonth();
     const M = (S.act[A.fy] && S.act[A.fy].months) || {}, ks = Object.keys(M).sort();
-    $("pmsActTable").innerHTML = ks.length ? `<table class="matrixTable"><thead><tr><th>Month</th><th>Training staff</th><th>Training sub-staff</th><th>Given by me</th><th>Staff left</th><th>Sub-staff left</th><th>MEI</th></tr></thead><tbody>` +
+    $("pmsActTable").innerHTML = ks.length ? `<table class="matrixTable"><thead><tr><th>Month</th><th>Training staff</th><th>Training sub-staff</th><th>Given by me (hrs)</th><th>Staff left</th><th>Sub-staff left</th><th>MEI</th></tr></thead><tbody>` +
       ks.map(k => { const x = M[k], [y, m] = k.split("-"); return `<tr><th>${MON[(+m + 8) % 12]}-${y.slice(2)}</th>${["trS", "trU", "trMe", "leftS", "leftU", "mei"].map(q => `<td style="text-align:right">${x[q] == null || x[q] === "" ? "" : esc(x[q])}</td>`).join("")}</tr>`; }).join("") + `</tbody></table>` : "";
   }
   function fillMonth() {
