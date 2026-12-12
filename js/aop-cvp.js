@@ -11,7 +11,7 @@
   if (!$("cvpCard") || typeof AOP_ROOT === "undefined") return;
   const CONS_DIR = AOP_ROOT + "/Consumption", MON = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
   const KINDS = ["Consumables", "Spares", "Minimax", "SRN"];
-  const S = { months: null, kindOf: null, fy: null, chart: null, busy: false };
+  const S = { months: null, kindOf: null, fy: null, chart: null, busy: false, why: {} };
   const esc = v => (typeof _escH === "function" ? _escH(v) : String(v == null ? "" : v).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";"));
   const rs = v => v == null || !isFinite(v) ? "-" : "₹" + Math.round(v).toLocaleString("en-IN");
   const mt = v => v == null || !isFinite(v) ? "-" : v.toLocaleString("en-IN", { maximumFractionDigits: 1 });
@@ -68,12 +68,20 @@
     if (kept && mk < curMk) return kept.mt;
     const token = await getToken(); if (!token) return null;
     const sheet = ($("sheetName") && $("sheetName").value.trim()) || "Prod.";
-    try {
-      const t = await getMonthTotals(token, sheet, Math.floor(mk / 12), mk % 12);
-      const v = t && isFinite(t.totalProd) ? Math.round(t.totalProd * 100) / 100 : null;
-      if (v !== null && mk < curMk) ls.set(key, { mt: v, at: Date.now() });
-      return v;
-    } catch (e) { return kept ? kept.mt : null; }
+    let last = "";
+    for (let attempt = 0; attempt < 2; attempt++) {     // one month at a time, once more after a pause if OneDrive refuses
+      try {
+        const t = await getMonthTotals(token, sheet, Math.floor(mk / 12), mk % 12);
+        if (!t) { S.why[mk] = "no Reports Excel of the month found"; return kept ? kept.mt : null; }
+        const v = isFinite(t.totalProd) ? Math.round(t.totalProd * 100) / 100 : null;
+        if (!(v > 0)) { S.why[mk] = `sheet "${sheet}" has no billet production`; return null; }
+        if (mk < curMk) ls.set(key, { mt: v, at: Date.now() });
+        delete S.why[mk];
+        return v;
+      } catch (e) { last = String(e && e.message || e).slice(0, 90); await new Promise(r => setTimeout(r, 1500)); }
+    }
+    S.why[mk] = last || "not readable";
+    return kept ? kept.mt : null;
   }
 
   async function load() {
@@ -93,16 +101,17 @@
     finally { S.busy = false; }
   }
   async function fyRows(fy) {
-    const rows = [];
+    const rows = [], lastCons = Math.max(-1, ...Object.keys(S.months).map(Number).filter(mk => fyOf(mk) === fy));
     for (let i = 0; i < 12; i++) {
       const mk = mkOf(fy, i), M = S.months[mk];
       const now = new Date(); if (mk > now.getFullYear() * 12 + now.getMonth()) break;
+      if (lastCons >= 0 && mk > lastCons) break;          // consumption not updated yet after this month
       const k = {}; KINDS.forEach(x => k[x] = 0);
       let total = null;
       if (M) { total = 0; M.lines.forEach(l => { const v = +l.val || 0; total += v; k[S.kindOf(l.code)] += v; }); }
       rows.push({ mk, label: MON[i] + "-" + String(Math.floor(mk / 12) % 100).padStart(2, "0"), cons: total, kinds: M ? k : null, prod: null, file: M && M.file });
     }
-    await Promise.all(rows.map(async r => { r.prod = await prodOf(r.mk); }));
+    for (const r of rows) { if (r.cons != null || fy === S.fy) { st("", "Reading billet production: " + r.label + "…"); r.prod = await prodOf(r.mk); } }
     return rows;
   }
   const sum = (rows, f) => rows.reduce((t, r) => { const v = f(r); return v == null ? t : t + v; }, 0);
@@ -117,7 +126,7 @@
       if (pp > 0) prevTxt = `<div><small>${fyName(fy - 1)} (${pr.length} months)</small><b>${rpm(pc / pp)}</b><small>per MT</small></div>`;
     }
     const noCons = rows.filter(r => r.cons == null).map(r => r.label), noProd = rows.filter(r => r.cons != null && !(r.prod > 0)).map(r => r.label);
-    st(noCons.length || noProd.length ? "aovWarn" : "", [noCons.length ? "No consumption file for: " + noCons.join(", ") + "." : "", noProd.length ? "No billet production found for: " + noProd.join(", ") + "." : ""].filter(Boolean).join(" "));
+    st(noCons.length || noProd.length ? "aovWarn" : "", [(rows.length ? "Consumption till " + rows[rows.length - 1].label + ". " : "") + (noCons.length ? "No consumption for: " + noCons.join(", ") + "." : ""), noProd.length ? "No billet production found for: " + rows.filter(r => r.cons != null && !(r.prod > 0)).map(r => r.label + (S.why[r.mk] ? " (" + S.why[r.mk] + ")" : "")).join(", ") + "." : ""].filter(Boolean).join(" "));
     $("cvpSum").innerHTML = both.length ? `<div class="aovSum cvpSum">
       <div><small>${fyName(fy)} · ${both.length} month(s)</small><b>${rpm(totC / totP)}</b><small>consumption per MT billet</small></div>
       <div><small>Consumption</small><b>${rs(totC)}</b><small>store issue value</small></div>
