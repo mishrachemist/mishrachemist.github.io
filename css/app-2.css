@@ -324,8 +324,17 @@ html body .sidebar.sidebar[data-ico="cards"] > .navItem .navIcon.noSvg{ font-siz
 
 /* 12-Dec-2026 Market menu: Gold / Silver as tiles - bar icon, today's rate and the day change inside the box */
 #marketSubNav .navItem.bxTile .navIcon{ display:flex !important; flex-direction:column; align-items:center; justify-content:center; gap:1px; padding:3px 2px; overflow:hidden; font-size:0; }
-#marketSubNav .navItem.bxTile .navIcon svg{ width:42%; height:auto; flex:0 0 auto; margin-bottom:1px; }
-#marketSubNav .navItem.bxTile .bxTP{ display:block; font:800 calc(min(100cqi, 96px) * .158)/1.1 "Inter","Segoe UI",system-ui,sans-serif; letter-spacing:-.2px; white-space:nowrap; color:inherit; }
-#marketSubNav .navItem.bxTile .bxTC{ display:block; font:700 calc(min(100cqi, 96px) * .125)/1.1 "Inter","Segoe UI",system-ui,sans-serif; white-space:nowrap; }
-#marketSubNav .navItem.bxTile .bxTC.up{ color:#1f9d55; } #marketSubNav .navItem.bxTile .bxTC.dn{ color:#e5484d; }
-body.themed #marketSubNav .navItem.bxTile .bxTP{ color:#fff; } body.themed #marketSubNav .navItem.bxTile .bxTC.up{ color:#5ee08f; } body.themed #marketSubNav .navItem.bxTile .bxTC.dn{ color:#ff8a8e; }
+#marketSubNav .navItem.bxTile .navIcon svg.bxIng{ width:62%; height:auto; flex:0 0 auto; margin:-2px 0 0; filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.35)); }
+#marketSubNav .navItem.bxTile .bxTP{ display:block; font:800 calc(min(100cqi, 96px) * .158)/1.1 "Inter","Segoe UI",system-ui,sans-serif; letter-spacing:-.2px; white-space:nowrap; }
+#marketSubNav .navItem.bxTile .bxTC{ display:block; font:800 calc(min(100cqi, 96px) * .125)/1.1 "Inter","Segoe UI",system-ui,sans-serif; white-space:nowrap; }
+/* filled boxes: gold like the mantra card, silver bright metal; dark text on both (every theme) */
+html body #marketSubNav .navItem.bxTile .navIcon.gold{ position:relative; background:linear-gradient(150deg,#fffbe6 0%,#ffe78f 42%,#f5c73e 78%,#d9a21e 100%) !important; border-color:#c9a227 !important; box-shadow:inset 0 1px 0 rgba(255,255,255,.9), 0 3px 8px rgba(120,80,0,.35) !important; }
+html body #marketSubNav .navItem.bxTile .navIcon.silver{ position:relative; background:linear-gradient(150deg,#ffffff 0%,#f1f3f6 40%,#d3d8df 78%,#aab2bc 100%) !important; border-color:#9aa3ad !important; box-shadow:inset 0 1px 0 #fff, 0 3px 8px rgba(40,50,60,.3) !important; }
+html body #marketSubNav .navItem.bxTile .navIcon.gold .bxTP{ color:#3b2a00 !important; } html body #marketSubNav .navItem.bxTile .navIcon.silver .bxTP{ color:#1f2937 !important; }
+html body #marketSubNav .navItem.bxTile .bxTC.up{ color:#0f7a35 !important; } html body #marketSubNav .navItem.bxTile .bxTC.dn{ color:#c21f1f !important; } html body #marketSubNav .navItem.bxTile .bxTC.fl{ color:#555 !important; }
+/* a light sweeps across the two boxes now and then */
+#marketSubNav .navItem.bxTile .navIcon::after{ content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  background:linear-gradient(115deg, transparent 30%, rgba(255,255,255,.75) 48%, transparent 62%) no-repeat; background-size:250% 100%; background-position:150% 0; animation:bxShine 4.5s ease-in-out infinite; }
+#marketSubNav .navItem.bxTile[data-bx="silver"] .navIcon::after{ animation-delay:.6s; }
+@keyframes bxShine{ 0%, 60%{ background-position:150% 0; } 85%, 100%{ background-position:-60% 0; } }
+@media (prefers-reduced-motion: reduce){ #marketSubNav .navItem.bxTile .navIcon::after{ animation:none; } }

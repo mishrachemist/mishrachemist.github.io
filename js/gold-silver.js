@@ -196,6 +196,21 @@
     chartDraw(m);
   }
 
+  // shiny stacked bars for the Market tiles (the gold / silver bars of the mantra card, drawn: 2 + 1 ingots, light streak, sparkle)
+  function ingots(m) {
+    const C = m === "gold" ? { t0: "#fffbe0", t1: "#ffe27a", f0: "#ffe9a0", f1: "#f4c430", f2: "#b8860b", ed: "#7a5600", sp: "#fff8d0" }
+                           : { t0: "#ffffff", t1: "#e9edf2", f0: "#f7f9fb", f1: "#cfd5dd", f2: "#8b939e", ed: "#5b636e", sp: "#ffffff" };
+    const id = "bxi" + m;
+    const bar = (x, y, w, h) => `<polygon points="${x + .16 * w},${y} ${x + .84 * w},${y} ${x + .92 * w},${y + .3 * h} ${x + .08 * w},${y + .3 * h}" fill="url(#${id}t)" stroke="${C.ed}" stroke-width=".7"/>` +
+      `<polygon points="${x + .08 * w},${y + .3 * h} ${x + .92 * w},${y + .3 * h} ${x + w},${y + h} ${x},${y + h}" fill="url(#${id}f)" stroke="${C.ed}" stroke-width=".7"/>` +
+      `<polygon points="${x + .2 * w},${y + .36 * h} ${x + .32 * w},${y + .36 * h} ${x + .2 * w},${y + .94 * h} ${x + .08 * w},${y + .94 * h}" fill="#fff" opacity=".55"/>` +
+      `<line x1="${x + .1 * w}" y1="${y + .31 * h}" x2="${x + .9 * w}" y2="${y + .31 * h}" stroke="#fff" stroke-width=".8" opacity=".8"/>`;
+    const star = (x, y, r) => `<path d="M${x} ${y - r} L${x + r * .22} ${y - r * .22} L${x + r} ${y} L${x + r * .22} ${y + r * .22} L${x} ${y + r} L${x - r * .22} ${y + r * .22} L${x - r} ${y} L${x - r * .22} ${y - r * .22} Z" fill="${C.sp}"/>`;
+    return `<svg class="bxIng" viewBox="0 0 64 46" aria-hidden="true"><defs>
+      <linearGradient id="${id}t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${C.t0}"/><stop offset="1" stop-color="${C.t1}"/></linearGradient>
+      <linearGradient id="${id}f" x1="0" y1="0" x2=".35" y2="1"><stop offset="0" stop-color="${C.f0}"/><stop offset=".45" stop-color="${C.f1}"/><stop offset="1" stop-color="${C.f2}"/></linearGradient></defs>
+      ${bar(1, 23, 32, 21)}${bar(31, 23, 32, 21)}${bar(16, 5, 32, 21)}${star(52, 7, 6)}${star(9, 15, 3.5)}</svg>`;
+  }
   // Market menu tiles: bar icon + today's rate + day change in the box, name below (24K / 10 g, 999 / 1 kg)
   function renderTiles() {
     const nav = $("marketSubNav"); if (!nav) return;
@@ -209,7 +224,7 @@
       const chg = isFinite(pct) ? `${ar} ${Math.abs(pct).toFixed(2)}%` : "";
       b.title = `${name} - ${inr(price)} ${per}${chg ? ", " + chg + " today" : ""}`;
       b.setAttribute("aria-label", b.title);
-      b.innerHTML = `<span class="navIcon bxTI ${m}">${ICON[m]}<b class="bxTP">${inr(price)}</b><small class="bxTC ${dir}">${esc(chg)}</small></span>` +
+      b.innerHTML = `<span class="navIcon bxTI ${m}">${ingots(m)}<b class="bxTP">${inr(price)}</b><small class="bxTC ${dir}">${esc(chg)}</small></span>` +
         `<span class="navShort subLabel sFull">${m === "gold" ? "GOLD 24K" : "SILVER 999"}</span>`;
     });
   }
