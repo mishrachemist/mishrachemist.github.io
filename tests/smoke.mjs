@@ -494,8 +494,13 @@ const NATIVE_MOCK = (today) => {
   await p.screenshot({ path: "/tmp/ob-detail.png" }).catch(() => {});
   await p.waitForTimeout(2000);
   if (!store.ob) fails.push("H: phone did not save ob_relay.json");
+  // the background scan (scr-bg.html → mzOb.bgScan): skipped right after a scan on the screen, runs (and saves for the website) otherwise
+  const bg1 = await p.evaluate(() => mzOb.bgScan());
+  store.ob = null;
+  const bg2 = await p.evaluate(async () => { account = { username: ALLOWED_EMAILS[0], homeAccountId: "test" }; localStorage.removeItem("obScanAt"); return mzOb.bgScan(); });
+  if (!/scanned in the app/.test(bg1.skip || "") || !(bg2.checked === 60 && bg2.web === "ok") || !store.ob) fails.push("H: background scan " + JSON.stringify({ bg1, bg2, saved: !!store.ob }));
   errs.forEach(e => fails.push("H: " + e));
-  console.log(`H order block (app): ${ob.n} stocks, ${ob.lines} lines, ${ob.bull} bullish / ${ob.bear} bearish ranked, sectors ${ob.secs}, saved for website ${store.ob ? Math.round(store.ob.length / 1024) + " KB" : "NO"}`);
+  console.log(`H order block (app): ${ob.n} stocks, ${ob.lines} lines, ${ob.bull} bullish / ${ob.bear} bearish ranked, sectors ${ob.secs}, background ${bg2.checked} checked, saved for website ${store.ob ? Math.round(store.ob.length / 1024) + " KB" : "NO"}`);
   await ctx.close();
   // the website (no phone app) reads the copy
   const w = await newPage(null);

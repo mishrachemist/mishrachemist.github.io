@@ -5,7 +5,7 @@
 <meta name="robots" content="noindex">
 <title>Moltrix · background screener</title>
 <!-- Opened only by the Moltrix Android app's background Screener (ScrService, every 15 min on weekdays).
-     Runs the same screener code as F&O → Screener and Intraday → Screener (js/fno.js: F&O, then Intraday) and reports back to the app. -->
+     Runs the same screener code as F&O → Screener and Intraday → Screener (js/fno.js: F&O, then Intraday), then Market → Order Block (js/order-block.js), and reports back to the app. -->
 </head>
 <body>
 <script>
@@ -17,8 +17,23 @@
   var s = document.createElement("script");
   s.src = "js/fno.js?t=" + Date.now();   // always the newest rules (no ?v=: the app's offline copy is not used)
   s.onload = function () {
-    Promise.resolve().then(function () { return window.mzFno.bgScan(); })
-      .then(done, function (e) { done({ err: String((e && e.message) || e) }); });
+    // 12-Dec-2026: then Market → Order Block (js/order-block.js) - its scan is kept on the phone and saved for the website
+    var o = document.createElement("script");
+    o.src = "js/order-block.js?t=" + Date.now();
+    var obRun = function () {
+      if (!window.mzOb || !window.mzOb.bgScan) return Promise.resolve({ err: "code did not load" });
+      return window.mzOb.bgScan().then(null, function (e) { return { err: String((e && e.message) || e) }; });
+    };
+    var fno = new Promise(function (res) { o.onload = o.onerror = res; document.body.appendChild(o); })
+      .then(function () { return window.mzFno.bgScan(); });
+    fno.then(function (r) {
+      r = r || {};
+      return obRun().then(function (ob) {
+        var t = ob.err ? "Order Block ⚠️ " + ob.err : ob.skip ? "" : "Order Block " + ob.checked + " checked";
+        if (t) { if (r.err) r.err += " · " + t; else if (r.skip) r.skip += " · " + t; else if (ob.err) r.err = t; else r.ob = t; }
+        done(r);
+      });
+    }, function (e) { done({ err: String((e && e.message) || e) }); });
   };
   s.onerror = function () { done({ err: "screener code did not load" }); };
   document.body.appendChild(s);

@@ -45,7 +45,7 @@
   const hm = m => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
 
   const S = { open: false, busy: false, at: 0, quoteAt: 0, err: "", done: 0, total: 0, loading: "", src: "",
-    stocks: [], secMap: {}, side: 1, q: "", sel: "", timer: 0, qtimer: 0, relay: { data: null, at: 0, busy: false, err: "", timer: 0 } };
+    stocks: [], secMap: {}, side: 1, bg: false, q: "", sel: "", timer: 0, qtimer: 0, relay: { data: null, at: 0, busy: false, err: "", timer: 0 } };
 
   // ---------- maths ----------
   function wilder(arr, n) { let a = null; return arr.map((x, i) => { if (i < n - 1) return null; if (a === null) { a = arr.slice(0, n).reduce((s, v) => s + v, 0) / n; return a; } a = (a * (n - 1) + x) / n; return a; }); }
@@ -168,6 +168,7 @@
     if (relayMode()) { relayLoad(true); return; }
     if (S.busy || !native()) { render(); return; }
     S.busy = true; S.err = ""; S.done = 0; S.total = 0; render();
+    try { localStorage.setItem("obScanAt", String(Date.now())); } catch (e) {}
     try {
       S.secMap = await sectorMap();
       S.loading = "SECURITIES IN F&O"; renderProgress();
@@ -232,19 +233,21 @@
     S.stocks = P.stocks.map(s => Object.assign({}, s, { bars: uBars(s.bars), prev: uBars(s.prev) }));
   }
   function savePack() { try { localStorage.setItem("obPack", JSON.stringify(pack(false))); } catch (e) {} }
-  function loadPack() { if (S.stocks.length) return; try { unpack(JSON.parse(localStorage.getItem("obPack") || "null")); } catch (e) {} }
+  function loadPack() {   // the last scan kept on the phone - also the background scan's, when it is newer than what is on screen
+    if (S.busy) return;
+    try { const P = JSON.parse(localStorage.getItem("obPack") || "null"); if (P && (P.t || 0) > S.at) unpack(P); } catch (e) {}
+  }
   const RELAY_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/ob_relay.json:/content";
+  async function relayPush() {
+    const tok = await M().relayToken();
+    const r = await fetch(RELAY_URL, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify(pack(false)) });
+    if (!r.ok) throw new Error("OneDrive HTTP " + r.status);
+  }
   let rq = 0;
   function relayQueue() {
-    if (!native()) return;
+    if (!native() || S.bg) return;   // the background scan saves the website copy itself (and waits for it)
     clearTimeout(rq);
-    rq = setTimeout(async () => {
-      try {
-        const tok = await M().relayToken();
-        const r = await fetch(RELAY_URL, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify(pack(false)) });
-        if (!r.ok) throw new Error("OneDrive HTTP " + r.status);
-      } catch (e) { err("→ website: " + (e.message || e)); }
-    }, 1500);
+    rq = setTimeout(() => relayPush().catch(e => err("→ website: " + (e.message || e))), 1500);
   }
   async function relayLoad(force) {
     const R = S.relay;
@@ -293,6 +296,7 @@
         if (act === "scan") { if (relayMode()) relayLoad(true); else scan(); }
         else if (act === "side") { S.side = +a.dataset.side; renderRank(); }
         else if (act === "close") { S.sel = ""; renderDetail(); }
+        else if (act === "bg") { let on = false; try { on = MoltrixApp.scrBgOn(); MoltrixApp.scrBg(!on); } catch (x) {} setTimeout(renderBg, 300); }
         return;
       }
       const st = e.target.closest("[data-obsym]"); if (st) { openDetail(st.dataset.obsym); }
@@ -311,7 +315,7 @@
     r.innerHTML = `${relayMode() ? `<div class="fnoMsg relayNote" data-k="relay"></div>` : ""}
       <div class="obTop"><input id="obQ" type="search" autocomplete="off" spellcheck="false"><div class="obCnt"><span class="obUp">▲ ${esc(T_("BULLISH"))} <b data-k="up">…</b></span><span class="obDn">▼ ${esc(T_("BEARISH"))} <b data-k="dn">…</b></span></div></div>
       <div class="obSugg hidden" data-k="sugg"></div>
-      <div class="fStatus obStat"><span data-k="stat"></span><button type="button" class="scrGo" data-oba="scan">⟳</button><div class="obProg"><i data-k="prog"></i></div></div>
+      <div class="fStatus obStat"><span data-k="stat"></span><span data-k="bg"></span><button type="button" class="scrGo" data-oba="scan">⟳</button><div class="obProg"><i data-k="prog"></i></div></div>
       <div class="fBox obBox"><div class="obH">🌊 ${esc(T_("Sector flow"))}</div><div class="obFlowWrap"><canvas id="obFlow"></canvas></div><div class="obSecs" data-k="secs"></div></div>
       <div class="fBox obBox"><div class="obH">🧱 ${esc(T_("Order blocks"))}<span class="obSide"><button type="button" data-oba="side" data-side="1">▲ ${esc(T_("Bullish"))}</button><button type="button" data-oba="side" data-side="-1">▼ ${esc(T_("Bearish"))}</button></span></div><div data-k="rank"></div></div>
       <div class="fBox obBox"><div class="obH">🔲 ${esc(T_("Stocks"))}</div><div data-k="tiles"></div></div>
@@ -343,6 +347,16 @@
     t.textContent = S.err ? "⚠️ " + S.err : S.at ? `${S.stocks.length} ${T_("stocks")} · ${tTime(S.at)}${S.quoteAt > S.at ? " · " + T_("prices") + " " + tTime(S.quoteAt) : ""}${nb ? ` · ${nb} ${T_("candles")} ${NF}` : ""}` : (S.stocks.length ? "" : "…");
     renderProgress();
   }
+  // 🔔 Background scan: the same switch as F&O / Intraday (the app's ScrAlarm every 15 min on weekdays) - scr-bg.html runs
+  // F&O, Intraday and then this Order Block scan, and saves it on the phone + for the website
+  const bgOk = () => !!(window.MoltrixApp && typeof MoltrixApp.scrBg === "function");
+  function renderBg() {
+    const b = q1("bg"); if (!b) return;
+    if (!bgOk()) { b.innerHTML = ""; return; }
+    let on = false, st = ""; try { on = MoltrixApp.scrBgOn(); st = MoltrixApp.scrBgStatus() || ""; } catch (e) {}
+    b.innerHTML = `<button type="button" data-oba="bg" class="scrGo ${on ? "on" : ""}">🔔 ${esc(T_(on ? "ON" : "OFF"))}</button>`;
+    b.title = st;
+  }
   function render() {
     if (!S.open) return;
     const r = root(); if (!r) return;
@@ -350,7 +364,7 @@
     const inp = $("obQ"); if (inp) inp.placeholder = `${T_("Search")} ${S.stocks.length || ""} ${T_("stocks")}`.replace(/\s+/g, " ");
     const up = S.stocks.filter(s => s.ch > 0).length, dn = S.stocks.filter(s => s.ch < 0).length;
     const u = q1("up"), d = q1("dn"); if (u) u.textContent = S.stocks.length ? up : "…"; if (d) d.textContent = S.stocks.length ? dn : "…";
-    renderStat(); drawFlow(); renderSecs(); renderRank(); renderTiles(); renderDetail();
+    renderStat(); renderBg(); drawFlow(); renderSecs(); renderRank(); renderTiles(); renderDetail();
   }
   function renderSecs() {
     const b = q1("secs"); if (!b) return;
@@ -497,7 +511,11 @@
 
   let rz = 0;
   window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (S.open) { drawFlow(); const s = S.sel && S.stocks.find(x => x.sym === S.sel); if (s) drawChart(s); } }, 200); });
-  document.addEventListener("visibilitychange", () => { if (S.open && document.visibilityState === "visible" && !relayMode() && native() && Date.now() - S.at > OB_CFG.SCAN_MIN * 60000) scan(); });
+  document.addEventListener("visibilitychange", () => {
+    if (!(S.open && document.visibilityState === "visible" && !relayMode() && native())) return;
+    loadPack(); render();   // a background scan may have run meanwhile
+    if (Date.now() - S.at > OB_CFG.SCAN_MIN * 60000) scan();
+  });
 
   window.mzOb = {
     show() {
@@ -511,6 +529,18 @@
     },
     hide() { S.open = false; S.sel = ""; renderDetail(); clearTimeout(S.timer); clearTimeout(S.qtimer); clearTimeout(S.relay.timer); const r = $("obRoot"); if (r) r.classList.add("hidden"); },
     refresh() { if (relayMode()) relayLoad(true); else scan(); },
+    // the app's background scan (scr-bg.html, every 15 min in market hours): skipped when the screen scanned in the last 10 min
+    async bgScan() {
+      if (!native()) return { skip: "no app" };
+      if (!M().marketOpen()) return { skip: "market closed" };
+      let last = 0; try { last = +localStorage.getItem("obScanAt") || 0; } catch (e) {}
+      if (Date.now() - last < 10 * 60000) return { skip: "scanned in the app at " + hm(ist(Math.floor(last / 1000)).m) };
+      S.bg = true; loadPack();
+      try { await scan(); } finally { S.bg = false; }
+      if (S.err) return { err: S.err };
+      let web = "ok"; try { await relayPush(); } catch (e) { web = String(e && e.message || e); err("→ website: " + web); }
+      return { checked: S.stocks.filter(s => !s.nb).length, bull: ranks(1).length, bear: ranks(-1).length, web };
+    },
     _test: { S, analyse, findZones, agg15, ranks, sectors, pack, unpack, OB_CFG }
   };
 })();
