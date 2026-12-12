@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://moltrix-relay.mishrachemist.workers.dev https://get.geojs.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "71f32dc50f"; const APP_BUILT = "2026.12.12.1514";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "e7111563ac"; const APP_BUILT = "2026.12.12.1547";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -2330,6 +2330,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
             <button class="navItem" data-subreport="slagcrusher"><span class="navIcon">⚙️</span> Slag Crusher Report</button>
             <button class="navItem" data-subreport="mis"><span class="navIcon">📑</span> Monthly MIS</button>
             <button class="navItem" data-subreport="simn"><span class="navIcon">📥</span> SI, Mn Reports</button>
+            <button class="navItem" data-subreport="crm"><span class="navIcon">🎯</span> CRM Report</button>
           </div>
 
           <div class="contentArea hidden" id="reportsSubContent">
@@ -2380,6 +2381,41 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
               <button class="secondary" id="bcShareBtn" type="button">📤 Share JPG on WhatsApp</button>
               <button class="secondary" id="bcReloadBtn" type="button">🔄 Read again</button>
             </div>
+          </div>
+          </div>
+
+          <div class="sub-sectionPanel hidden" id="subreport-crm">
+          <div class="card">
+            <h2>CRM Report</h2>
+            <label for="crmCompany">Header line</label>
+            <input type="text" id="crmCompany" autocomplete="off">
+            <label for="crmGroup">Standards Group</label>
+            <input type="text" id="crmGroup" autocomplete="off">
+            <label for="crmMaster">Master Curve Group</label>
+            <input type="text" id="crmMaster" autocomplete="off">
+            <label for="crmWorking">Working Curve Group</label>
+            <input type="text" id="crmWorking" autocomplete="off">
+            <label for="crmAcond">A.Cond. Group</label>
+            <input type="text" id="crmAcond" autocomplete="off">
+            <label>Sample ID fields</label>
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;">
+              <input type="text" id="crmId0" autocomplete="off"><input type="text" id="crmId1" autocomplete="off">
+              <input type="text" id="crmId2" autocomplete="off"><input type="text" id="crmId3" autocomplete="off">
+            </div>
+            <label for="crmRuns">Sparks (N)</label>
+            <select id="crmRuns"><option>2</option><option>3</option><option>4</option><option>5</option></select>
+            <label for="crmPaste">Paste readings</label>
+            <textarea id="crmPaste" rows="4" spellcheck="false" style="font-family:monospace;"></textarea>
+            <div class="btnRow"><button class="secondary" id="crmPasteBtn" type="button">📋 Fill from pasted text</button></div>
+            <div class="tableScroll" style="margin-top:10px;"><table class="matrixTable"><thead id="crmGridHead"></thead><tbody id="crmGridBody"></tbody></table></div>
+            <div class="tableScroll" id="crmLive" style="margin-top:10px;"></div>
+            <div class="btnRow">
+              <button class="primary" id="crmMakeBtn" type="button">📄 Make report</button>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Saved reports <span id="crmCount"></span></h2>
+            <div id="crmList"></div>
           </div>
           </div>
 
@@ -3221,7 +3257,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   </div>
 </div>
 
-<script src="js/app-01.js?v=76fe2fd588"></script>
+<script src="js/app-01.js?v=782fc7f0d7"></script>
 <script src="js/app-02.js?v=5e524f8f53"></script>
 <script src="js/app-03.js?v=5622b14357"></script>
 <script src="js/app-04.js?v=e05ef5cc1b"></script>
@@ -3569,6 +3605,7 @@ async function downloadAndroidApk() {
   el.textContent = "v" + (typeof APP_BUILT !== "undefined" && APP_BUILT ? APP_BUILT : typeof APP_VERSION !== "undefined" ? APP_VERSION : ""); })();
 </script>
 <script src="js/billet-cum-report.js?v=f7adb5ef9f"></script>
+<script src="js/crm-report.js?v=8912e301cf"></script>
 <script>
 /* ===== Switch Account: the Microsoft accounts signed in on this device; one tap = use that account (its own
    OneDrive). "Sign in with another account" opens Microsoft's account picker. The app never stores passwords;
