@@ -320,6 +320,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "📈 AOP tile: Consumption vs Production - store issue value against billet production, ₹ per MT month by month for each FY, with a chart. 🔬 Reports: CRM Report is now SPECTRO - the OES raw data sheet (spark-wise), filled from a spectro screen photo",
   "🚨 AOP → Budget Alerts: items at 80% / 100% of this FY's budget (a notification when one crosses), items that will cross by March, and the Store Requisition / Indent list till March with a PDF. 🅰️ F&O and Intraday Logs: A-grade week by week, with a notification every Monday",
   "🧩 Inner screens (Reports, Dashboard, ISO 9001 ...) now have the same tiles as the Home screen, in every Icon Style; icons are bigger and grow with the tile size",
   "✨ New look: side menu in groups (Market & Tools together), bigger tiles inside each screen, bigger tap buttons, slim top strip on phone, Kashvi moves aside while you scroll; PDF reports now made with the newer jsPDF 4.2",

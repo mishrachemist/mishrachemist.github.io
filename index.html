@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://moltrix-relay.mishrachemist.workers.dev https://get.geojs.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "4ab819cf3b"; const APP_BUILT = "2026.12.12.1650";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "6d015d787a"; const APP_BUILT = "2026.12.12.1707";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -223,7 +223,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 </script>
 <link rel="stylesheet" href="css/app-1.css?v=b11251e853">
 
-<link rel="stylesheet" href="css/app-2.css?v=de9a359510">
+<link rel="stylesheet" href="css/app-2.css?v=d2351c7aa8">
 <link rel="stylesheet" href="css/sheet.css?v=5674a841f3">
 <link rel="stylesheet" href="css/notes.css?v=18ace55621">
 </head>
@@ -1117,6 +1117,18 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
               <button class="secondary" id="aopXlsxBtn" type="button">📊 Excel</button>
               <button class="secondary" id="aopPdfBtn" type="button">📄 PDF</button>
             </div>
+          </div>
+          <div class="card" id="cvpCard">
+            <h2>📈 Consumption vs Production</h2>
+            <div class="psvGrid">
+              <div><label for="cvpFy">Financial year</label><select id="cvpFy"><option value="">…</option></select></div>
+            </div>
+            <div class="btnRow"><button class="secondary" id="cvpReload" type="button">🔄 Refresh</button></div>
+            <div class="aovNote" id="cvpSt"></div>
+            <div id="cvpSum"></div>
+            <div style="position:relative;height:260px;margin:10px 0;" id="cvpChartBox" class="hidden"><canvas id="cvpChart"></canvas></div>
+            <div class="tableScroll" id="cvpTable"></div>
+            <div class="aovNote">Consumption = store issue value (₹) of the consumption Excel files in AOP vs Indent (for each month the newest file that has it); production = billet production (MT) of the month from the Reports Excel. Sections from the AOP file; items not in it: J code → SRN, others → Consumables.</div>
           </div>
           </div>
           <div class="sub-sectionPanel hidden" id="subaop-alert">
@@ -3280,7 +3292,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   </div>
 </div>
 
-<script src="js/app-01.js?v=ca9280ae44"></script>
+<script src="js/app-01.js?v=82176e9084"></script>
 <script src="js/app-02.js?v=5e524f8f53"></script>
 <script src="js/app-03.js?v=5622b14357"></script>
 <script src="js/app-04.js?v=e05ef5cc1b"></script>
@@ -3292,6 +3304,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 <script src="js/app-10.js?v=bf8dd50e70"></script>
 <script src="js/app-11.js?v=db268ed988"></script>
 <script src="js/app-12.js?v=07484a6e48"></script>
+<script src="js/aop-cvp.js?v=5cd9a442d6"></script>
 <script src="js/aop-alert.js?v=a216b095c4"></script>
 <script src="js/app-13.js?v=6800e59221"></script>
 
