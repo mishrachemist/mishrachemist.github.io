@@ -127,7 +127,7 @@
     }
     const noCons = rows.filter(r => r.cons == null).map(r => r.label), noProd = rows.filter(r => r.cons != null && !(r.prod > 0)).map(r => r.label);
     st(noCons.length || noProd.length ? "aovWarn" : "", [(rows.length ? "Consumption till " + rows[rows.length - 1].label + ". " : "") + (noCons.length ? "No consumption for: " + noCons.join(", ") + "." : ""), noProd.length ? "No billet production found for: " + rows.filter(r => r.cons != null && !(r.prod > 0)).map(r => r.label + (S.why[r.mk] ? " (" + S.why[r.mk] + ")" : "")).join(", ") + "." : ""].filter(Boolean).join(" "));
-    if (both.length && totP > 0) saveTile({ fy, v: totC / totP, till: rows[rows.length - 1].label, n: both.length });
+    if (both.length && totP > 0) saveTile({ fy, v: totC / totP, till: rows[rows.length - 1].label, n: both.length, c: totC, p: totP, k: Object.fromEntries(KINDS.map(k => [k, sum(both, r => r.kinds[k])])) });
     $("cvpSum").innerHTML = both.length ? `<div class="aovSum cvpSum">
       <div><small>${fyName(fy)} · ${both.length} month(s)</small><b>${rpm(totC / totP)}</b><small>consumption per MT billet</small></div>
       <div><small>Consumption</small><b>${rs(totC)}</b><small>store issue value</small></div>

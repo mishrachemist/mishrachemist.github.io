@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://moltrix-relay.mishrachemist.workers.dev https://get.geojs.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "4121809f8e"; const APP_BUILT = "2026.12.12.1744";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "a20e8567cf"; const APP_BUILT = "2026.12.12.1900";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -223,7 +223,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 </script>
 <link rel="stylesheet" href="css/app-1.css?v=b11251e853">
 
-<link rel="stylesheet" href="css/app-2.css?v=12442c4e8f">
+<link rel="stylesheet" href="css/app-2.css?v=adaf028ca5">
 <link rel="stylesheet" href="css/sheet.css?v=5674a841f3">
 <link rel="stylesheet" href="css/notes.css?v=18ace55621">
 </head>
@@ -1097,6 +1097,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
             <button class="navItem" data-subaop="vs"><span class="navIcon">📊</span> AOP vs Indent</button>
             <button class="navItem" data-subaop="next"><span class="navIcon">🛠️</span> Next FY AOP (WIP)</button>
             <button class="navItem" data-subaop="alert"><span class="navIcon">🚨</span> Budget Alerts</button>
+            <button class="navItem" data-subaop="pms"><span class="navIcon">🎯</span> PMS Target</button>
           </div>
           <div class="contentArea hidden" id="aopSubContent">
           <div class="backBar">
@@ -1132,6 +1133,36 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
             <div style="position:relative;height:260px;margin:10px 0;" id="cvpChartBox" class="hidden"><canvas id="cvpChart"></canvas></div>
             <div class="tableScroll" id="cvpTable"></div>
             <div class="aovNote">Consumption = store issue value (₹) of the consumption Excel files in AOP vs Indent (for each month the newest file that has it); production = billet production (MT) of the month from the Reports Excel. Sections from the AOP file; items not in it: J code → SRN, others → Consumables.</div>
+          </div>
+          </div>
+          <div class="sub-sectionPanel hidden" id="subaop-pms">
+          <div class="card spx" id="pmsCard">
+            <h2>🎯 PMS Target</h2>
+            <div class="spxGrid">
+              <div><label for="pmsFile">SMS AOP file</label><select id="pmsFile"><option value="">…</option></select></div>
+              <div><label for="pmsStaff">QAD-SMS staff</label><input type="number" id="pmsStaff" min="0" step="1"></div>
+              <div><label for="pmsSub">QAD-SMS sub-staff</label><input type="number" id="pmsSub" min="0" step="1"></div>
+            </div>
+            <div class="btnRow">
+              <button class="secondary" id="pmsImportBtn" type="button">📥 Import SMS AOP file</button><input type="file" id="pmsImportFile" accept=".xlsx,.xlsm" hidden>
+              <button class="secondary" id="pmsReload" type="button">🔄 Refresh</button>
+            </div>
+            <div class="aovNote" id="pmsSt"></div>
+            <div id="pmsQad"></div>
+            <h3 class="spxH">✍️ Actual - month by month</h3>
+            <div class="spxGrid">
+              <div><label for="pmsMonth">Month</label><select id="pmsMonth"></select></div>
+              <div><label for="pmsTrS">Training - staff (man-days)</label><input type="number" id="pmsTrS" min="0" step="0.5" inputmode="decimal"></div>
+              <div><label for="pmsTrU">Training - sub-staff (man-days)</label><input type="number" id="pmsTrU" min="0" step="0.5" inputmode="decimal"></div>
+              <div><label for="pmsLeftS">Staff left (persons)</label><input type="number" id="pmsLeftS" min="0" step="1"></div>
+              <div><label for="pmsLeftU">Sub-staff left (persons)</label><input type="number" id="pmsLeftU" min="0" step="1"></div>
+              <div><label for="pmsMei">Manager Effectiveness Index</label><input type="number" id="pmsMei" min="0" max="5" step="0.1" inputmode="decimal"></div>
+            </div>
+            <div class="btnRow"><button class="primary" id="pmsSave" type="button">💾 Save month</button></div>
+            <div class="tableScroll" id="pmsActTable"></div>
+            <h3 class="spxH">🏭 All targets of the SMS AOP</h3>
+            <div class="tableScroll" id="pmsSms"></div>
+            <div id="pmsInit"></div>
           </div>
           </div>
           <div class="sub-sectionPanel hidden" id="subaop-alert">
@@ -3295,7 +3326,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   </div>
 </div>
 
-<script src="js/app-01.js?v=2e1fc4c7d3"></script>
+<script src="js/app-01.js?v=b21c47dd84"></script>
 <script src="js/app-02.js?v=5e524f8f53"></script>
 <script src="js/app-03.js?v=5622b14357"></script>
 <script src="js/app-04.js?v=e05ef5cc1b"></script>
@@ -3307,7 +3338,8 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 <script src="js/app-10.js?v=bf8dd50e70"></script>
 <script src="js/app-11.js?v=db268ed988"></script>
 <script src="js/app-12.js?v=07484a6e48"></script>
-<script src="js/aop-cvp.js?v=c993ab9885"></script>
+<script src="js/aop-pms.js?v=0dfd3282d5"></script>
+<script src="js/aop-cvp.js?v=2614b69a1d"></script>
 <script src="js/aop-alert.js?v=a216b095c4"></script>
 <script src="js/app-13.js?v=6800e59221"></script>
 

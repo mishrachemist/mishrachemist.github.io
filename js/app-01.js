@@ -202,7 +202,7 @@ function uiHiDict() {
     // Next-day block
     "🗑️ Delete Block (made by mistake)": "🗑️ ब्लॉक हटाएँ (गलती से बना)", "Block date": "ब्लॉक तारीख", "🗑️ Delete this block": "🗑️ यह ब्लॉक हटाएँ",
     // Reports
-    "Billet Cum Report": "बिलेट क्यूम रिपोर्ट", "SPECTRO": "स्पेक्ट्रो", "Cons. vs Prod.": "खपत बनाम उत्पादन", "📄 Make report": "📄 रिपोर्ट बनाएँ", "Saved reports": "सेव की गई रिपोर्ट", "📋 Fill from pasted text": "📋 पेस्ट से भरें", "Sparks (burns)": "स्पार्क (बर्न)", "📷 Fill from spectro photo": "📷 स्पेक्ट्रो फ़ोटो से भरें", "📷 Observed from CRM photo": "📷 CRM फ़ोटो से Observed", "SI, Mn Reports": "Si, Mn रिपोर्ट", "📄 Preview PDF": "📄 PDF देखें", "🖼️ Download JPG": "🖼️ JPG डाउनलोड करें",
+    "Billet Cum Report": "बिलेट क्यूम रिपोर्ट", "SPECTRO": "स्पेक्ट्रो", "Cons. vs Prod.": "खपत बनाम उत्पादन", "PMS Target": "PMS लक्ष्य", "📄 Make report": "📄 रिपोर्ट बनाएँ", "Saved reports": "सेव की गई रिपोर्ट", "📋 Fill from pasted text": "📋 पेस्ट से भरें", "Sparks (burns)": "स्पार्क (बर्न)", "📷 Fill from spectro photo": "📷 स्पेक्ट्रो फ़ोटो से भरें", "📷 Observed from CRM photo": "📷 CRM फ़ोटो से Observed", "SI, Mn Reports": "Si, Mn रिपोर्ट", "📄 Preview PDF": "📄 PDF देखें", "🖼️ Download JPG": "🖼️ JPG डाउनलोड करें",
     "📤 Share JPG on WhatsApp": "📤 JPG WhatsApp पर शेयर करें", "🔄 Read again": "🔄 फिर से पढ़ें", "📄 Excel style": "📄 Excel जैसा",
     "🎨 Colour": "🎨 रंगीन", "PO vs Actual & Raw Data": "PO बनाम वास्तविक और रॉ डेटा", "Monthly Weight & Average": "मासिक वज़न और औसत",
     // ISO 9001 / NABL
@@ -320,6 +320,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "🎯 AOP → PMS Target: import the SMS AOP file once - QAD-SMS's own targets (₹/MT, consumption budget, training, attrition, MEI) with actuals and On track / Behind, plus every target of the SMS AOP. 📈 Cons. vs Prod. is now its own tile with the latest ₹/MT on it",
   "📈 AOP tile: Consumption vs Production - store issue value against billet production, ₹ per MT month by month for each FY, with a chart. 🔬 Reports: CRM Report is now SPECTRO - the OES raw data sheet (spark-wise), filled from a spectro screen photo",
   "🚨 AOP → Budget Alerts: items at 80% / 100% of this FY's budget (a notification when one crosses), items that will cross by March, and the Store Requisition / Indent list till March with a PDF. 🅰️ F&O and Intraday Logs: A-grade week by week, with a notification every Monday",
   "🧩 Inner screens (Reports, Dashboard, ISO 9001 ...) now have the same tiles as the Home screen, in every Icon Style; icons are bigger and grow with the tile size",
