@@ -127,6 +127,7 @@
     }
     const noCons = rows.filter(r => r.cons == null).map(r => r.label), noProd = rows.filter(r => r.cons != null && !(r.prod > 0)).map(r => r.label);
     st(noCons.length || noProd.length ? "aovWarn" : "", [(rows.length ? "Consumption till " + rows[rows.length - 1].label + ". " : "") + (noCons.length ? "No consumption for: " + noCons.join(", ") + "." : ""), noProd.length ? "No billet production found for: " + rows.filter(r => r.cons != null && !(r.prod > 0)).map(r => r.label + (S.why[r.mk] ? " (" + S.why[r.mk] + ")" : "")).join(", ") + "." : ""].filter(Boolean).join(" "));
+    if (both.length && totP > 0) saveTile({ fy, v: totC / totP, till: rows[rows.length - 1].label, n: both.length });
     $("cvpSum").innerHTML = both.length ? `<div class="aovSum cvpSum">
       <div><small>${fyName(fy)} · ${both.length} month(s)</small><b>${rpm(totC / totP)}</b><small>consumption per MT billet</small></div>
       <div><small>Consumption</small><b>${rs(totC)}</b><small>store issue value</small></div>
@@ -159,8 +160,33 @@
     });
   }
 
+  /* ---------- the tile shows the latest FY's ₹ / MT (kept on this device, worked out again every 6 hours) ---------- */
+  const K_TILE = "cvpTile";
+  function saveTile(x) {
+    const old = ls.get(K_TILE);
+    if (old && old.fy > x.fy) return;                       // a past FY opened in the list does not replace the latest one
+    ls.set(K_TILE, Object.assign({ at: Date.now() }, x)); showTile();
+  }
+  function showTile() {
+    const T = ls.get(K_TILE);
+    document.querySelectorAll('.navItem[data-subaop="cvp"]').forEach(b => {
+      const ic = b.querySelector(".navIcon"); if (!ic) return;
+      b.classList.add("cvpTile");
+      if (!T || !isFinite(T.v)) { ic.innerHTML = '<span class="cvpE">📈</span><small class="cvpU">₹ / MT</small>'; return; }
+      ic.innerHTML = `<span class="cvpE">📈</span><b class="cvpV">₹${T.v.toFixed(2)}</b><small class="cvpU">per MT · ${fyName(T.fy).replace("FY ", "FY")}</small>`;
+      b.title = `Consumption ₹${T.v.toFixed(2)} per MT billet - ${fyName(T.fy)}, ${T.n} month(s) till ${T.till}`;
+    });
+  }
+  async function refreshTile(force) {
+    const T = ls.get(K_TILE);
+    if (!force && T && Date.now() - (T.at || 0) < 6 * 3600000) return;
+    if (S.busy || typeof account === "undefined" || !account) return;
+    try { await load(); } catch (e) {}
+  }
   $("cvpFy").addEventListener("change", async () => { S.fy = +$("cvpFy").value; if (S.months) { st("", "Reading billet production…"); await render(); } });
   $("cvpReload").addEventListener("click", load);
-  document.querySelectorAll('[data-subaop="app"]').forEach(b => b.addEventListener("click", () => { if (!S.months) load(); }));
-  window._cvp = { load, render, fyRows, S, kindOfTitle };
+  document.querySelectorAll('[data-subaop="cvp"]').forEach(b => b.addEventListener("click", () => { if (!S.months) load(); }));
+  showTile(); setTimeout(showTile, 1500);                    // after the menu icons are set up
+  if (typeof mzAfterLoad === "function") mzAfterLoad(() => setTimeout(() => refreshTile(false), 25000));
+  window._cvp = { load, render, fyRows, S, kindOfTitle, showTile, refreshTile };
 })();
