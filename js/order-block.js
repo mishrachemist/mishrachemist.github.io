@@ -45,7 +45,7 @@
   const hm = m => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
 
   const S = { open: false, busy: false, at: 0, quoteAt: 0, err: "", done: 0, total: 0, loading: "", src: "",
-    stocks: [], secMap: {}, side: 1, bg: false, q: "", sel: "", timer: 0, qtimer: 0, relay: { data: null, at: 0, busy: false, err: "", timer: 0 } };
+    stocks: [], secMap: {}, side: 1, bpSide: 1, oiAt: 0, daily: null, bpErr: "", bg: false, q: "", sel: "", timer: 0, qtimer: 0, relay: { data: null, at: 0, busy: false, err: "", timer: 0 } };
 
   // ---------- maths ----------
   function wilder(arr, n) { let a = null; return arr.map((x, i) => { if (i < n - 1) return null; if (a === null) { a = arr.slice(0, n).reduce((s, v) => s + v, 0) / n; return a; } a = (a * (n - 1) + x) / n; return a; }); }
@@ -105,7 +105,16 @@
     let vw = null; { let pv = 0, vv = 0; tb.forEach(b => { if (b.v) { pv += (b.h + b.l + b.c) / 3 * b.v; vv += b.v; } }); if (vv) vw = pv / vv; }
     const pdh = pb.length ? Math.max(...pb.map(b => b.h)) : null, pdl = pb.length ? Math.min(...pb.map(b => b.l)) : null;
     const hh = Math.max(...B5.map(b => b.h)), ll = Math.min(...B5.map(b => b.l));
-    const out = { line, vwap: vw, pdh, pdl, hi5: hh, lo5: ll, day: lastDay, bull: null, bear: null, zones: [] };
+    // volume so far today ÷ the average of the earlier days up to the same time (5-min slots)
+    let rvol = null;
+    if (tb.length) {
+      const slot = b => Math.floor((ist(b.t).m - OPEN_MIN) / 5), k = slot(tb[tb.length - 1]);
+      const upTo = bs => bs.filter(b => slot(b) <= k).reduce((a, b) => a + (b.v || 0), 0);
+      const prevSums = days.slice(0, -1).map(d => upTo(B5.filter(b => ist(b.t).day === d))).filter(v => v > 0);
+      const now = upTo(tb);
+      if (prevSums.length && now > 0) rvol = Math.round(now / (prevSums.reduce((a, b) => a + b, 0) / prevSums.length) * 100) / 100;
+    }
+    const out = { line, vwap: vw, pdh, pdl, hi5: hh, lo5: ll, day: lastDay, bull: null, bear: null, zones: [], rvol };
     if (P == null) return out;
     const B15 = agg15(B5), Z = findZones(B15);
     out.zones = Z.map(z => ({ side: z.side, t: z.t, lo: z.lo, hi: z.hi }));
@@ -164,6 +173,140 @@
     const L = await M().listOf("SECURITIES IN F&O");
     return L;
   }
+  // ================= BIG PLAYERS (12-Dec-2026): where large money is active =================
+  // No public data says WHO is buying; these are the usual signs, each from NSE / Yahoo:
+  //  OI     - NSE OI spurts (F&O): price up + OI up = Long buildup, price down + OI up = Short buildup,
+  //           price up + OI down = Short covering, price down + OI down = Long unwinding (live, every scan)
+  //  Volume - today's volume so far ÷ the earlier days' average up to the same time (Yahoo 5-min, every scan)
+  //  Delivery % - NSE bhavcopy (sec_bhavdata_full) of the last trading day vs the days before it (once a day)
+  //  Deals  - NSE bulk + block deals of the last trading day (once a day)
+  const BP = { OI_PCT: [2, 5, 10], RVOL: [1.5, 2, 3], DLV: [1.3, 1.6], DLV_ABS: 60, DEAL: 2, BADGE: 5, MIN: 2, TOP: 15 };
+  const BP_TYPES = { LB: ["Long buildup", 1], SB: ["Short buildup", -1], SC: ["Short covering", 1], LU: ["Long unwinding", -1] };
+  const keyNum = (o, res) => { for (const k of Object.keys(o || {})) if (res.some(r => r.test(k))) { const v = num(o[k]); if (v != null) return v; } return null; };
+  const keyStr = (o, res) => { for (const k of Object.keys(o || {})) if (res.some(r => r.test(k)) && o[k] != null && o[k] !== "") return String(o[k]).trim(); return ""; };
+  const rowsOf = j => Array.isArray(j) ? j : Array.isArray(j && j.data) ? j.data : Array.isArray(j && j.data && j.data.data) ? j.data.data : [];
+  async function oiData() {   // { SYM: { chg, pct } } - OI change against the previous day
+    const j = await M().nse("/api/live-analysis-oi-spurts-underlyings");
+    const out = {};
+    rowsOf(j).forEach(r => {
+      const sym = keyStr(r, [/^symbol$/i, /^underlying$/i]); if (!sym) return;
+      const latest = keyNum(r, [/^latestoi$/i, /^currentoi$/i, /^oi$/i]); let prev = keyNum(r, [/^prevoi$/i, /^previousoi$/i]); let chg = keyNum(r, [/^changeinoi$/i, /^chginoi$/i, /^oichange$/i]);
+      if (chg == null && latest != null && prev != null) chg = latest - prev;
+      if (prev == null && latest != null && chg != null) prev = latest - chg;
+      if (chg == null || !prev) return;
+      out[sym] = { chg, pct: Math.round(chg / prev * 1e4) / 100 };
+    });
+    if (!Object.keys(out).length) throw new Error("NSE OI NOT FOUND");
+    return out;
+  }
+  const webOk = () => !!(window.MoltrixApp && typeof MoltrixApp.webGet === "function" && window.mzNativeCall);
+  const webGet = async url => { const r = await window.mzNativeCall("webGet", url); return r && r.s === 200 ? r.t : null; };
+  function csvRows(t) {
+    const L = String(t || "").split(/\r?\n/).filter(x => x.trim()); if (L.length < 2) return [];
+    const split = line => { const o = []; let cur = "", q = false; for (const ch of line) { if (ch === '"') q = !q; else if (ch === "," && !q) { o.push(cur.trim()); cur = ""; } else cur += ch; } o.push(cur.trim()); return o; };
+    const H = split(L[0]).map(h => h.trim());
+    return L.slice(1).map(l => { const v = split(l), o = {}; H.forEach((h, i) => o[h] = v[i]); return o; });
+  }
+  const dmy = d => d.slice(8, 10) + d.slice(5, 7) + d.slice(0, 4);
+  function lastDays(n) {   // earlier weekdays (IST), newest first: YYYY-MM-DD
+    const out = []; let t = Date.now() + 19800000;
+    while (out.length < n) { t -= 86400000; const d = new Date(t); if (d.getUTCDay() % 6) out.push(d.toISOString().slice(0, 10)); }
+    return out;
+  }
+  async function deliveryData(cands) {   // { day, map: { SYM: { pct, avg } } }
+    const t = nowIst(), days = (t.m >= 1110 ? [t.day] : []).concat(lastDays(7));   // today's file after 18:30
+    const files = [];
+    if (webOk()) {
+      for (const d of days) {
+        if (files.length >= 5) break;
+        const txt = await webGet("https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_" + dmy(d) + ".csv");
+        const R_ = txt && /DELIV_PER/i.test(txt.slice(0, 400)) ? csvRows(txt) : null;
+        if (R_ && R_.length) files.push({ d, rows: R_ });
+        else if (files.length) continue;
+      }
+    }
+    const map = {};
+    if (files.length) {
+      const per = f => { const m = {}; f.rows.forEach(r => { if (String(r.SERIES || "").trim() !== "EQ") return; const v = num(String(r.DELIV_PER || "").trim()); if (v != null) m[String(r.SYMBOL).trim()] = v; }); return m; };
+      const P = files.map(per), last = P[0];
+      Object.keys(last).forEach(sym => { const old = P.slice(1).map(m => m[sym]).filter(v => v != null); map[sym] = { pct: last[sym], avg: old.length ? Math.round(old.reduce((a, b) => a + b, 0) / old.length * 100) / 100 : null }; });
+      return { day: files[0].d, map };
+    }
+    // no bhavcopy: NSE quote of the strongest candidates only (no average then)
+    let day = "";
+    for (const sym of cands.slice(0, 40)) {
+      try {
+        const j = await M().nse("/api/quote-equity?symbol=" + encodeURIComponent(sym) + "&section=trade_info");
+        const d = j && (j.securityWiseDP || (j.marketDeptOrderBook && j.marketDeptOrderBook.securityWiseDP));
+        const v = d && num(d.deliveryToTradedQuantity);
+        if (v != null) { map[sym] = { pct: v, avg: null }; if (!day && d.secWiseDelPosDate) day = String(d.secWiseDelPosDate).slice(0, 11); }
+      } catch (e) {}
+    }
+    if (!Object.keys(map).length) throw new Error("NSE delivery NOT FOUND");
+    return { day, map };
+  }
+  async function dealsData() {   // { day, map: { SYM: [ { k: "BULK"|"BLOCK", side: 1|-1, qty, px, who } ] } }
+    const map = {}; let day = "";
+    const add = (k, r) => {
+      const sym = keyStr(r, [/^symbol$/i]); if (!sym) return;
+      const bs = keyStr(r, [/buy.?sell/i, /^bs$/i]).toUpperCase();
+      const it = { k, side: /^B/.test(bs) ? 1 : /^S/.test(bs) ? -1 : 0, qty: keyNum(r, [/^qty$/i, /^quantity/i, /quantity.?traded/i]), px: keyNum(r, [/watp/i, /price/i]), who: keyStr(r, [/client/i]).slice(0, 40) };
+      if (!day) day = keyStr(r, [/^date$/i, /^deal.?date$/i]);
+      (map[sym] = map[sym] || []).push(it);
+    };
+    try {
+      const j = await M().nse("/api/snapshot-capital-market-largedeal");
+      (j.BULK_DEALS_DATA || []).forEach(r => add("BULK", r)); (j.BLOCK_DEALS_DATA || []).forEach(r => add("BLOCK", r));
+      if (!day && j.as_on_date) day = String(j.as_on_date);
+    } catch (e) {}
+    if (!Object.keys(map).length && webOk()) {
+      for (const [k, f] of [["BULK", "bulk"], ["BLOCK", "block"]]) { const t = await webGet("https://nsearchives.nseindia.com/content/equities/" + f + ".csv"); csvRows(t).forEach(r => add(k, r)); }
+    }
+    return { day, map, none: !Object.keys(map).length };
+  }
+  // once a day (again after 18:30 for that day's files); the background scan only reads what is kept
+  async function dailyData(cands) {
+    let C = null; try { C = JSON.parse(localStorage.getItem("obDaily") || "null"); } catch (e) {}
+    const t = nowIst(), fresh = C && C.day === t.day && (C.late || t.m < 1110);
+    if (fresh || S.bg) return C || {};
+    const D = { day: t.day, late: t.m >= 1110, at: Date.now() };
+    S.loading = "delivery %"; renderProgress();
+    try { D.dlv = await deliveryData(cands); } catch (e) { D.dlvErr = e.message; err(e.message); }
+    S.loading = "bulk / block deals"; renderProgress();
+    try { D.deals = await dealsData(); } catch (e) { D.dealErr = e.message; }
+    try { localStorage.setItem("obDaily", JSON.stringify(D)); } catch (e) {}
+    return D;
+  }
+  // each stock's signs → its big-player score (0-10) and side (+1 buying, -1 selling)
+  function bigOf(s, oi, D) {
+    const o = oi && oi[s.sym];
+    let type = null;
+    if (o && s.ch != null && o.chg !== 0 && s.ch !== 0) type = s.ch > 0 ? (o.chg > 0 ? "LB" : "SC") : (o.chg > 0 ? "SB" : "LU");
+    const dl = D.dlv && D.dlv.map && D.dlv.map[s.sym] || null;
+    const deals = D.deals && D.deals.map && D.deals.map[s.sym] || [];
+    const k = {
+      oi: o && type ? (Math.abs(o.pct) >= BP.OI_PCT[2] ? 3 : Math.abs(o.pct) >= BP.OI_PCT[1] ? 2 : Math.abs(o.pct) >= BP.OI_PCT[0] ? 1 : 0) : 0,
+      vol: s.rvol == null ? 0 : s.rvol >= BP.RVOL[2] ? 3 : s.rvol >= BP.RVOL[1] ? 2 : s.rvol >= BP.RVOL[0] ? 1 : 0,
+      dlv: !dl ? 0 : dl.avg ? (dl.pct / dl.avg >= BP.DLV[1] ? 2 : dl.pct / dl.avg >= BP.DLV[0] ? 1 : 0) : (dl.pct >= BP.DLV_ABS ? 1 : 0),
+      deal: deals.length ? BP.DEAL : 0
+    };
+    const net = deals.reduce((a, d) => a + d.side * (d.qty || 0), 0);
+    const side = type ? BP_TYPES[type][1] : net ? Math.sign(net) : s.ch ? Math.sign(s.ch) : 0;
+    return { type, oi: o || null, dl, deals: deals.slice(0, 6), dn: deals.length, k, score: Object.values(k).reduce((a, b) => a + b, 0), side };
+  }
+  async function bigPlayers(list) {
+    let oi = null; S.bpErr = "";
+    S.loading = "OI"; renderProgress();
+    try { oi = await oiData(); S.oiAt = Date.now(); } catch (e) { S.bpErr = e.message; err(e.message); }
+    const cands = list.filter(s => (s.rvol || 0) >= BP.RVOL[0] || (oi && oi[s.sym] && Math.abs(oi[s.sym].pct) >= BP.OI_PCT[1])).map(s => s.sym);
+    const D = await dailyData(cands);
+    S.daily = { dlvDay: D.dlv ? D.dlv.day : "", dealDay: D.deals ? D.deals.day : "", dlvErr: D.dlvErr || (D.dlv ? "" : "NOT FOUND"), dealNone: !D.deals || D.deals.none };
+    list.forEach(s => { s.bp = bigOf(s, oi, D); });
+  }
+  function bigRanks(side) {
+    return S.stocks.filter(s => s.bp && s.bp.side === side && s.bp.score >= BP.MIN).sort((a, b) => (b.bp.score - a.bp.score) || ((b.rvol || 0) - (a.rvol || 0))).slice(0, BP.TOP);
+  }
+
   async function scan() {
     if (relayMode()) { relayLoad(true); return; }
     if (S.busy || !native()) { render(); return; }
@@ -193,8 +336,9 @@
           S.done++; renderProgress();
         }
       }));
-      S.at = Date.now();
       if (list.every(s => s.nb)) throw new Error("Yahoo candles NOT FOUND");
+      await bigPlayers(list);
+      S.at = Date.now();
       savePack(); relayQueue();
     } catch (e) { S.err = e.message || String(e); err(S.err); }
     finally { S.busy = false; render(); schedule(); }
@@ -218,8 +362,8 @@
   // ---------- the pack (phone memory + website copy) ----------
   function pack(full) {
     const ranked = new Set(ranks(1).concat(ranks(-1)).map(s => s.sym));
-    return { v: 1, t: S.at, q: S.quoteAt, stocks: S.stocks.map(s => {
-      const o = { sym: s.sym, sec: s.sec, lp: s.lp, pc: s.pc, ch: s.ch, line: s.line || [], bull: s.bull || null, bear: s.bear || null,
+    return { v: 1, t: S.at, q: S.quoteAt, oiAt: S.oiAt || 0, daily: S.daily || null, bpErr: S.bpErr || "", stocks: S.stocks.map(s => {
+      const o = { sym: s.sym, sec: s.sec, lp: s.lp, pc: s.pc, ch: s.ch, line: s.line || [], bull: s.bull || null, bear: s.bear || null, rvol: s.rvol == null ? null : s.rvol, bp: s.bp || null,
         vwap: s.vwap == null ? null : Math.round(s.vwap * 100) / 100, pdh: s.pdh, pdl: s.pdl, day: s.day || "", nb: s.nb || 0 };
       if (full || ranked.has(s.sym)) { o.bars = cBars(s.bars); o.prev = cBars(s.prev); }
       return o;
@@ -229,7 +373,7 @@
   const uBars = B => (B || []).map(a => ({ t: a[0], o: a[1], h: a[2], l: a[3], c: a[4] }));
   function unpack(P) {
     if (!P || !Array.isArray(P.stocks)) return;
-    S.at = P.t || 0; S.quoteAt = P.q || 0;
+    S.at = P.t || 0; S.quoteAt = P.q || 0; S.oiAt = P.oiAt || 0; S.daily = P.daily || null; S.bpErr = P.bpErr || "";
     S.stocks = P.stocks.map(s => Object.assign({}, s, { bars: uBars(s.bars), prev: uBars(s.prev) }));
   }
   function savePack() { try { localStorage.setItem("obPack", JSON.stringify(pack(false))); } catch (e) {} }
@@ -295,6 +439,7 @@
         const act = a.dataset.oba;
         if (act === "scan") { if (relayMode()) relayLoad(true); else scan(); }
         else if (act === "side") { S.side = +a.dataset.side; renderRank(); }
+        else if (act === "bpside") { S.bpSide = +a.dataset.side; renderBig(); }
         else if (act === "close") { S.sel = ""; renderDetail(); }
         else if (act === "bg") { let on = false; try { on = MoltrixApp.scrBgOn(); MoltrixApp.scrBg(!on); } catch (x) {} setTimeout(renderBg, 300); }
         return;
@@ -318,6 +463,7 @@
       <div class="fStatus obStat"><span data-k="stat"></span><span data-k="bg"></span><button type="button" class="scrGo" data-oba="scan">⟳</button><div class="obProg"><i data-k="prog"></i></div></div>
       <div class="fBox obBox"><div class="obH">🌊 ${esc(T_("Sector flow"))}</div><div class="obFlowWrap"><canvas id="obFlow"></canvas></div><div class="obSecs" data-k="secs"></div></div>
       <div class="fBox obBox"><div class="obH">🧱 ${esc(T_("Order blocks"))}<span class="obSide"><button type="button" data-oba="side" data-side="1">▲ ${esc(T_("Bullish"))}</button><button type="button" data-oba="side" data-side="-1">▼ ${esc(T_("Bearish"))}</button></span></div><div data-k="rank"></div></div>
+      <div class="fBox obBox"><div class="obH">🐋 ${esc(T_("Big players"))}<span class="obSide"><button type="button" data-oba="bpside" data-side="1">▲ ${esc(T_("Buying"))}</button><button type="button" data-oba="bpside" data-side="-1">▼ ${esc(T_("Selling"))}</button></span></div><div class="obBpSrc" data-k="bpsrc"></div><div data-k="bp"></div></div>
       <div class="fBox obBox"><div class="obH">🔲 ${esc(T_("Stocks"))}</div><div data-k="tiles"></div></div>
 `;
   }
@@ -364,7 +510,7 @@
     const inp = $("obQ"); if (inp) inp.placeholder = `${T_("Search")} ${S.stocks.length || ""} ${T_("stocks")}`.replace(/\s+/g, " ");
     const up = S.stocks.filter(s => s.ch > 0).length, dn = S.stocks.filter(s => s.ch < 0).length;
     const u = q1("up"), d = q1("dn"); if (u) u.textContent = S.stocks.length ? up : "…"; if (d) d.textContent = S.stocks.length ? dn : "…";
-    renderStat(); renderBg(); drawFlow(); renderSecs(); renderRank(); renderTiles(); renderDetail();
+    renderStat(); renderBg(); drawFlow(); renderSecs(); renderRank(); renderBig(); renderTiles(); renderDetail();
   }
   function renderSecs() {
     const b = q1("secs"); if (!b) return;
@@ -390,6 +536,29 @@
         <span class="obSc${z.score >= OB_CFG.A_GRADE ? " a" : ""}">${z.score % 1 ? z.score.toFixed(1) : z.score}<small>/10</small></span></button>`;
     }).join("") + `</div>`;
   }
+  const shortDay = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ""); return m ? m[3] + "-" + m[2] : String(d || "").slice(0, 11); };
+  const fmtQty = q => q == null ? NF : q >= 1e7 ? (q / 1e7).toFixed(2) + " Cr" : q >= 1e5 ? (q / 1e5).toFixed(2) + " L" : String(Math.round(q));
+  function bpChips(s, full) {
+    const b = s.bp; if (!b) return "";
+    const c = [];
+    if (b.type) c.push(`<i class="${BP_TYPES[b.type][1] > 0 ? "up" : "dn"}">${esc(T_(BP_TYPES[b.type][0]))} ${b.oi.pct > 0 ? "+" : ""}${b.oi.pct.toFixed(1)}% OI</i>`);
+    else if (full) c.push(`<i>OI ${NF}</i>`);
+    if (s.rvol != null && (full || s.rvol >= BP.RVOL[0])) c.push(`<i${s.rvol >= BP.RVOL[0] ? ' class="hot"' : ""}>${esc(T_("Vol"))} ${s.rvol.toFixed(1)}×</i>`);
+    else if (full) c.push(`<i>${esc(T_("Vol"))} ${NF}</i>`);
+    if (b.dl && (full || b.k.dlv)) c.push(`<i${b.k.dlv ? ' class="hot"' : ""}>${esc(T_("Deliv"))} ${b.dl.pct.toFixed(0)}%${b.dl.avg ? ` (${(b.dl.pct / b.dl.avg).toFixed(1)}×)` : ""}</i>`);
+    else if (full) c.push(`<i>${esc(T_("Deliv"))} ${NF}</i>`);
+    if (b.dn) { const buy = b.deals.filter(d => d.side > 0).length, sell = b.deals.filter(d => d.side < 0).length; c.push(`<i class="hot">${esc(b.deals[0].k)} ${buy ? buy + " BUY" : ""}${buy && sell ? " · " : ""}${sell ? sell + " SELL" : ""}</i>`); }
+    return `<span class="obChips">${c.join("")}</span>`;
+  }
+  function renderBig() {
+    const b = q1("bp"), src = q1("bpsrc"); if (!b) return;
+    $("obRoot").querySelectorAll('[data-oba="bpside"]').forEach(x => x.classList.toggle("on", +x.dataset.side === S.bpSide));
+    if (src) { const d = S.daily || {}; src.textContent = `OI ${S.oiAt ? tTime(S.oiAt) : NF} · ${T_("Delivery")} ${d.dlvDay ? shortDay(d.dlvDay) : NF} · ${T_("Deals")} ${d.dealNone ? NF : shortDay(d.dealDay) || "✓"}`; }
+    const L = bigRanks(S.bpSide);
+    if (!L.length) { b.innerHTML = `<div class="obNone">${S.at ? NF : "…"}</div>`; return; }
+    b.innerHTML = `<div class="obRank">` + L.map(s => `<button type="button" class="obRow obBpRow" data-obsym="${esc(s.sym)}"><span class="obSym"><b>${esc(s.sym)}</b><small class="${s.ch >= 0 ? "pos" : "neg"}">${esc(pct(s.ch))}</small></span>
+        ${bpChips(s, false)}<span class="obSc${s.bp.score >= BP.BADGE ? " a" : ""}">${s.bp.score}<small>/10</small></span></button>`).join("") + `</div>`;
+  }
   const tileBg = ch => { if (ch == null) return "rgba(148,163,184,.18)"; const a = Math.min(1, Math.abs(ch) / 3) * 0.7 + 0.18; return ch >= 0 ? `rgba(22,163,74,${a.toFixed(2)})` : `rgba(220,38,38,${a.toFixed(2)})`; };
   function spark(line) {
     const pts = []; (line || []).forEach((v, i) => { if (v != null) pts.push([i, v]); });
@@ -406,7 +575,7 @@
       const L = x.L.filter(s => !q || s.sym.includes(q)).sort((a, c) => (c.ch == null ? -99 : c.ch) - (a.ch == null ? -99 : a.ch));
       if (!L.length) return "";
       return `<div class="obSecH"><b>${esc(x.name)}</b> <span class="${x.ch >= 0 ? "pos" : "neg"}">${esc(pct(x.ch))}</span> <small>${x.n}</small></div><div class="obTiles">` +
-        L.map(s => `<button type="button" class="obTile" data-obsym="${esc(s.sym)}" style="background:${tileBg(s.ch)}"><b>${esc(s.sym)}</b><span>${esc(pct(s.ch))}</span>${spark(s.line)}${s.bull && s.bull.score >= OB_CFG.A_GRADE ? `<i class="obA up">▲</i>` : s.bear && s.bear.score >= OB_CFG.A_GRADE ? `<i class="obA dn">▼</i>` : ""}</button>`).join("") + `</div>`;
+        L.map(s => `<button type="button" class="obTile" data-obsym="${esc(s.sym)}" style="background:${tileBg(s.ch)}"><b>${esc(s.sym)}</b><span>${esc(pct(s.ch))}</span>${spark(s.line)}${s.bull && s.bull.score >= OB_CFG.A_GRADE ? `<i class="obA up">▲</i>` : s.bear && s.bear.score >= OB_CFG.A_GRADE ? `<i class="obA dn">▼</i>` : ""}${s.bp && s.bp.score >= BP.BADGE ? `<i class="obW">🐋</i>` : ""}</button>`).join("") + `</div>`;
     }).join("");
     b.innerHTML = html || `<div class="obNone">${S.stocks.length ? NF : "…"}</div>`;
   }
@@ -465,7 +634,10 @@
     b.innerHTML = `<div class="obDetIn"><div class="obDetH"><div><b>${esc(s.sym)}</b> <small>${esc(s.sec)}</small><br><span class="obBig">${esc(f2(s.lp))}</span> <span class="${s.ch >= 0 ? "pos" : "neg"}">${esc(pct(s.ch))}</span></div><button type="button" data-oba="close">✕</button></div>
       <div class="obChartWrap"><canvas id="obChart"></canvas></div>
       <div class="obLv"><span>PDH <b>${f2(s.pdh)}</b></span><span>PDL <b>${f2(s.pdl)}</b></span><span>VWAP <b>${f2(s.vwap)}</b></span><span>${T_("Prev close")} <b>${f2(s.pc)}</b></span></div>
-      ${z("bull", "up")}${z("bear", "dn")}</div>`;
+      ${z("bull", "up")}${z("bear", "dn")}
+      <div class="obZ bp"><b>🐋 ${esc(T_("Big players"))}${s.bp ? ` · ${s.bp.score}/10 · ${s.bp.side > 0 ? "▲ " + esc(T_("Buying")) : s.bp.side < 0 ? "▼ " + esc(T_("Selling")) : ""}` : ""}</b>
+        ${s.bp ? bpChips(s, true) : `<span>${NF}</span>`}
+        ${s.bp && s.bp.dn ? s.bp.deals.map(d => `<span>${esc(d.k)} ${d.side > 0 ? "BUY" : d.side < 0 ? "SELL" : ""} ${esc(fmtQty(d.qty))} @ ${esc(f2(d.px))} · ${esc(d.who || NF)}</span>`).join("") : ""}</div></div>`;
     requestAnimationFrame(() => drawChart(s));
   }
   function drawChart(s) {
@@ -541,6 +713,6 @@
       let web = "ok"; try { await relayPush(); } catch (e) { web = String(e && e.message || e); err("→ website: " + web); }
       return { checked: S.stocks.filter(s => !s.nb).length, bull: ranks(1).length, bear: ranks(-1).length, web };
     },
-    _test: { S, analyse, findZones, agg15, ranks, sectors, pack, unpack, OB_CFG }
+    _test: { S, bigOf, bigRanks, csvRows, analyse, findZones, agg15, ranks, sectors, pack, unpack, OB_CFG }
   };
 })();

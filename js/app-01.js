@@ -164,6 +164,8 @@ function uiHiDict() {
     "Sector flow": "सेक्टर फ़्लो", "Order blocks": "ऑर्डर ब्लॉक", "Stocks": "स्टॉक्स", "stocks": "स्टॉक्स", "Search": "खोजें",
     "In zone": "ज़ोन में", "away": "दूर", "Zone": "ज़ोन", "Score": "स्कोर", "Impulse": "इम्पल्स", "Volume": "वॉल्यूम", "Touches": "टच",
     "Liquidity above": "ऊपर लिक्विडिटी", "Liquidity below": "नीचे लिक्विडिटी", "Prev close": "पिछला क्लोज़", "Scanning": "स्कैन हो रहा है",
+    "Big players": "बड़े प्लेयर्स", "Buying": "खरीद", "Selling": "बिकवाली", "Long buildup": "लॉन्ग बिल्डअप", "Short buildup": "शॉर्ट बिल्डअप",
+    "Short covering": "शॉर्ट कवरिंग", "Long unwinding": "लॉन्ग अनवाइंडिंग", "Vol": "वॉल्यूम", "Deliv": "डिलीवरी", "Delivery": "डिलीवरी", "Deals": "डील्स",
     "Loading": "लोड हो रहा है", "prices": "भाव", "candles": "कैंडल", "From the phone": "फ़ोन से", "Loading the phone's results…": "फ़ोन के नतीजे लोड हो रहे हैं…",
     "Only for the main owner account.": "केवल मुख्य ओनर अकाउंट के लिए।",
     "ON - messages in the WhatsApp Inbox go to Excel even when the app is closed and the PC is off. The phone must be on: MacroDroid puts the messages in the Inbox.":
