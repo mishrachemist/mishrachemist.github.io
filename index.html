@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://moltrix-relay.mishrachemist.workers.dev https://get.geojs.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "ea7dea0401"; const APP_BUILT = "2026.12.12.1510";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "71f32dc50f"; const APP_BUILT = "2026.12.12.1514";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -3349,7 +3349,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   /* a dashboard is open: no gold / silver box above it */
   #section-marketdash:has(#marketSubNav.hidden) .bxStrip, #section-marketdash:has(#marketSubContent:not(.hidden)) .bxStrip{ display:none !important; }
   @keyframes mkSlogIn{ from{ opacity:0; transform:scale(.92); } to{ opacity:1; transform:scale(1); } }
-  #marketSubNav{ grid-template-columns:repeat(4, 1fr) !important; gap:8px !important; }   /* 4 tiles a row: IND / US / INTRADAY / F&O, then ORDER BLOCK */
+  @media (max-width:820px){ #marketSubNav{ grid-template-columns:repeat(4, 1fr) !important; gap:8px !important; } }   /* phone: 4 tiles a row; laptop: one line like the other inner menus (12-Dec-2026) */
   #marketSubNav .navIcon img.mkFlag{width:62%;height:auto;aspect-ratio:3/2;max-height:none;border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.35);object-fit:cover}
   /* 07-Dec-2026: the news strip, the gold / silver cards and the mantra exactly as wide as the card of the four Market tiles */
   #section-marketdash #rkTicker{ margin-left:0 !important; margin-right:0 !important; }
