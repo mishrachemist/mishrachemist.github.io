@@ -73,7 +73,7 @@
       try {
         const t = await getMonthTotals(token, sheet, Math.floor(mk / 12), mk % 12);
         if (!t) { S.why[mk] = "no Reports Excel of the month found"; return kept ? kept.mt : null; }
-        const v = isFinite(t.totalProd) ? Math.round(t.totalProd * 100) / 100 : null;
+        const tp = t.totals ? t.totals.totalProd : t.totalProd, v = isFinite(tp) ? Math.round(tp * 100) / 100 : null;   // getMonthTotals -> { days, filePath, totals: {...} }
         if (!(v > 0)) { S.why[mk] = `sheet "${sheet}" has no billet production`; return null; }
         if (mk < curMk) ls.set(key, { mt: v, at: Date.now() });
         delete S.why[mk];
