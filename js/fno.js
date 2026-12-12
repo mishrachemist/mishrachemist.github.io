@@ -1153,6 +1153,9 @@
     _test: { scr: SC.intra, usScr: SC.us, logLoad: () => logLoad("intra"), logSave: L => logSave("intra", L) }
   };
 
+  // 12-Dec-2026: shared with Market → Order Block (js/order-block.js) - the same phone bridge, NSE / Yahoo readers and OneDrive sign-in
+  window.mzMkt = { native, nativeOld, relayToken, nse, yahoo, listOf, marketOpen };
+
   window.mzFno = {
     show() { const r = ensureRoot(); if (!r) return; state.open = true; r.classList.remove("hidden"); renderAll();
       if (relayMode()) { relayLoad(false); return; }

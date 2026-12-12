@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://moltrix-relay.mishrachemist.workers.dev https://get.geojs.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "04a697e9d1"; const APP_BUILT = "2026.12.11.2036";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "820a71b64e"; const APP_BUILT = "2026.12.12.0827";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -223,7 +223,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 </script>
 <link rel="stylesheet" href="css/app-1.css?v=b11251e853">
 
-<link rel="stylesheet" href="css/app-2.css?v=0dcbaffca9">
+<link rel="stylesheet" href="css/app-2.css?v=7b92d3075d">
 <link rel="stylesheet" href="css/sheet.css?v=5674a841f3">
 <link rel="stylesheet" href="css/notes.css?v=18ace55621">
 </head>
@@ -3006,6 +3006,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
             <button class="navItem" data-submkt="us"><span class="navIcon"><img class="mkFlag" alt="USA" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 76 40'%3E%3Crect width='76' height='40' fill='%23fff'/%3E%3Crect y='0.000' width='76' height='3.077' fill='%23B22234'/%3E%3Crect y='6.154' width='76' height='3.077' fill='%23B22234'/%3E%3Crect y='12.308' width='76' height='3.077' fill='%23B22234'/%3E%3Crect y='18.462' width='76' height='3.077' fill='%23B22234'/%3E%3Crect y='24.615' width='76' height='3.077' fill='%23B22234'/%3E%3Crect y='30.769' width='76' height='3.077' fill='%23B22234'/%3E%3Crect y='36.923' width='76' height='3.077' fill='%23B22234'/%3E%3Crect width='30.4' height='21.54' fill='%233C3B6E'/%3E%3Cg fill='%23fff'%3E%3Ccircle cx='2.6' cy='2.4' r='0.8'/%3E%3Ccircle cx='7.6' cy='2.4' r='0.8'/%3E%3Ccircle cx='12.6' cy='2.4' r='0.8'/%3E%3Ccircle cx='17.6' cy='2.4' r='0.8'/%3E%3Ccircle cx='22.6' cy='2.4' r='0.8'/%3E%3Ccircle cx='27.6' cy='2.4' r='0.8'/%3E%3Ccircle cx='5.1' cy='5.0' r='0.8'/%3E%3Ccircle cx='10.1' cy='5.0' r='0.8'/%3E%3Ccircle cx='15.1' cy='5.0' r='0.8'/%3E%3Ccircle cx='20.1' cy='5.0' r='0.8'/%3E%3Ccircle cx='25.1' cy='5.0' r='0.8'/%3E%3Ccircle cx='2.6' cy='7.6' r='0.8'/%3E%3Ccircle cx='7.6' cy='7.6' r='0.8'/%3E%3Ccircle cx='12.6' cy='7.6' r='0.8'/%3E%3Ccircle cx='17.6' cy='7.6' r='0.8'/%3E%3Ccircle cx='22.6' cy='7.6' r='0.8'/%3E%3Ccircle cx='27.6' cy='7.6' r='0.8'/%3E%3Ccircle cx='5.1' cy='10.2' r='0.8'/%3E%3Ccircle cx='10.1' cy='10.2' r='0.8'/%3E%3Ccircle cx='15.1' cy='10.2' r='0.8'/%3E%3Ccircle cx='20.1' cy='10.2' r='0.8'/%3E%3Ccircle cx='25.1' cy='10.2' r='0.8'/%3E%3Ccircle cx='2.6' cy='12.8' r='0.8'/%3E%3Ccircle cx='7.6' cy='12.8' r='0.8'/%3E%3Ccircle cx='12.6' cy='12.8' r='0.8'/%3E%3Ccircle cx='17.6' cy='12.8' r='0.8'/%3E%3Ccircle cx='22.6' cy='12.8' r='0.8'/%3E%3Ccircle cx='27.6' cy='12.8' r='0.8'/%3E%3Ccircle cx='5.1' cy='15.4' r='0.8'/%3E%3Ccircle cx='10.1' cy='15.4' r='0.8'/%3E%3Ccircle cx='15.1' cy='15.4' r='0.8'/%3E%3Ccircle cx='20.1' cy='15.4' r='0.8'/%3E%3Ccircle cx='25.1' cy='15.4' r='0.8'/%3E%3Ccircle cx='2.6' cy='18.0' r='0.8'/%3E%3Ccircle cx='7.6' cy='18.0' r='0.8'/%3E%3Ccircle cx='12.6' cy='18.0' r='0.8'/%3E%3Ccircle cx='17.6' cy='18.0' r='0.8'/%3E%3Ccircle cx='22.6' cy='18.0' r='0.8'/%3E%3Ccircle cx='27.6' cy='18.0' r='0.8'/%3E%3Ccircle cx='5.1' cy='20.6' r='0.8'/%3E%3Ccircle cx='10.1' cy='20.6' r='0.8'/%3E%3Ccircle cx='15.1' cy='20.6' r='0.8'/%3E%3Ccircle cx='20.1' cy='20.6' r='0.8'/%3E%3Ccircle cx='25.1' cy='20.6' r='0.8'/%3E%3C/g%3E%3C/svg%3E"></span> US MKT</button>
             <button class="navItem" data-submkt="intra"><span class="navIcon"><img class="mkFlag" alt="Intraday" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 40'%3E%3Crect width='60' height='40' rx='4' fill='%230b1220'/%3E%3Cpath d='M33 4 L19 23 H28 L25 36 L41 15 H31 Z' fill='%23facc15' stroke='%23f59e0b' stroke-width='1.2' stroke-linejoin='round'/%3E%3C/svg%3E"></span> INTRADAY</button>
             <button class="navItem" data-submkt="fno"><span class="navIcon"><img class="mkFlag" alt="F&amp;O" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 40'%3E%3Crect width='60' height='40' rx='4' fill='%23102a43'/%3E%3Cline x1='14' y1='7' x2='14' y2='33' stroke='%2322c55e' stroke-width='1.6'/%3E%3Crect x='10' y='13' width='8' height='14' rx='1' fill='%2322c55e'/%3E%3Cline x1='30' y1='5' x2='30' y2='35' stroke='%23ef4444' stroke-width='1.6'/%3E%3Crect x='26' y='10' width='8' height='18' rx='1' fill='%23ef4444'/%3E%3Cline x1='46' y1='9' x2='46' y2='31' stroke='%2322c55e' stroke-width='1.6'/%3E%3Crect x='42' y='15' width='8' height='10' rx='1' fill='%2322c55e'/%3E%3C/svg%3E"></span> F&amp;O</button>
+            <button class="navItem" data-submkt="ob"><span class="navIcon"><img class="mkFlag" alt="Order Block" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 40'%3E%3Crect width='60' height='40' rx='4' fill='%23050b16'/%3E%3Crect x='6' y='9' width='48' height='8' rx='1.5' fill='%2322c55e' fill-opacity='.35' stroke='%2322c55e' stroke-width='.8'/%3E%3Crect x='6' y='25' width='48' height='8' rx='1.5' fill='%23ef4444' fill-opacity='.35' stroke='%23ef4444' stroke-width='.8'/%3E%3Cpolyline points='6,22 14,19 21,24 29,13 36,17 44,28 54,21' fill='none' stroke='%23f8fafc' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E"></span> ORDER BLOCK</button>
           </div>
           <div class="bxStrip hidden" id="bxStrip"></div>
           <div class="contentArea hidden" id="bxPanel">
@@ -3220,7 +3221,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   </div>
 </div>
 
-<script src="js/app-01.js?v=79b35fde64"></script>
+<script src="js/app-01.js?v=4dff7b54e9"></script>
 <script src="js/app-02.js?v=5e524f8f53"></script>
 <script src="js/app-03.js?v=5622b14357"></script>
 <script src="js/app-04.js?v=e05ef5cc1b"></script>
@@ -3348,7 +3349,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   /* a dashboard is open: no gold / silver box above it */
   #section-marketdash:has(#marketSubNav.hidden) .bxStrip, #section-marketdash:has(#marketSubContent:not(.hidden)) .bxStrip{ display:none !important; }
   @keyframes mkSlogIn{ from{ opacity:0; transform:scale(.92); } to{ opacity:1; transform:scale(1); } }
-  #marketSubNav{ grid-template-columns:repeat(4, 1fr) !important; gap:8px !important; }   /* IND / US / INTRADAY / F&O in one row */
+  #marketSubNav{ grid-template-columns:repeat(5, 1fr) !important; gap:6px !important; }   /* IND / US / INTRADAY / F&O / ORDER BLOCK in one row */
   #marketSubNav .navIcon img.mkFlag{width:62%;height:auto;aspect-ratio:3/2;max-height:none;border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.35);object-fit:cover}
   /* 07-Dec-2026: the news strip, the gold / silver cards and the mantra exactly as wide as the card of the four Market tiles */
   #section-marketdash #rkTicker{ margin-left:0 !important; margin-right:0 !important; }
@@ -3457,7 +3458,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   #bxPanel .bxNews small{ display:block; color:var(--muted); font-size:11px; }
   #bxPanel .bxFoot{ font-size:11.5px; color:var(--muted); margin:10px 2px 18px; line-height:1.5; }
 </style>
-<script src="js/market-health.js?v=f358fd58fc"></script>
+<script src="js/market-health.js?v=1e4a2d48da"></script>
 <script src="js/risk-ticker.js?v=3a1d09459e"></script>
 <script src="js/gold-silver.js?v=82f3f6c335"></script>
 <script src="js/phone-back.js?v=7c0eecf992"></script>
@@ -3619,7 +3620,8 @@ async function downloadAndroidApk() {
 <script src="js/error-log.js?v=52373c776e"></script>
 <script src="js/widgets.js?v=c565ba6962"></script>
 <script src="js/info-notes.js?v=133c976721"></script>
-<script src="js/fno.js?v=c63a5e2e80"></script>
+<script src="js/order-block.js?v=b5d4665753"></script>
+<script src="js/fno.js?v=7a1b1d6544"></script>
 <script src="js/sheet-fns.js?v=640bfbf43e"></script>
 <script src="js/notes.js?v=f28132c384"></script>
 <script src="js/sheet.js?v=884118dc18"></script>

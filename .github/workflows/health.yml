@@ -37,7 +37,7 @@ jobs:
           note() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
           code() { curl -s -L -o /dev/null -w "%{http_code}" --max-time 40 "$1" || echo 000; }
           # 1. website files
-          for p in "" js/app-02.js js/fno.js scr-bg.html manifest.json service-worker.js SMS-Reports.apk; do
+          for p in "" js/app-02.js js/fno.js js/order-block.js scr-bg.html manifest.json service-worker.js SMS-Reports.apk; do
             c=$(code "https://mishrachemist.github.io/$p")
             if [ "$c" = "200" ]; then note "✅ site /$p"; else note "❌ site /$p → HTTP $c"; bad="$bad site:/$p"; fi
           done

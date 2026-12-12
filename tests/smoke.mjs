@@ -85,6 +85,23 @@ const NATIVE_MOCK = (today) => {
   }
   function bars(sym) { const S = spotOf[sym] || 1000, out = []; const now = Math.floor(Date.now() / 1000); for (let i = 300; i >= 0; i--) { const c = S * (0.985 + 0.015 * (300 - i) / 300); out.push({ t: now - i * 300, c, h: c * 1.001, l: c * 0.999, o: c, v: 1000 }); }
     return { chart: { result: [{ meta: { regularMarketPrice: S, chartPreviousClose: S / 1.01, currency: "INR", gmtoffset: 19800 }, timestamp: out.map(x => x.t), indicators: { quote: [{ open: out.map(x => x.o), high: out.map(x => x.h), low: out.map(x => x.l), close: out.map(x => x.c), volume: out.map(x => x.v) }] } }] } }; }
+  function bars5(sym) {   // 12-Dec-2026 Order Block: 5 sessions of 5-min candles; yesterday a down candle, then a strong move (up or down) - an order block
+    const n = +(/STK(\d+)/.exec(sym) || [0, 0])[1], side = n % 3 !== 0 ? 1 : -1, out = []; const now = Math.floor(Date.now() / 1000);
+    let seed = n * 13 + 5; const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280 - 0.5; };
+    let p = 500 + n * 37; const days = [];
+    for (let d = 8; d >= 0 && days.length < 5; d--) { const dt = new Date(Date.now() - d * 86400000); if (dt.getUTCDay() % 6) days.push(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate(), 3, 45) / 1000); }
+    days.slice(-5).forEach((t0, di, A) => {
+      for (let s = 0; s < 75; s++) {
+        const t = t0 + s * 300; if (t + 300 > now) break;
+        let o = p, c = p * (1 + rnd() * 0.002);
+        if (di === A.length - 2 && s >= 30 && s <= 32) c = o * (1 - side * 0.0015);        // the order-block candle (against the move)
+        if (di === A.length - 2 && s >= 33 && s <= 41) c = o * (1 + side * 0.004);         // the impulse
+        if (di === A.length - 1) c = o * (1 + side * 0.0008 + rnd() * 0.002);             // today
+        out.push({ t, o, h: Math.max(o, c) * 1.0007, l: Math.min(o, c) * 0.9993, c, v: s >= 33 && s <= 41 ? 90000 : 30000 }); p = c;
+      }
+    });
+    return { chart: { result: [{ timestamp: out.map(x => x.t), indicators: { quote: [{ open: out.map(x => x.o), high: out.map(x => x.h), low: out.map(x => x.l), close: out.map(x => x.c), volume: out.map(x => x.v) }] } }] } };
+  }
   function bars15(sym) {   // 22 sessions of 15-min candles, rising; today's last candle with big volume
     const out = []; const now = new Date(); const dayMs = 86400000; let price = 1000, k = 0;
     const strong = /STK(1|2|4)\.NS$/.test(sym) ? -1 : 1; let seed = sym.length * 7 + 3; const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280 - 0.5; };
@@ -111,12 +128,16 @@ const NATIVE_MOCK = (today) => {
       if (/contract-info/.test(path)) return reply(id, 200, JSON.stringify({ expiryDates: ({ NIFTY: [today, "24-Nov-2026"], BANKNIFTY: ["25-Nov-2026", "30-Dec-2026"], FINNIFTY: ["25-Nov-2026"], MIDCPNIFTY: ["25-Nov-2026"] })[decodeURIComponent(sym)] || ["25-Nov-2026", "30-Dec-2026"] }));
       if (/option-chain-v3/.test(path)) return reply(id, 200, JSON.stringify(chain(decodeURIComponent(sym), decodeURIComponent((/expiry=([^&]+)/.exec(path) || [])[1]), window.__bump)));
       if (/index=NIFTY%20500$/.test(path)) return reply(id, 404, "");   // like NSE on 03-Dec-2026: the Intraday screener must fall back
+      // 12-Dec-2026 Order Block: NSE sector index lists (a few F&O shares each)
+      if (/equity-stockIndices\?index=NIFTY%20(BANK|IT|AUTO|PHARMA|METAL)$/.test(path)) { const ix = ["BANK", "IT", "AUTO", "PHARMA", "METAL"].indexOf(/NIFTY%20(\w+)$/.exec(path)[1]); const L = [{ symbol: "IDX", priority: 1 }]; for (let n = ix * 10 + 1; n <= ix * 10 + 8; n++) L.push({ symbol: "STK" + n, priority: 0 }); return reply(id, 200, JSON.stringify({ data: L })); }
+      if (/equity-stockIndices\?index=NIFTY%20/.test(path) && !/NIFTY%20500/.test(path)) return reply(id, 404, "");
       if (/equity-stockIndex/.test(path)) { const L = [{ symbol: "SECURITIES IN F&O", priority: 1 }]; for (let n = 0; n < 60; n++) { const base = 500 + n * 37; const up = n % 3 !== 0; L.push({ symbol: n === 0 ? "RELIANCE" : "STK" + n, priority: 0, open: base, dayHigh: base * (up ? 1.03 : 1.01), dayLow: base * 0.995, lastPrice: base * (up ? 1.028 : 0.999), previousClose: base * 0.99, pChange: up ? 3.8 - n * 0.03 : -0.1, totalTradedVolume: 100000 }); } return reply(id, 200, JSON.stringify({ data: L })); }
       if (/allIndices/.test(path)) return reply(id, 200, JSON.stringify({ data: [{ index: "NIFTY 50", last: 25600 }, { index: "INDIA VIX", last: 13.25 }] }));
       reply(id, 404, "");
     },
     webGet(id, url) { window.__calls.push("web " + url); reply(id, 200, /\.csv/.test(url) ? "a,b\n1,2\n3,4" : "<html><body><table><tr><th>X</th><th>Y</th></tr><tr><td>5</td><td>six</td></tr></table><ul><li>p</li><li>q</li></ul></body></html>"); },
     httpGet(id, url) { if (/screener\/predefined/.test(url)) { window.__calls.push("yscr " + url); const q = []; for (let n = 0; n < 30; n++) { const b = 50 + n * 7, up = n % 2 === 0; q.push({ symbol: "US" + n, quoteType: "EQUITY", regularMarketPrice: b * (up ? 1.028 : 0.972), regularMarketOpen: b, regularMarketDayHigh: b * (up ? 1.03 : 1.002), regularMarketDayLow: b * (up ? 0.998 : 0.97), regularMarketPreviousClose: b * (up ? 0.99 : 1.01), regularMarketChangePercent: up ? 3.8 : -3.8 }); } return reply(id, 200, JSON.stringify({ finance: { result: [{ quotes: q }] } })); }
+      if (/interval=5m&range=5d/.test(url)) { const sym = decodeURIComponent(url.split("/chart/")[1].split("?")[0]); window.__calls.push("y5 " + sym); return reply(id, 200, JSON.stringify(bars5(sym))); }
       if (/interval=15m/.test(url)) { const sym = decodeURIComponent(url.split("/chart/")[1].split("?")[0]); window.__calls.push("y15 " + sym); return reply(id, 200, JSON.stringify(bars15(sym))); } window.__calls.push("yahoo " + url.split("/chart/")[1]); const s = decodeURIComponent(url.split("/chart/")[1].split("?")[0]); const map = { "^NSEI": "NIFTY", "^NSEBANK": "BANKNIFTY", "NIFTY_FIN_SERVICE.NS": "FINNIFTY", "NIFTY_MID_SELECT.NS": "MIDCPNIFTY", "RELIANCE.NS": "RELIANCE" }; reply(id, 200, JSON.stringify(bars(map[s]))); }
   };
 };
@@ -445,6 +466,52 @@ const NATIVE_MOCK = (today) => {
   if (process.env.SHOT) { await p.evaluate(() => { [...document.querySelectorAll("body *")].filter(e => /Access denied/.test(e.textContent || "") && getComputedStyle(e).position === "fixed").forEach(e => e.style.display = "none"); document.querySelectorAll(".pdfPrevOverlay, #pdfPreviewOverlay, .mzBkOv").forEach(x => x.remove()); });
     await p.locator("#suberp-stock .card").screenshot({ path: process.env.SHOT.replace(".png", "-erpstock.png") }); }
   await ctx.close();
+}
+// ---------- H: Order Block (12-Dec-2026) - phone scan (mocked NSE / Yahoo), then the website shows the phone's copy ----------
+{
+  const { p, errs, ctx } = await newPage(NATIVE_MOCK);
+  const store = {};
+  await p.route("https://graph.microsoft.com/**", async r => {
+    const u = r.request().url();
+    if (/ob_relay\.json/.test(u) && r.request().method() === "PUT") { store.ob = r.request().postData(); return r.fulfill({ status: 200, body: "{}" }); }
+    return r.fulfill({ status: 404, body: "" });
+  });
+  await p.evaluate(() => { account = { username: ALLOWED_EMAILS[0], homeAccountId: "test" }; document.body.classList.add("isOwner"); window.canMarket = () => true;
+    msalInstance.acquireTokenSilent = async () => ({ accessToken: "tok" });
+    document.querySelectorAll(".sectionPanel").forEach(x => x.classList.add("hidden")); let el = document.getElementById("section-marketdash"); while (el) { el.classList && el.classList.remove("hidden"); el = el.parentElement; }
+    document.querySelector('#marketSubNav [data-submkt="ob"]').click(); });
+  await p.waitForTimeout(9000);
+  const ob = await p.evaluate(() => { const S = mzOb._test.S, r = document.getElementById("obRoot");
+    return { n: S.stocks.length, err: S.err, at: !!S.at, lines: S.stocks.filter(s => s.line && s.line.some(v => v != null)).length, bull: mzOb._test.ranks(1).length, bear: mzOb._test.ranks(-1).length,
+      secs: mzOb._test.sectors().map(x => x.name).join(","), vis: !!r && !r.classList.contains("hidden"), up: r.querySelector('[data-k="up"]').textContent, dn: r.querySelector('[data-k="dn"]').textContent,
+      tiles: r.querySelectorAll(".obTile").length, rows: r.querySelectorAll(".obRow").length, intraHidden: !document.getElementById("intraRoot") || document.getElementById("intraRoot").classList.contains("hidden") }; });
+  if (!(ob.n === 60 && ob.at && !ob.err && ob.lines > 50 && ob.bull > 0 && ob.bear > 0 && ob.vis && ob.tiles === 60 && ob.rows > 0 && /BANK/.test(ob.secs) && /OTHERS/.test(ob.secs) && ob.intraHidden)) fails.push("H: order block scan " + JSON.stringify(ob));
+  await p.screenshot({ path: "/tmp/ob-app.png", fullPage: true }).catch(() => {});
+  await p.evaluate(() => { const i = document.getElementById("obQ"); i.value = "stk1"; i.dispatchEvent(new Event("input", { bubbles: true })); i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await p.waitForTimeout(800);
+  const det = await p.evaluate(() => { const d = document.getElementById("obDetHost"); return { open: !!d && !d.classList.contains("hidden"), txt: (d && d.textContent || "").slice(0, 300), sel: mzOb._test.S.sel }; });
+  if (!det.open || det.sel !== "STK1" || !/Zone|NOT FOUND/.test(det.txt)) fails.push("H: stock chart " + JSON.stringify(det));
+  await p.screenshot({ path: "/tmp/ob-detail.png" }).catch(() => {});
+  await p.waitForTimeout(2000);
+  if (!store.ob) fails.push("H: phone did not save ob_relay.json");
+  errs.forEach(e => fails.push("H: " + e));
+  console.log(`H order block (app): ${ob.n} stocks, ${ob.lines} lines, ${ob.bull} bullish / ${ob.bear} bearish ranked, sectors ${ob.secs}, saved for website ${store.ob ? Math.round(store.ob.length / 1024) + " KB" : "NO"}`);
+  await ctx.close();
+  // the website (no phone app) reads the copy
+  const w = await newPage(null);
+  await w.p.route("https://graph.microsoft.com/**", r => /ob_relay\.json/.test(r.request().url()) && store.ob ? r.fulfill({ status: 200, contentType: "application/json", body: store.ob }) : r.fulfill({ status: 404, body: "" }));
+  await w.p.evaluate(() => { account = { username: ALLOWED_EMAILS[0], homeAccountId: "test" }; window.canMarket = () => true;
+    msalInstance.acquireTokenSilent = async () => ({ accessToken: "tok" });
+    document.querySelectorAll(".sectionPanel").forEach(x => x.classList.add("hidden")); let el = document.getElementById("section-marketdash"); while (el) { el.classList && el.classList.remove("hidden"); el = el.parentElement; }
+    document.querySelector('#marketSubNav [data-submkt="ob"]').click(); });
+  await w.p.waitForTimeout(2500);
+  const web = await w.p.evaluate(() => { const r = document.getElementById("obRoot"); return { n: mzOb._test.S.stocks.length, rows: r.querySelectorAll(".obRow").length, note: (r.querySelector('[data-k="relay"]') || {}).textContent || "" }; });
+  if (!(web.n === 60 && web.rows > 0 && /phone/.test(web.note))) fails.push("H: website copy " + JSON.stringify(web));
+  await w.p.evaluate(() => document.querySelector("#obRoot .obRow").click()); await w.p.waitForTimeout(600);
+  await w.p.screenshot({ path: "/tmp/ob-web-detail.png" }).catch(() => {});
+  w.errs.forEach(e => fails.push("H web: " + e));
+  console.log(`H order block (website): ${web.n} stocks, ${web.rows} ranked rows, "${web.note}"`);
+  await w.ctx.close();
 }
 await browser.close();
 if (fails.length) { console.log("\nFAILED:\n- " + fails.join("\n- ")); process.exit(1); }

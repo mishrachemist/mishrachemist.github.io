@@ -257,3 +257,57 @@ html body .sidebar.sidebar[data-ico="cards"] > .navItem .navIcon.noSvg{ font-siz
   #mainSidebar[data-ico] .greetingName{ font-size:clamp(13px, 3.9vw, 16px) !important; line-height:1.15 !important; white-space:normal !important; overflow-wrap:anywhere; }
   #mainSidebar[data-ico] .greetingHello, #mainSidebar[data-ico] .greetingRole{ font-size:12px !important; }
 }
+/* ===== Market → Order Block (js/order-block.js, 12-Dec-2026) ===== */
+.obRoot .pos{color:#4ade80}.obRoot .neg{color:#f87171}
+.obRoot .obTop{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
+.obRoot #obQ{flex:1 1 160px;min-width:0;margin:0!important;height:38px;padding:0 12px!important;font-size:13.5px!important;border-radius:10px!important;background:#0b1220!important;color:#e8ecf4!important;border:1px solid rgba(255,255,255,.14)!important}
+.obRoot .obCnt{display:flex;gap:6px;flex:none}
+.obRoot .obCnt span{display:flex;flex-direction:column;align-items:center;padding:3px 10px;border-radius:10px;font-size:10px;font-weight:800;letter-spacing:.04em;line-height:1.15}
+.obRoot .obCnt b{font-size:19px;letter-spacing:0}
+.obRoot .obUp{background:rgba(22,163,74,.16);color:#4ade80;border:1px solid rgba(74,222,128,.35)}
+.obRoot .obDn{background:rgba(220,38,38,.16);color:#f87171;border:1px solid rgba(248,113,113,.35)}
+.obRoot .obSugg{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
+.obRoot .obSugg button{width:auto!important;margin:0!important;padding:5px 10px!important;border-radius:999px!important;background:#0b2545!important;color:#e8ecf4!important;font-size:12px!important;border:1px solid rgba(255,255,255,.12)!important}
+.obRoot .obStat{position:relative;overflow:hidden;justify-content:space-between;flex-wrap:nowrap}
+.obRoot .obStat .scrGo{height:30px;padding:0 12px!important}
+.obRoot .obProg{position:absolute;left:0;bottom:0;right:0;height:3px}.obRoot .obProg i{display:block;height:100%;width:0;background:#f1d27a;transition:width .3s}
+.obRoot .obBox{background:#071122;padding:10px}
+.obRoot .obH{display:flex;align-items:center;justify-content:space-between;gap:6px;font-weight:800;font-size:13.5px;color:#f1d27a;margin-bottom:8px}
+.obRoot .obFlowWrap{width:100%;border-radius:10px;overflow:hidden}
+.obRoot .obFlowWrap canvas,.obRoot .obChartWrap canvas{display:block}
+.obRoot .obSecs{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.obRoot .obSecs span{font-size:11px;padding:3px 8px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08)}
+.obRoot .obSecs b{font-weight:700;color:#cbd5e1}
+.obRoot .obSide{display:flex;gap:4px}
+.obRoot .obSide button{width:auto!important;margin:0!important;padding:4px 10px!important;height:auto!important;font-size:11.5px!important;border-radius:999px!important;background:rgba(255,255,255,.07)!important;color:#cbd5e1!important;border:1px solid rgba(255,255,255,.12)!important}
+.obRoot .obSide button.on[data-side="1"]{background:#16a34a!important;color:#fff!important;border-color:#16a34a!important}
+.obRoot .obSide button.on[data-side="-1"]{background:#dc2626!important;color:#fff!important;border-color:#dc2626!important}
+.obRoot .obRank{display:flex;flex-direction:column;gap:4px}
+.obRoot .obRow{display:grid!important;grid-template-columns:1.15fr .95fr 1.4fr auto;gap:6px;align-items:center;width:100%!important;margin:0!important;padding:7px 9px!important;border-radius:10px!important;background:#0b2545!important;color:#e8ecf4!important;border:1px solid rgba(255,255,255,.07)!important;text-align:left;font-size:12.5px!important}
+.obRoot .obRow > span{display:flex;flex-direction:column;min-width:0}
+.obRoot .obRow small{font-size:10.5px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.obRoot .obRow .obZone b{font-size:11.5px}
+.obRoot .obSc{font-weight:900;font-size:16px;color:#cbd5e1;align-items:flex-end}
+.obRoot .obSc.a{color:#f1d27a}.obRoot .obSc small{font-size:9.5px}
+.obRoot .obNone{text-align:center;padding:14px;opacity:.7}
+.obRoot .obSecH{font-size:12px;margin:8px 0 4px;color:#cbd5e1}.obRoot .obSecH small{opacity:.55}
+.obRoot .obTiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:4px}
+.obRoot .obTile{position:relative;display:flex!important;flex-direction:column;align-items:flex-start;width:auto!important;margin:0!important;padding:5px 6px 3px!important;border-radius:8px!important;color:#fff!important;border:1px solid rgba(255,255,255,.12)!important;text-align:left;min-height:58px;overflow:hidden}
+.obRoot .obTile b{font-size:10.5px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.obRoot .obTile span{font-size:11px;font-weight:700}
+.obRoot .obTile svg{width:100%;height:20px;margin-top:2px}
+.obRoot .obA{position:absolute;top:3px;right:4px;font-style:normal;font-size:10px;color:#f1d27a}
+#obDetHost.obDet{position:fixed;inset:0;z-index:9000;background:rgba(2,6,14,.82);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:14px 8px}
+#obDetHost.obDet.hidden{display:none}
+.obRoot .obDetIn{width:100%;max-width:760px;background:#071122;border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:12px;color:#e8ecf4}
+.obRoot .obDetH{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px}
+.obRoot .obDetH > div > b{font-size:17px}.obRoot .obBig{font-size:20px;font-weight:800}
+.obRoot .obDetH button{width:38px!important;height:38px;margin:0!important;padding:0!important;border-radius:999px!important;background:rgba(255,255,255,.08)!important;color:#fff!important;font-size:16px!important}
+.obRoot .obChartWrap{width:100%;border-radius:10px;overflow:hidden;margin-bottom:8px}
+.obRoot .obLv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:8px}
+.obRoot .obLv span,.obRoot .obZ span{font-size:11.5px}
+.obRoot .obLv span{background:rgba(255,255,255,.05);border-radius:8px;padding:5px 6px;display:flex;flex-direction:column}
+.obRoot .obZ{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:10px;margin-bottom:6px}
+.obRoot .obZ.up{background:rgba(22,163,74,.12);border:1px solid rgba(74,222,128,.3)}.obRoot .obZ.dn{background:rgba(220,38,38,.12);border:1px solid rgba(248,113,113,.3)}
+.obRoot .obZ > b{font-size:12.5px}
+@media (max-width:420px){ .obRoot .obLv{grid-template-columns:repeat(2,minmax(0,1fr))} .obRoot .obRow{grid-template-columns:1fr .9fr 1.3fr auto} }

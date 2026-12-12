@@ -159,6 +159,12 @@ function uiHiDict() {
     "← Back to Market Menu": "← मार्केट मेनू पर वापस", "← Back to Stock Menu": "← स्टॉक मेनू पर वापस",
     "← Back to AOP Menu": "← एओपी मेनू पर वापस", "← Back to Element Menu": "← एलिमेंट मेनू पर वापस",
     "🔔 Background scan": "🔔 बैकग्राउंड स्कैन", "ON": "चालू", "OFF": "बंद",
+    // 12-Dec-2026: Market → Order Block
+    "ORDER BLOCK": "ऑर्डर ब्लॉक", "BULLISH": "बुलिश", "BEARISH": "बेयरिश", "Bullish": "बुलिश", "Bearish": "बेयरिश",
+    "Sector flow": "सेक्टर फ़्लो", "Order blocks": "ऑर्डर ब्लॉक", "Stocks": "स्टॉक्स", "stocks": "स्टॉक्स", "Search": "खोजें",
+    "In zone": "ज़ोन में", "away": "दूर", "Zone": "ज़ोन", "Score": "स्कोर", "Impulse": "इम्पल्स", "Volume": "वॉल्यूम", "Touches": "टच",
+    "Liquidity above": "ऊपर लिक्विडिटी", "Liquidity below": "नीचे लिक्विडिटी", "Prev close": "पिछला क्लोज़", "Scanning": "स्कैन हो रहा है",
+    "Loading": "लोड हो रहा है", "prices": "भाव", "candles": "कैंडल", "From the phone": "फ़ोन से", "Loading the phone's results…": "फ़ोन के नतीजे लोड हो रहे हैं…",
     "Only for the main owner account.": "केवल मुख्य ओनर अकाउंट के लिए।",
     "ON - messages in the WhatsApp Inbox go to Excel even when the app is closed and the PC is off. The phone must be on: MacroDroid puts the messages in the Inbox.":
       "चालू - ऐप बंद हो और पीसी बंद हो तब भी WhatsApp इनबॉक्स के मैसेज Excel में जाते हैं। फ़ोन चालू होना चाहिए: MacroDroid ही मैसेज इनबॉक्स में डालता है।",
