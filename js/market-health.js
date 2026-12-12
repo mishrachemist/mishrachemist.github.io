@@ -110,7 +110,7 @@
     window.scrollTo({ top: 0, behavior: "instant" });
     load(false);
   }
-  document.querySelectorAll("#marketSubNav .navItem").forEach(b => b.addEventListener("click", () => openMarket(b.dataset.submkt)));
+  document.querySelectorAll("#marketSubNav .navItem[data-submkt]").forEach(b => b.addEventListener("click", () => openMarket(b.dataset.submkt)));
   $("backToMarketMenuBtn").addEventListener("click", () => {
     if (window.mzFno) window.mzFno.hide();
     if (window.mzIntra) window.mzIntra.hide();

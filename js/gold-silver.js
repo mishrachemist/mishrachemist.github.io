@@ -119,8 +119,9 @@
           </div>
         </div></button>`;
     };
-    strip.innerHTML = `<div class="bxCerts">${card("gold")}${card("silver")}</div>`;
-    strip.classList.remove("hidden");
+    // 12-Dec-2026: Gold and Silver are tiles of the Market menu (with the price), not cards under it
+    strip.classList.add("hidden");
+    renderTiles();
   }
 
   function chartDraw(m) {
@@ -195,6 +196,23 @@
     chartDraw(m);
   }
 
+  // Market menu tiles: bar icon + today's rate + day change in the box, name below (24K / 10 g, 999 / 1 kg)
+  function renderTiles() {
+    const nav = $("marketSubNav"); if (!nav) return;
+    ["gold", "silver"].forEach(m => {
+      const b0 = baseOf(m); if (!b0) return;
+      const price = b0[histUnit(m)], hd = D.head && D.head[m], pct = hd && typeof hd.pct === "number" ? hd.pct : dayPct(m);
+      const dir = pct > 0 ? "up" : pct < 0 ? "dn" : "fl", ar = pct > 0 ? "▲" : pct < 0 ? "▼" : "●";
+      let b = nav.querySelector(`.navItem[data-bx="${m}"]`);
+      if (!b) { b = document.createElement("button"); b.type = "button"; b.className = "navItem bxTile"; b.dataset.bx = m; if (nav.dataset.grp) b.dataset.grp = nav.dataset.grp; nav.appendChild(b); }
+      const name = m === "gold" ? "Gold 24 Carat" : "Silver 999", per = m === "gold" ? "per 10 grams" : "per 1 kilogram";
+      const chg = isFinite(pct) ? `${ar} ${Math.abs(pct).toFixed(2)}%` : "";
+      b.title = `${name} - ${inr(price)} ${per}${chg ? ", " + chg + " today" : ""}`;
+      b.setAttribute("aria-label", b.title);
+      b.innerHTML = `<span class="navIcon bxTI ${m}">${ICON[m]}<b class="bxTP">${inr(price)}</b><small class="bxTC ${dir}">${esc(chg)}</small></span>` +
+        `<span class="navShort subLabel sFull">${m === "gold" ? "GOLD 24K" : "SILVER 999"}</span>`;
+    });
+  }
   async function load(force) {
     if (busy) return busy;
     busy = (async () => {
@@ -224,6 +242,7 @@
     render(); load(false);
   }
   strip.addEventListener("click", e => { const c = e.target.closest("[data-bx]"); if (c) open(c.dataset.bx); });
+  if ($("marketSubNav")) $("marketSubNav").addEventListener("click", e => { const c = e.target.closest(".navItem[data-bx]"); if (c) open(c.dataset.bx); });
   $("bxBack").addEventListener("click", () => {
     panel.classList.add("hidden"); $("marketSubNav").classList.remove("hidden");
     const mb = $("mainBackBar"); if (mb) mb.classList.remove("hidden");

@@ -321,3 +321,11 @@ html body .sidebar.sidebar[data-ico="cards"] > .navItem .navIcon.noSvg{ font-siz
 .obRoot .obChips i.hot{background:rgba(241,210,122,.18);color:#f1d27a}
 .obRoot .obW{position:absolute;bottom:2px;right:3px;font-style:normal;font-size:11px}
 .obRoot .obZ.bp{background:rgba(59,130,246,.10);border:1px solid rgba(96,165,250,.3)}
+
+/* 12-Dec-2026 Market menu: Gold / Silver as tiles - bar icon, today's rate and the day change inside the box */
+#marketSubNav .navItem.bxTile .navIcon{ display:flex !important; flex-direction:column; align-items:center; justify-content:center; gap:1px; padding:3px 2px; overflow:hidden; font-size:0; }
+#marketSubNav .navItem.bxTile .navIcon svg{ width:42%; height:auto; flex:0 0 auto; margin-bottom:1px; }
+#marketSubNav .navItem.bxTile .bxTP{ display:block; font:800 calc(min(100cqi, 96px) * .158)/1.1 "Inter","Segoe UI",system-ui,sans-serif; letter-spacing:-.2px; white-space:nowrap; color:inherit; }
+#marketSubNav .navItem.bxTile .bxTC{ display:block; font:700 calc(min(100cqi, 96px) * .125)/1.1 "Inter","Segoe UI",system-ui,sans-serif; white-space:nowrap; }
+#marketSubNav .navItem.bxTile .bxTC.up{ color:#1f9d55; } #marketSubNav .navItem.bxTile .bxTC.dn{ color:#e5484d; }
+body.themed #marketSubNav .navItem.bxTile .bxTP{ color:#fff; } body.themed #marketSubNav .navItem.bxTile .bxTC.up{ color:#5ee08f; } body.themed #marketSubNav .navItem.bxTile .bxTC.dn{ color:#ff8a8e; }
