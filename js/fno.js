@@ -140,6 +140,21 @@
     }
     throw new Error("NSE: " + (last ? (last.s ? "HTTP " + last.s : last.t || "no answer") : "no answer"));
   }
+  // the same NSE call, for a text answer (CSV reports); ok(t) says whether the text is the real file
+  async function nseText(path, ok) {
+    const bases = [nseBase, ...FNO_CFG.NSE_BASES.filter(b => b !== nseBase)];
+    let last = null;
+    for (const b of bases) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const r = await call("mkGet", b + "/option-chain", path);
+        if (r && r.s === 200 && typeof r.t === "string" && (!ok || ok(r.t))) return r.t;
+        last = r;
+        if (!(r && (r.s === 401 || r.s === 403))) break;
+        await new Promise(x => setTimeout(x, 2500));
+      }
+    }
+    throw new Error("NSE: " + (last ? (last.s ? "HTTP " + last.s : last.t || "no answer") : "no answer"));
+  }
   async function yahoo(sym, interval, range) {
     const r = await call("httpGet", "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(sym) + "?interval=" + (interval || "5m") + "&range=" + (range || "5d"));
     const j = json(r), res = j && j.chart && j.chart.result && j.chart.result[0];
@@ -1154,7 +1169,7 @@
   };
 
   // 12-Dec-2026: shared with Market → Order Block (js/order-block.js) - the same phone bridge, NSE / Yahoo readers and OneDrive sign-in
-  window.mzMkt = { native, nativeOld, relayToken, nse, yahoo, listOf, marketOpen };
+  window.mzMkt = { native, nativeOld, relayToken, nse, nseText, yahoo, listOf, marketOpen };
 
   window.mzFno = {
     show() { const r = ensureRoot(); if (!r) return; state.open = true; r.classList.remove("hidden"); renderAll();

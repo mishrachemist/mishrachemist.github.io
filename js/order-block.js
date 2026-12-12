@@ -208,6 +208,7 @@
     return L.slice(1).map(l => { const v = split(l), o = {}; H.forEach((h, i) => o[h] = v[i]); return o; });
   }
   const dmy = d => d.slice(8, 10) + d.slice(5, 7) + d.slice(0, 4);
+  const dMonY = d => d.slice(8, 10) + "-" + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+d.slice(5, 7) - 1] + "-" + d.slice(0, 4);
   function lastDays(n) {   // earlier weekdays (IST), newest first: YYYY-MM-DD
     const out = []; let t = Date.now() + 19800000;
     while (out.length < n) { t -= 86400000; const d = new Date(t); if (d.getUTCDay() % 6) out.push(d.toISOString().slice(0, 10)); }
@@ -215,15 +216,17 @@
   }
   async function deliveryData(cands) {   // { day, map: { SYM: { pct, avg } } }
     const t = nowIst(), days = (t.m >= 1110 ? [t.day] : []).concat(lastDays(7));   // today's file after 18:30
-    const files = [];
-    if (webOk()) {
-      for (const d of days) {
-        if (files.length >= 5) break;
-        const txt = await webGet("https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_" + dmy(d) + ".csv");
-        const R_ = txt && /DELIV_PER/i.test(txt.slice(0, 400)) ? csvRows(txt) : null;
-        if (R_ && R_.length) files.push({ d, rows: R_ });
-        else if (files.length) continue;
-      }
+    const files = [], isBhav = t => /DELIV_PER/i.test(String(t || "").slice(0, 400));
+    // 12-Dec-2026 (checked on nseindia.in): the Full Bhavcopy + delivery comes from NSE's reports API as CSV
+    // (a holiday answers 404); the old archive address stays as a spare
+    const REP = "/api/reports?archives=" + encodeURIComponent(JSON.stringify([{ name: "Full Bhavcopy and Security Deliverable data", type: "daily-reports", category: "capital-market", section: "equity" }])) + "&type=equity&mode=single&date=";
+    for (const d of days) {
+      if (files.length >= 5) break;
+      let txt = null;
+      try { if (M() && M().nseText) txt = await M().nseText(REP + dMonY(d), isBhav); } catch (e) {}
+      if (!txt && webOk()) txt = await webGet("https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_" + dmy(d) + ".csv");
+      const R_ = isBhav(txt) ? csvRows(txt) : null;
+      if (R_ && R_.length) files.push({ d, rows: R_ });
     }
     const map = {};
     if (files.length) {
@@ -232,14 +235,19 @@
       Object.keys(last).forEach(sym => { const old = P.slice(1).map(m => m[sym]).filter(v => v != null); map[sym] = { pct: last[sym], avg: old.length ? Math.round(old.reduce((a, b) => a + b, 0) / old.length * 100) / 100 : null }; });
       return { day: files[0].d, map };
     }
-    // no bhavcopy: NSE quote of the strongest candidates only (no average then)
+    // no bhavcopy: NSE's delivery history of the strongest candidates only (quote-equity answers 403 since the move to .in)
     let day = "";
+    const ddmmyyyy = iso => iso.slice(8, 10) + "-" + iso.slice(5, 7) + "-" + iso.slice(0, 4);
+    const from = ddmmyyyy(days[days.length - 1]), to = ddmmyyyy(days[0]);
     for (const sym of cands.slice(0, 40)) {
       try {
-        const j = await M().nse("/api/quote-equity?symbol=" + encodeURIComponent(sym) + "&section=trade_info");
-        const d = j && (j.securityWiseDP || (j.marketDeptOrderBook && j.marketDeptOrderBook.securityWiseDP));
-        const v = d && num(d.deliveryToTradedQuantity);
-        if (v != null) { map[sym] = { pct: v, avg: null }; if (!day && d.secWiseDelPosDate) day = String(d.secWiseDelPosDate).slice(0, 11); }
+        const j = await M().nse(`/api/historicalOR/generateSecurityWiseHistoricalData?from=${from}&to=${to}&symbol=${encodeURIComponent(sym)}&type=deliverable&series=ALL`);
+        const R_ = (j && j.data || []).filter(r => String(r.COP_SERIES || "").trim() === "EQ" && num(r.COP_DELIV_PERC) != null)
+          .sort((a, b) => String(b.COH_TRADED_DT_ORDER || "").localeCompare(String(a.COH_TRADED_DT_ORDER || ""))).slice(0, 5);
+        if (!R_.length) continue;
+        const old = R_.slice(1).map(r => num(r.COP_DELIV_PERC));
+        map[sym] = { pct: num(R_[0].COP_DELIV_PERC), avg: old.length ? Math.round(old.reduce((a, b) => a + b, 0) / old.length * 100) / 100 : null };
+        if (!day && R_[0].mTIMESTAMP) day = String(R_[0].mTIMESTAMP);
       } catch (e) {}
     }
     if (!Object.keys(map).length) throw new Error("NSE delivery NOT FOUND");
