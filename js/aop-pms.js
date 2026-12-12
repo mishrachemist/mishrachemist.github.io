@@ -15,6 +15,8 @@
   const DIR = AOP_ROOT + "/PMS", ACT = DIR + "/actuals.json:/content";
   const MON = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
   const S = { name: "", aop: null, act: null, busy: false };
+  const ME_SHARE = 0.2;
+  const SHOW_SMS = false;            // 12-Dec-2026: only QAD-SMS's data for now (the whole-SMS targets are read but not shown)              // share of QAD-SMS's training given by the manager himself
   const esc = v => (typeof _escH === "function" ? _escH(v) : String(v == null ? "" : v).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";"));
   const num = v => { if (typeof v === "number") return isFinite(v) ? v : null; const s = String(v == null ? "" : v).replace(/,/g, "").trim(); return s !== "" && isFinite(+s) ? +s : null; };
   const f = (v, d) => v == null || !isFinite(v) ? "-" : v.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -163,15 +165,23 @@
         note: tOk && T.c != null ? `${f(T.c / A.qad.total * 100, 1)}% of the year's budget used` : "", ok: tOk && T.c != null ? T.c <= part : null });
     }
     // training: SMS man-days per person × QAD persons; monthly plan the same way
+    const trTot = { year: 0, now: 0 };
     const tr = (reT, reH, k, who, hc) => {
       const t = row(reT), hh = row(reH); if (!t || !hh || !hh.target) return;
       const per = t.target / hh.target, perM = t.months.map(v => (v || 0) / hh.target);
       const year = per * hc, soFar = perM.slice(0, n).reduce((a, b) => a + b, 0) * hc, act = sumAct(k);
+      trTot.year += year; trTot.now += soFar;
       out.push({ name: "Training - " + who, unit: "man-days", year: f(year, 1), now: f(soFar, 1), act: f(act, 1), ok: act >= soFar - 1e-9,
         note: `${f(per, 2)} man-day(s) per person a year × ${hc}` });
     };
     tr(/training.*\(\s*staff/i, /^staff\s*headcount\s*num/i, "trS", "staff", h.S);
     tr(/training.*sub/i, /^sub-?\s*staff\s*headcount\s*num/i, "trU", "sub-staff", h.U);
+    // 12-Dec-2026: 20 % of QAD-SMS's training is to be given by the manager himself
+    if (trTot.year > 0) {
+      const y = trTot.year * ME_SHARE, nw = trTot.now * ME_SHARE, act = sumAct("trMe");
+      out.push({ name: "Training given by me (" + Math.round(ME_SHARE * 100) + "% of QAD-SMS)", unit: "man-days", year: `${f(y, 1)} (${f(y * 8, 1)} hrs)`, now: `${f(nw, 1)} (${f(nw * 8, 1)} hrs)`,
+        act: `${f(act, 1)} (${f(act * 8, 1)} hrs)`, ok: act >= nw - 1e-9, note: `${Math.round(ME_SHARE * 100)}% of ${f(trTot.year, 1)} man-days; 1 man-day = 8 hrs` });
+    }
     // attrition: the same % for QAD
     const at = (re, k, who, hc) => {
       const t = row(re); if (!t || t.target == null) return;
@@ -203,6 +213,7 @@
         A.qad.cats.filter(c => c.annual || c.indent).map(c => `<tr><th style="text-align:left">${esc(c.name)}</th><td style="text-align:right">${rs(c.annual)}</td><td style="text-align:right">${rs(c.indent)}</td></tr>`).join("") +
         `<tr style="font-weight:700"><th style="text-align:left">Total</th><td style="text-align:right">${rs(A.qad.total)}</td><td style="text-align:right">${rs(A.qad.cats.reduce((t, c) => t + (c.indent || 0), 0))}</td></tr></tbody></table></div>` : "");
     let sec = "";
+    if (!SHOW_SMS) { $("pmsSms").innerHTML = ""; $("pmsInit").innerHTML = ""; renderAct(); return; }
     $("pmsSms").innerHTML = `<table class="matrixTable"><thead><tr><th>Parameter</th><th>Unit</th><th>FY ${String(A.fy - 1).slice(2)}-${String(A.fy).slice(2)} plan</th><th>FY ${String(A.fy - 1).slice(2)}-${String(A.fy).slice(2)} actual</th><th>${fyN} target</th></tr></thead><tbody>` +
       A.sms.map(r => (r.sec !== sec ? `<tr><th colspan="5" style="text-align:left">${esc(sec = r.sec)}</th></tr>` : "") +
         `<tr><td style="text-align:left">${esc(r.name)}</td><td>${esc(r.unit)}</td><td style="text-align:right">${esc(r.prevW)}</td><td style="text-align:right">${esc(r.prevActW)}</td><td style="text-align:right"><b>${esc(r.targetW)}</b></td></tr>`).join("") + `</tbody></table>`;
@@ -217,13 +228,13 @@
     if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
     fillMonth();
     const M = (S.act[A.fy] && S.act[A.fy].months) || {}, ks = Object.keys(M).sort();
-    $("pmsActTable").innerHTML = ks.length ? `<table class="matrixTable"><thead><tr><th>Month</th><th>Training staff</th><th>Training sub-staff</th><th>Staff left</th><th>Sub-staff left</th><th>MEI</th></tr></thead><tbody>` +
-      ks.map(k => { const x = M[k], [y, m] = k.split("-"); return `<tr><th>${MON[(+m + 8) % 12]}-${y.slice(2)}</th>${["trS", "trU", "leftS", "leftU", "mei"].map(q => `<td style="text-align:right">${x[q] == null || x[q] === "" ? "" : esc(x[q])}</td>`).join("")}</tr>`; }).join("") + `</tbody></table>` : "";
+    $("pmsActTable").innerHTML = ks.length ? `<table class="matrixTable"><thead><tr><th>Month</th><th>Training staff</th><th>Training sub-staff</th><th>Given by me</th><th>Staff left</th><th>Sub-staff left</th><th>MEI</th></tr></thead><tbody>` +
+      ks.map(k => { const x = M[k], [y, m] = k.split("-"); return `<tr><th>${MON[(+m + 8) % 12]}-${y.slice(2)}</th>${["trS", "trU", "trMe", "leftS", "leftU", "mei"].map(q => `<td style="text-align:right">${x[q] == null || x[q] === "" ? "" : esc(x[q])}</td>`).join("")}</tr>`; }).join("") + `</tbody></table>` : "";
   }
   function fillMonth() {
     const A = S.aop; if (!A) return;
     const x = (S.act[A.fy] && S.act[A.fy].months && S.act[A.fy].months[$("pmsMonth").value]) || {};
-    [["pmsTrS", "trS"], ["pmsTrU", "trU"], ["pmsLeftS", "leftS"], ["pmsLeftU", "leftU"], ["pmsMei", "mei"]].forEach(([id, k]) => $(id).value = x[k] == null ? "" : x[k]);
+    [["pmsTrS", "trS"], ["pmsTrU", "trU"], ["pmsTrMe", "trMe"], ["pmsLeftS", "leftS"], ["pmsLeftU", "leftU"], ["pmsMei", "mei"]].forEach(([id, k]) => $(id).value = x[k] == null ? "" : x[k]);
   }
 
   async function open(name) {
@@ -270,7 +281,7 @@
   $("pmsSave").addEventListener("click", async () => {
     if (!S.aop) return;
     const y = S.act[S.aop.fy], k = $("pmsMonth").value, x = {};
-    [["pmsTrS", "trS"], ["pmsTrU", "trU"], ["pmsLeftS", "leftS"], ["pmsLeftU", "leftU"], ["pmsMei", "mei"]].forEach(([id, q]) => { const v = num($(id).value); if (v != null) x[q] = v; });
+    [["pmsTrS", "trS"], ["pmsTrU", "trU"], ["pmsTrMe", "trMe"], ["pmsLeftS", "leftS"], ["pmsLeftU", "leftU"], ["pmsMei", "mei"]].forEach(([id, q]) => { const v = num($(id).value); if (v != null) x[q] = v; });
     if (Object.keys(x).length) y.months[k] = x; else delete y.months[k];
     try { st("", "Saving…"); await saveAct(); render(); st("", "✅ Saved " + $("pmsMonth").selectedOptions[0].textContent + "."); }
     catch (e) { st("aovWarn", "⚠️ " + e.message); }
