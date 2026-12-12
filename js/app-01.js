@@ -202,7 +202,7 @@ function uiHiDict() {
     // Next-day block
     "🗑️ Delete Block (made by mistake)": "🗑️ ब्लॉक हटाएँ (गलती से बना)", "Block date": "ब्लॉक तारीख", "🗑️ Delete this block": "🗑️ यह ब्लॉक हटाएँ",
     // Reports
-    "Billet Cum Report": "बिलेट क्यूम रिपोर्ट", "CRM Report": "CRM रिपोर्ट", "📄 Make report": "📄 रिपोर्ट बनाएँ", "Saved reports": "सेव की गई रिपोर्ट", "Paste readings": "रीडिंग पेस्ट करें", "📋 Fill from pasted text": "📋 पेस्ट से भरें", "Sparks (N)": "स्पार्क (N)", "Header line": "हेडर लाइन", "Sample ID fields": "सैंपल ID", "SI, Mn Reports": "Si, Mn रिपोर्ट", "📄 Preview PDF": "📄 PDF देखें", "🖼️ Download JPG": "🖼️ JPG डाउनलोड करें",
+    "Billet Cum Report": "बिलेट क्यूम रिपोर्ट", "SPECTRO": "स्पेक्ट्रो", "📄 Make report": "📄 रिपोर्ट बनाएँ", "Saved reports": "सेव की गई रिपोर्ट", "📋 Fill from pasted text": "📋 पेस्ट से भरें", "Sparks (burns)": "स्पार्क (बर्न)", "📷 Fill from spectro photo": "📷 स्पेक्ट्रो फ़ोटो से भरें", "📷 Observed from CRM photo": "📷 CRM फ़ोटो से Observed", "SI, Mn Reports": "Si, Mn रिपोर्ट", "📄 Preview PDF": "📄 PDF देखें", "🖼️ Download JPG": "🖼️ JPG डाउनलोड करें",
     "📤 Share JPG on WhatsApp": "📤 JPG WhatsApp पर शेयर करें", "🔄 Read again": "🔄 फिर से पढ़ें", "📄 Excel style": "📄 Excel जैसा",
     "🎨 Colour": "🎨 रंगीन", "PO vs Actual & Raw Data": "PO बनाम वास्तविक और रॉ डेटा", "Monthly Weight & Average": "मासिक वज़न और औसत",
     // ISO 9001 / NABL
@@ -536,7 +536,7 @@ const SUB_SHORT = {
   "Sponge Iron Note": "Sponge Note", "Billet Yard Stock": "Yard Stock",
   "Logsheet PDF": "Logsheet", "Billet Stock Format": "Billet Stock", "Billet Cum Report": "Billet Cum", "Raw Material Report": "RM Report",
   "Stock Difference (Manual vs ERP)": "Stock Diff.", "Test Certificate": "Test Cert.", "RM / Scrap Report": "RM / Scrap",
-  "Slag Crusher Report": "Slag Crusher", "Monthly MIS": "MIS", "SI, Mn Reports": "SI, Mn", "CRM Report": "CRM",
+  "Slag Crusher Report": "Slag Crusher", "Monthly MIS": "MIS", "SI, Mn Reports": "SI, Mn",
   "PO vs Actual & Raw Data": "PO vs Actual", "Monthly Weight & Average": "Wt & Avg",
   "NCR / CAPA Log": "NCR / CAPA", "Vendor Rating": "Vendor", "Quality Objectives": "Objectives", "Monthly ISO Pack": "ISO Pack",
   "Solution Preparation": "Solutions", "Periodic Table": "Periodic Table", "Safety Posters": "Safety", "SDS (Safety Data Sheets)": "SDS"

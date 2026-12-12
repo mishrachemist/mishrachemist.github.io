@@ -909,4 +909,6 @@
   }
 
   window.kashviAI = ask;
+  // a photo -> its text, read by the brain's vision model (owner accounts); used by Reports -> SPECTRO
+  window.kashviVision = async (file, question) => vision([await imageJpeg(file)], question);
 })();

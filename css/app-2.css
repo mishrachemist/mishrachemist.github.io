@@ -344,3 +344,10 @@ html body #marketSubNav .navItem.bxTile .bxTC.up{ color:#0f7a35 !important; } ht
 @keyframes bxShine{ 0%, 60%{ background-position:150% 0; } 85%, 100%{ background-position:-60% 0; } }
 @media (prefers-reduced-motion: reduce){ #marketSubNav .navItem.bxTile .navIcon::after{ animation:none; } }
 }
+
+/* 12-Dec-2026 Reports → SPECTRO (OES raw data sheet) */
+.spx .spxGrid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:4px 12px; }
+.spx .spxGrid > div > input, .spx .spxGrid > div > select{ width:100%; }
+.spx .spxChecks{ display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; min-height:38px; }
+.spx .spxChecks label{ display:inline-flex; align-items:center; gap:6px; margin:0; font-weight:500; }
+.spx .spxH{ margin:16px 0 6px; font-size:15px; }
