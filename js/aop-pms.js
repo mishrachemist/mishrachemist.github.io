@@ -16,7 +16,8 @@
   const MON = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
   const S = { name: "", aop: null, act: null, busy: false };
   const ME_SHARE = 0.2, HRS = 8, MD_PER_PERSON = 2;     // 1 man-day = 8 hours; training man-days a person a year (company rule)
-  const SHOW_SMS = false;            // 12-Dec-2026: only QAD-SMS's data for now (the whole-SMS targets are read but not shown)              // share of QAD-SMS's training given by the manager himself
+  const SHOW_SMS = false, SHOW_TR_SPLIT = false;
+  const FIELDS = [["pmsTrMe", "trMe"], ["pmsLeftS", "leftS"], ["pmsLeftU", "leftU"], ["pmsMei", "mei"]];   // month-by-month entries on the screen            // 12-Dec-2026: only QAD-SMS's data for now (the whole-SMS targets are read but not shown)              // share of QAD-SMS's training given by the manager himself
   const esc = v => (typeof _escH === "function" ? _escH(v) : String(v == null ? "" : v).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";"));
   const num = v => { if (typeof v === "number") return isFinite(v) ? v : null; const s = String(v == null ? "" : v).replace(/,/g, "").trim(); return s !== "" && isFinite(+s) ? +s : null; };
   const f = (v, d) => v == null || !isFinite(v) ? "-" : v.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -172,8 +173,8 @@
       out.push({ name: "Training - " + who, unit: "man-days", year: f(year, 1), now: f(soFar, 1), act: f(act, 1), ok: act >= soFar - 1e-9,
         note: `${f(per, 2)} man-day(s) per person a year × ${hc}` });
     };
-    tr(/training.*\(\s*staff/i, /^staff\s*headcount\s*num/i, "trS", "staff", h.S);
-    tr(/training.*sub/i, /^sub-?\s*staff\s*headcount\s*num/i, "trU", "sub-staff", h.U);
+    // 13-Dec-2026: the staff / sub-staff training cards are not shown any more - only "Training given by me"
+    if (SHOW_TR_SPLIT) { tr(/training.*\(\s*staff/i, /^staff\s*headcount\s*num/i, "trS", "staff", h.S); tr(/training.*sub/i, /^sub-?\s*staff\s*headcount\s*num/i, "trU", "sub-staff", h.U); }
     // 13-Dec-2026: training to be given by the manager himself = 20 % of QAD-SMS's training man-hours,
     // the company rule being 2 man-days a person a year: 2 × (staff + sub-staff) × 8 hrs × 20 %; spread evenly over the 12 months
     {
@@ -227,13 +228,13 @@
     if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
     fillMonth();
     const M = (S.act[A.fy] && S.act[A.fy].months) || {}, ks = Object.keys(M).sort();
-    $("pmsActTable").innerHTML = ks.length ? `<table class="matrixTable"><thead><tr><th>Month</th><th>Training staff</th><th>Training sub-staff</th><th>Given by me (hrs)</th><th>Staff left</th><th>Sub-staff left</th><th>MEI</th></tr></thead><tbody>` +
-      ks.map(k => { const x = M[k], [y, m] = k.split("-"); return `<tr><th>${MON[(+m + 8) % 12]}-${y.slice(2)}</th>${["trS", "trU", "trMe", "leftS", "leftU", "mei"].map(q => `<td style="text-align:right">${x[q] == null || x[q] === "" ? "" : esc(x[q])}</td>`).join("")}</tr>`; }).join("") + `</tbody></table>` : "";
+    $("pmsActTable").innerHTML = ks.length ? `<table class="matrixTable"><thead><tr><th>Month</th><th>Training given by me (hrs)</th><th>Staff left</th><th>Sub-staff left</th><th>MEI</th></tr></thead><tbody>` +
+      ks.map(k => { const x = M[k], [y, m] = k.split("-"); return `<tr><th>${MON[(+m + 8) % 12]}-${y.slice(2)}</th>${["trMe", "leftS", "leftU", "mei"].map(q => `<td style="text-align:right">${x[q] == null || x[q] === "" ? "" : esc(x[q])}</td>`).join("")}</tr>`; }).join("") + `</tbody></table>` : "";
   }
   function fillMonth() {
     const A = S.aop; if (!A) return;
     const x = (S.act[A.fy] && S.act[A.fy].months && S.act[A.fy].months[$("pmsMonth").value]) || {};
-    [["pmsTrS", "trS"], ["pmsTrU", "trU"], ["pmsTrMe", "trMe"], ["pmsLeftS", "leftS"], ["pmsLeftU", "leftU"], ["pmsMei", "mei"]].forEach(([id, k]) => $(id).value = x[k] == null ? "" : x[k]);
+    FIELDS.forEach(([id, k]) => $(id).value = x[k] == null ? "" : x[k]);
   }
 
   async function open(name) {
@@ -279,8 +280,8 @@
   }));
   $("pmsSave").addEventListener("click", async () => {
     if (!S.aop) return;
-    const y = S.act[S.aop.fy], k = $("pmsMonth").value, x = {};
-    [["pmsTrS", "trS"], ["pmsTrU", "trU"], ["pmsTrMe", "trMe"], ["pmsLeftS", "leftS"], ["pmsLeftU", "leftU"], ["pmsMei", "mei"]].forEach(([id, q]) => { const v = num($(id).value); if (v != null) x[q] = v; });
+    const y = S.act[S.aop.fy], k = $("pmsMonth").value, x = Object.assign({}, y.months[k] || {});   // fields not on the screen (old staff / sub-staff training) are kept
+    FIELDS.forEach(([id, q]) => { const v = num($(id).value); if (v != null) x[q] = v; else delete x[q]; });
     if (Object.keys(x).length) y.months[k] = x; else delete y.months[k];
     try { st("", "Saving…"); await saveAct(); render(); st("", "✅ Saved " + $("pmsMonth").selectedOptions[0].textContent + "."); }
     catch (e) { st("aovWarn", "⚠️ " + e.message); }
