@@ -83,6 +83,10 @@ jobs:
               --notes "Install MoltrixERP.apk on the phone. New builds replace this file; install it over the old app."
           fi
           gh release upload moltrix-erp-apk MoltrixERP.apk --clobber
+          # 13-Dec-2026: the app checks this and offers "Update" itself (versionCode = 1000 + run number, as in build.gradle)
+          echo "{\"code\": $((1000 + ${{ github.run_number }})), \"sha\": \"${GITHUB_SHA::7}\"}" > version.json
+          cat version.json
+          gh release upload moltrix-erp-apk version.json --clobber
           echo "APK: https://github.com/$GITHUB_REPOSITORY/releases/download/moltrix-erp-apk/MoltrixERP.apk" >> "$GITHUB_STEP_SUMMARY"
 
       # the same APK also replaces SMS-Reports.apk in the repo (☰ → Download Android App) - always the newest app there too

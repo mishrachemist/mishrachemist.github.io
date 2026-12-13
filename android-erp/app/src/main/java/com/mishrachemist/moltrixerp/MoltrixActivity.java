@@ -23,6 +23,8 @@ import android.os.Looper;
 import android.os.Environment;
 import android.os.SystemClock;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.database.Cursor;
 import android.util.Base64;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -56,7 +58,10 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.fragment.app.FragmentActivity;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.InputStream;
+import java.util.ArrayList;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.util.Locale;
@@ -76,6 +81,8 @@ public class MoltrixActivity extends FragmentActivity {
     private FrameLayout cover;                // 13-Dec-2026: the Moltrix logo over the page - while it loads and while locked
     private View sheet;                       // "Unlock Moltrix - Verification failed - Try Again" at the bottom of the cover
     private boolean pageReady = false;        // the page has loaded once (the logo stays till then)
+    private AppUpdate upd;                    // 13-Dec-2026: "Moltrix update ready - Update"
+    private volatile String shared = null;    // files shared to Moltrix (Share → Moltrix), JSON for the page
     private ValueCallback<Uri[]> fileCb;
     private boolean signIn = false;           // inside a Microsoft sign-in: every page of it stays in the app
     private long stoppedAt = 0;               // elapsedRealtime when the app went to the background
@@ -111,6 +118,8 @@ public class MoltrixActivity extends FragmentActivity {
         cover.setVisibility(View.VISIBLE);      // the logo shows till the page has loaded (and the fingerprint is given, lock on)
         setContentView(root);
         erp = new ErpStock(this, root, web, cover);
+        upd = new AppUpdate(this);
+        takeShare(getIntent());
         new Handler(Looper.getMainLooper()).postDelayed(() -> { if (erp != null) erp.warm(); }, 6000);   // the ERP ready behind Moltrix
 
         WebSettings s = web.getSettings();
@@ -145,6 +154,7 @@ public class MoltrixActivity extends FragmentActivity {
                 Uri u = Uri.parse(url);
                 if (HOST.equalsIgnoreCase(u.getHost())) signIn = false;
                 if (!pageReady) { pageReady = true; maybeHideCover(); }
+                if (shared != null) jsCall("mzShareIn", "");
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -186,7 +196,46 @@ public class MoltrixActivity extends FragmentActivity {
 
     /** the cover goes when the page has loaded and (lock on) the fingerprint was given */
     private void maybeHideCover() {
-        if (pageReady && (unlocked || !lockOn())) { sheet.setVisibility(View.GONE); cover.setVisibility(View.GONE); }
+        if (pageReady && (unlocked || !lockOn())) { sheet.setVisibility(View.GONE); cover.setVisibility(View.GONE); if (upd != null) upd.check(false); }
+    }
+
+    /** Share → Moltrix (one or more photos / Excel / PDF): read them here, the page asks what to do with them (window.mzShareIn) */
+    private void takeShare(Intent i) {
+        if (i == null) return;
+        String act = i.getAction();
+        if (!Intent.ACTION_SEND.equals(act) && !Intent.ACTION_SEND_MULTIPLE.equals(act)) return;
+        ArrayList<Uri> us = new ArrayList<>();
+        try {
+            if (Intent.ACTION_SEND.equals(act)) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) us.add(u); }
+            else { ArrayList<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (l != null) us.addAll(l); }
+        } catch (Exception e) {}
+        if (us.isEmpty()) { Toast.makeText(this, "Moltrix takes photos, Excel and PDF files", Toast.LENGTH_LONG).show(); return; }
+        final String type0 = i.getType();
+        new Thread(() -> {
+            org.json.JSONArray arr = new org.json.JSONArray();
+            long total = 0;
+            for (Uri u : us) {
+                try {
+                    String name = null;
+                    try (Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                        if (c != null && c.moveToFirst()) name = c.getString(0);
+                    } catch (Exception e) {}
+                    if (name == null) name = u.getLastPathSegment() != null ? u.getLastPathSegment() : "file";
+                    String type = getContentResolver().getType(u); if (type == null) type = type0 != null ? type0 : "";
+                    ByteArrayOutputStream b = new ByteArrayOutputStream();
+                    try (InputStream in = getContentResolver().openInputStream(u)) {
+                        byte[] buf = new byte[65536]; int n;
+                        while ((n = in.read(buf)) > 0) { b.write(buf, 0, n); if (b.size() > 30 * 1048576) throw new Exception("more than 30 MB"); }
+                    }
+                    total += b.size(); if (total > 60L * 1048576) break;
+                    arr.put(new org.json.JSONObject().put("name", name).put("type", type).put("b64", Base64.encodeToString(b.toByteArray(), Base64.NO_WRAP)));
+                } catch (Exception e) {
+                    try { arr.put(new org.json.JSONObject().put("name", String.valueOf(u.getLastPathSegment())).put("error", String.valueOf(e.getMessage()))); } catch (Exception x) {}
+                }
+            }
+            shared = arr.toString();
+            runOnUiThread(() -> { if (pageReady) jsCall("mzShareIn", ""); });
+        }).start();
     }
 
     /** bottom sheet shown when the fingerprint check failed or was cancelled */
@@ -255,6 +304,7 @@ public class MoltrixActivity extends FragmentActivity {
         if (w != null) { widgetOpen = w; jsCall("mzWidgetOpen", ""); }
         Uri d = i.getData();
         if (d != null && "https".equals(d.getScheme()) && HOST.equalsIgnoreCase(d.getHost())) web.loadUrl(d.toString());
+        takeShare(i);
     }
 
     @Override
@@ -330,6 +380,7 @@ public class MoltrixActivity extends FragmentActivity {
             cover.setVisibility(View.VISIBLE);
             askFingerprint();
         }
+        if (upd != null) { upd.resume(); if (cover.getVisibility() != View.VISIBLE) upd.check(false); }
     }
 
     @Override
@@ -470,6 +521,9 @@ public class MoltrixActivity extends FragmentActivity {
         /** heats the Moltrix ERP app put into the ERP since the last call (JSON array of {mode, date, heat, vr}); read once */
         @JavascriptInterface public String erpEvents() { return MainActivity.takeEvents(getApplicationContext()); }
         @JavascriptInterface public void widgetSet(String kind, String json) { Widgets.set(getApplicationContext(), kind, json); }
+        @JavascriptInterface public String takeShared() { String x = shared; shared = null; return x == null ? "" : x; }
+        @JavascriptInterface public String appVersion() { return String.valueOf(AppUpdate.installed(MoltrixActivity.this)); }
+        @JavascriptInterface public void checkUpdate() { runOnUiThread(() -> upd.check(true)); }
         @JavascriptInterface public String takeOpen() { String w = widgetOpen; widgetOpen = null; return w == null ? "" : w; }
         /** expiry-day gamma watch in the background (GammaService); cfg = {syms, base, from, jump, win, minPrem} */
         @JavascriptInterface public boolean gammaWatchOn() { return GammaAlarm.on(MoltrixActivity.this); }

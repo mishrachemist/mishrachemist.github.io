@@ -415,6 +415,7 @@
   }
 
   const pick = t => { target = t; $("erpFileInput").value = ""; $("erpFileInput").click(); };
+  window._erpTarget = t => { target = t; };   // Share → Moltrix hands a file straight to the box (js/share-in.js)
   $("erpDurgeshBtn").addEventListener("click", () => pick("Durgesh"));
   $("erpM2mBtn").addEventListener("click", () => pick("M2M"));
   $("erpFileInput").addEventListener("change", async e => {
