@@ -13,6 +13,8 @@ import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,6 +24,8 @@ import android.os.Environment;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -35,6 +39,9 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -66,7 +73,9 @@ public class MoltrixActivity extends FragmentActivity {
 
     private WebView web;
     private ErpStock erp;          // 04-Dec-2026: ERP Stock runs on an ERP page behind this one
-    private View cover;                       // blank lock screen over the page
+    private FrameLayout cover;                // 13-Dec-2026: the Moltrix logo over the page - while it loads and while locked
+    private View sheet;                       // "Unlock Moltrix - Verification failed - Try Again" at the bottom of the cover
+    private boolean pageReady = false;        // the page has loaded once (the logo stays till then)
     private ValueCallback<Uri[]> fileCb;
     private boolean signIn = false;           // inside a Microsoft sign-in: every page of it stays in the app
     private long stoppedAt = 0;               // elapsedRealtime when the app went to the background
@@ -85,12 +94,21 @@ public class MoltrixActivity extends FragmentActivity {
         FrameLayout root = new FrameLayout(this);
         web = new WebView(this);
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        cover = new View(this);
+        cover = new FrameLayout(this);
         cover.setBackgroundColor(Color.parseColor("#F6F0E6"));
         cover.setClickable(true);
         cover.setOnClickListener(v -> askFingerprint());
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.moltrix_splash);
+        logo.setAdjustViewBounds(true);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int lw = Math.min((int) (getResources().getDisplayMetrics().widthPixels * 0.8f), dp(440));
+        cover.addView(logo, new FrameLayout.LayoutParams(lw, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        sheet = makeSheet();
+        sheet.setVisibility(View.GONE);
+        cover.addView(sheet, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         root.addView(cover, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        cover.setVisibility(lockOn() ? View.VISIBLE : View.GONE);
+        cover.setVisibility(View.VISIBLE);      // the logo shows till the page has loaded (and the fingerprint is given, lock on)
         setContentView(root);
         erp = new ErpStock(this, root, web, cover);
         new Handler(Looper.getMainLooper()).postDelayed(() -> { if (erp != null) erp.warm(); }, 6000);   // the ERP ready behind Moltrix
@@ -126,6 +144,7 @@ public class MoltrixActivity extends FragmentActivity {
                 CookieManager.getInstance().flush();
                 Uri u = Uri.parse(url);
                 if (HOST.equalsIgnoreCase(u.getHost())) signIn = false;
+                if (!pageReady) { pageReady = true; maybeHideCover(); }
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -154,11 +173,60 @@ public class MoltrixActivity extends FragmentActivity {
 
         if (b != null) web.restoreState(b);
         widgetOpen = getIntent() != null ? getIntent().getStringExtra("open") : null;   // a home-screen widget button
-        if (web.getUrl() == null) web.loadUrl(startUrl(getIntent()));
+        if (web.getUrl() == null) web.loadUrl(startUrl(getIntent())); else pageReady = true;
+        new Handler(Looper.getMainLooper()).postDelayed(() -> { if (!pageReady) { pageReady = true; maybeHideCover(); } }, 25_000);   // a very slow / no network: the page itself (it says what is wrong)
         if (prefs(this).getBoolean("notify", false)) NotifyWorker.schedule(this);
         if (GammaAlarm.on(this)) GammaAlarm.schedule(this);   // keep the gamma watch's alarm booked
         if (ScrAlarm.on(this)) ScrAlarm.schedule(this);       // and the background Screener's
         if (lockOn()) cover.post(this::askFingerprint);
+        else maybeHideCover();
+    }
+
+    private int dp(int v) { return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()); }
+
+    /** the cover goes when the page has loaded and (lock on) the fingerprint was given */
+    private void maybeHideCover() {
+        if (pageReady && (unlocked || !lockOn())) { sheet.setVisibility(View.GONE); cover.setVisibility(View.GONE); }
+    }
+
+    /** bottom sheet shown when the fingerprint check failed or was cancelled */
+    private View makeSheet() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(24), dp(26), dp(24), dp(30));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.WHITE);
+        float r = dp(26);
+        bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        box.setBackground(bg);
+        box.setElevation(dp(12));
+        box.setClickable(true);      // a tap on the sheet itself does not ask again; the button does
+        TextView t = new TextView(this);
+        t.setText("Unlock Moltrix");
+        t.setTextColor(Color.parseColor("#1F3864"));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER);
+        box.addView(t);
+        TextView m = new TextView(this);
+        m.setText("Verification failed. Please try again");
+        m.setTextColor(Color.parseColor("#333333"));
+        m.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        m.setGravity(Gravity.CENTER);
+        m.setPadding(0, dp(10), 0, dp(18));
+        box.addView(m);
+        TextView btn = new TextView(this);
+        btn.setText("Try Again");
+        btn.setTextColor(Color.parseColor("#E8720C"));
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        btn.setTypeface(Typeface.DEFAULT_BOLD);
+        btn.setGravity(Gravity.CENTER);
+        btn.setPadding(dp(30), dp(12), dp(30), dp(12));
+        btn.setClickable(true);
+        btn.setOnClickListener(v -> { sheet.setVisibility(View.GONE); askFingerprint(); });
+        box.addView(btn);
+        return box;
     }
 
     /** phone's status bar (top) and navigation bar (bottom) in the theme's colours; dark icons on light colours */
@@ -258,6 +326,7 @@ public class MoltrixActivity extends FragmentActivity {
         super.onStart();
         if (lockOn() && stoppedAt > 0 && SystemClock.elapsedRealtime() - stoppedAt > LOCK_GRACE_MS) {
             unlocked = false;
+            sheet.setVisibility(View.GONE);
             cover.setVisibility(View.VISIBLE);
             askFingerprint();
         }
@@ -300,10 +369,12 @@ public class MoltrixActivity extends FragmentActivity {
     }
 
     private void askFingerprint() {
-        if (!lockOn()) { cover.setVisibility(View.GONE); return; }
-        if (unlocked) return;
-        if (!canCheck()) { unlocked = true; cover.setVisibility(View.GONE); return; }   // no fingerprint / screen lock on the phone any more
-        checkFingerprint("Moltrix", () -> { unlocked = true; cover.setVisibility(View.GONE); }, null);
+        if (!lockOn()) { maybeHideCover(); return; }
+        if (unlocked) { maybeHideCover(); return; }
+        if (!canCheck()) { unlocked = true; maybeHideCover(); return; }   // no fingerprint / screen lock on the phone any more
+        sheet.setVisibility(View.GONE);
+        checkFingerprint("Moltrix", () -> { unlocked = true; maybeHideCover(); },
+            () -> { if (!unlocked && cover.getVisibility() == View.VISIBLE) sheet.setVisibility(View.VISIBLE); });
     }
 
     /** ERP Stock finished / stopped: the tile reads the result now */

@@ -25,6 +25,7 @@
         <!-- Moltrix -->
         <activity
             android:name=".MoltrixActivity"
+            android:theme="@style/MoltrixTheme"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
             android:exported="true"
             android:label="Moltrix"

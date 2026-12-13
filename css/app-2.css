@@ -132,6 +132,14 @@ body:not(.erpPhone) .irqAppTile{display:none}
 html.mzLocked body > *:not(#mzLock){ visibility:hidden !important; }
 #mzLock{ position:fixed; inset:0; z-index:2147483647; display:none; background:#f6f0e6; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
 html.mzLocked #mzLock{ display:block; }
+/* 13-Dec-2026: lock screen = the full Moltrix logo; after a failed check a bottom sheet with Try Again */
+#mzLock .mzlLogo{ position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(80vw,440px); }
+#mzLock .mzlLogo svg{ display:block; width:100%; height:auto; overflow:visible; color:#1f3864; }
+#mzLock .mzlSheet{ position:absolute; left:0; right:0; bottom:0; margin:0 auto; max-width:520px; background:#fff; border-radius:26px 26px 0 0; padding:26px 24px 30px; text-align:center; box-shadow:0 -6px 24px rgba(0,0,0,.12); transform:translateY(110%); transition:transform .25s ease; }
+#mzLock.fail .mzlSheet{ transform:none; }
+#mzLock .mzlSheet b{ display:block; color:#1f3864; font-size:24px; }
+#mzLock .mzlSheet p{ margin:10px 0 16px; color:#333; font-size:16px; }
+#mzLock .mzlSheet button{ border:0; background:transparent; color:#E8720C; font-size:18px; font-weight:700; padding:12px 30px; cursor:pointer; }
 
 /* ===== ⓘ info notes (js/info-notes.js) ===== */
 .mzInfoNote:not(.mzInfoOpen){ display:none !important; }

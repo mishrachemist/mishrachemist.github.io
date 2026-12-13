@@ -5,4 +5,9 @@
     <string name="asset_statements">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://mishrachemist.github.io\"}}]</string>
     <string name="shortcut_erp">ERP</string>
     <string name="shortcut_erp_long">Moltrix ERP</string>
+    <color name="splash_bg">#F6F0E6</color>
+    <!-- 13-Dec-2026: Moltrix's own screen starts cream (no white flash before the logo) -->
+    <style name="MoltrixTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/splash_bg</item>
+    </style>
 </resources>

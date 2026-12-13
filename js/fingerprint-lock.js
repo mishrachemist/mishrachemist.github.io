@@ -53,8 +53,12 @@
   box.id = "mzLock";
   // the lock screen is blank on purpose: a tap anywhere asks for the fingerprint again; holding a finger on it for
   // 3 seconds offers the Microsoft sign-in (the way out if the fingerprint no longer works)
+  // 13-Dec-2026: the full Moltrix logo in the middle; a failed / cancelled check shows "Unlock Moltrix - Try Again" at the bottom
+  box.innerHTML = `<div class="mzlLogo"><svg class="mzLogo" viewBox="-10 -10 747.1 220.0" role="img" aria-label="Moltrix"><use href="#mzLogoSym"></use></svg></div>
+    <div class="mzlSheet"><b>Unlock Moltrix</b><p>Verification failed. Please try again</p><button type="button">Try Again</button></div>`;
   document.body.appendChild(box);
   const msg = () => {};
+  const failed = on => box.classList.toggle("fail", !!on);
   let holdT = 0, held = false;
   box.addEventListener("pointerdown", () => { held = false; clearTimeout(holdT); holdT = setTimeout(() => { held = true; recover(); }, 3000); });
   ["pointerup", "pointercancel", "pointerleave"].forEach(ev => box.addEventListener(ev, () => clearTimeout(holdT)));
@@ -139,10 +143,10 @@
   }
   async function unlock(why) {
     if (busy || !html.classList.contains("mzLocked")) return;
-    busy = true; msg("");
+    busy = true; msg(""); failed(false);
     LOG("fingerprint asked (" + (typeof why === "string" ? why : "tap") + ")");
     try { await verify(); html.classList.remove("mzLocked"); LOG("unlocked"); }
-    catch (e) { LOG("fingerprint failed: " + ((e && (e.name + " " + e.message)) || e).slice(0, 120)); try { navigator.vibrate && navigator.vibrate(60); } catch (x) {} }      // stays blank - tap to try again
+    catch (e) { LOG("fingerprint failed: " + ((e && (e.name + " " + e.message)) || e).slice(0, 120)); try { navigator.vibrate && navigator.vibrate(60); } catch (x) {} failed(true); }      // the logo stays; Try Again (or a tap anywhere)
     finally { busy = false; hiddenAt = 0; }
   }
   function lock(why) {
