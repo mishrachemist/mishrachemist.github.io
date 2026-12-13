@@ -59,6 +59,25 @@ jobs:
           echo "KS_FILE=$KS" >> "$GITHUB_ENV"
           echo "KS_PASS=$P" >> "$GITHUB_ENV"
 
+      # 13-Dec-2026: Firebase (instant notifications) - the values from google-services.json (secret GOOGLE_SERVICES_JSON);
+      # without the secret the app is built with Firebase off (the 15-minute check still works)
+      - name: Firebase settings
+        env:
+          GSJ: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GSJ" ]; then echo "No GOOGLE_SERVICES_JSON secret - Firebase stays off in this build."; exit 0; fi
+          printf '%s' "$GSJ" > "$RUNNER_TEMP/gs.json"
+          C='.client[] | select(.client_info.android_client_info.package_name=="com.mishrachemist.moltrixerp")'
+          APP=$(jq -r "$C | .client_info.mobilesdk_app_id" "$RUNNER_TEMP/gs.json" | head -1)
+          KEY=$(jq -r "$C | .api_key[0].current_key" "$RUNNER_TEMP/gs.json" | head -1)
+          PRJ=$(jq -r '.project_info.project_id' "$RUNNER_TEMP/gs.json")
+          SND=$(jq -r '.project_info.project_number' "$RUNNER_TEMP/gs.json")
+          rm -f "$RUNNER_TEMP/gs.json"
+          if [ -z "$APP" ] || [ "$APP" = "null" ]; then echo "::error::google-services.json has no Android app com.mishrachemist.moltrixerp"; exit 1; fi
+          echo "::add-mask::$KEY"
+          { echo "FCM_APP_ID=$APP"; echo "FCM_API_KEY=$KEY"; echo "FCM_PROJECT_ID=$PRJ"; echo "FCM_SENDER_ID=$SND"; } >> "$GITHUB_ENV"
+          echo "Firebase on (project $PRJ)."
+
       - name: Build APK
         env:
           VERSION_CODE: ${{ github.run_number }}

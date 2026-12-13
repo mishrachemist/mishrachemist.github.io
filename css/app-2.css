@@ -396,4 +396,3 @@ body.themed .pmsC{ background:rgba(255,255,255,.07); border-color:rgba(255,255,2
 #mzShareIn .mzsiMsg{ margin:6px 0 10px; font-size:15px; }
 #mzShareIn .mzsiBtn{ display:block; width:100%; text-align:left; margin:0 0 8px; padding:12px 14px; border:1px solid #e5d9c6; border-radius:12px; background:#fbf7f0; color:#1f3864; font-size:15px; font-weight:600; cursor:pointer; }
 #mzShareIn .mzsiCancel{ display:block; width:100%; margin-top:6px; padding:11px; border:0; background:transparent; color:#E8720C; font-weight:700; font-size:16px; cursor:pointer; }
-.mzAppUpd{ display:block; margin:10px auto 0; padding:8px 14px; border-radius:999px; border:1px solid currentColor; background:transparent; color:inherit; font-size:13px; font-weight:600; cursor:pointer; opacity:.9; }

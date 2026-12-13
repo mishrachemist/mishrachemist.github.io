@@ -101,14 +101,14 @@
   };
   mzAfterLoad(() => {
     setTimeout(window.mzShareIn, 300);
-    // ☰ → 📲 App update (the app also checks by itself every 6 hours)
-    const v = document.querySelector(".navDrawerVersion");
-    if (v && window.MoltrixApp && MoltrixApp.checkUpdate && !$("mzAppUpd")) {
-      const b = document.createElement("button"); b.type = "button"; b.id = "mzAppUpd"; b.className = "mzAppUpd";
+    // ☰ → 📲 App update (the app also checks by itself every 6 hours) - a menu line like Error Log
+    const ref = document.querySelector('.navDrawerItem[data-drawer-action="errlog"]');
+    if (ref && window.MoltrixApp && MoltrixApp.checkUpdate && !$("mzAppUpd")) {
       let code = ""; try { code = MoltrixApp.appVersion ? MoltrixApp.appVersion() : ""; } catch (e) {}
-      b.textContent = "📲 Check for app update" + (code ? ` (app ${code})` : "");
+      const b = document.createElement("button"); b.type = "button"; b.id = "mzAppUpd"; b.className = "navDrawerItem";
+      b.innerHTML = `<span class="navDrawerIcon">📲</span><span>Check for app update${code ? ` <small style="opacity:.6">(app ${esc(code)})</small>` : ""}</span>`;
       b.onclick = () => { try { MoltrixApp.checkUpdate(); } catch (e) {} };
-      v.insertAdjacentElement("afterend", b);
+      ref.insertAdjacentElement("afterend", b);
     }
   });
 })();

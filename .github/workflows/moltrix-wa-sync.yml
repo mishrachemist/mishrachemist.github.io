@@ -109,6 +109,7 @@ jobs:
             const t = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Kolkata" });
             const enc = Buffer.concat([c.update(JSON.stringify({ id: Date.now(), title: "Moltrix - test", body: `Notifications work (sent ${t})` }), "utf8"), c.final(), c.getAuthTag()]);
             fs.writeFileSync("/tmp/moltrix-news.bin", Buffer.concat([iv, enc]).toString("base64"));
+            const { createHash: _ch } = await import("node:crypto"); fs.writeFileSync("/tmp/moltrix-topic", "mz_" + _ch("sha256").update(String(cfg.app.key), "utf8").digest("hex").slice(0, 32));   // Firebase topic of this key (sha-256)
             out("📱 Test news for the Moltrix app made (key set " + (cfg.app.at || "?") + ").");
             process.exit(0);
           }
@@ -245,6 +246,8 @@ jobs:
                       const iv = randomBytes(12), c = createCipheriv("aes-256-gcm", Buffer.from(cfg.app.key, "base64"), iv);
                       const enc = Buffer.concat([c.update(JSON.stringify(Object.assign({ id: Date.now() }, appNews)), "utf8"), c.final(), c.getAuthTag()]);
                       writeFileSync("/tmp/moltrix-news.bin", Buffer.concat([iv, enc]).toString("base64"));
+                      const { createHash } = await import("node:crypto");   // Firebase topic of this key (sha-256)
+                      writeFileSync("/tmp/moltrix-topic", "mz_" + createHash("sha256").update(String(cfg.app.key), "utf8").digest("hex").slice(0, 32));
                       out("📱 News for the Moltrix app made.");
                     } catch (e) { out("⚠️ News for the Moltrix app not made: " + e.message); }
                   }
@@ -275,6 +278,7 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
+          FCM_SA: ${{ secrets.FCM_SA_JSON }}
         run: |
           [ -s /tmp/moltrix-news.bin ] || { echo "Nothing new."; exit 0; }
           cp /tmp/moltrix-news.bin n.bin
@@ -282,6 +286,8 @@ jobs:
             gh release create moltrix-notify --repo "$GITHUB_REPOSITORY" --title "Moltrix app news (encrypted)" --notes "Read by the Moltrix Android app every hour. Encrypted - not readable without the app's key." --latest=false
           gh release upload moltrix-notify n.bin --clobber --repo "$GITHUB_REPOSITORY"
           echo "📱 News put for the Moltrix app."
+          # 13-Dec-2026: Firebase - wake the app now instead of its 15-minute check (secret FCM_SA_JSON; skipped without it)
+          FCM_SA_JSON="$FCM_SA" node tools/fcm-send.mjs "$(cat /tmp/moltrix-topic 2>/dev/null)" || true
 
       # 03-Dec-2026 - weekly copy of the code in the owner's OneDrive (app folder → backups), in case GitHub is ever not
       # usable: the zip of this repo (+ the private V5 sheet scripts repo when GH_PAT can read it). Runs at most once

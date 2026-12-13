@@ -13,7 +13,14 @@ android {
         // + 1000: the builds in the old repo went up to 34 - a lower number here would be a "downgrade" the phone refuses
         versionCode 1000 + Integer.parseInt(System.getenv("VERSION_CODE") ?: "1")
         versionName "2." + (System.getenv("VERSION_CODE") ?: "0")
+        // 13-Dec-2026: Firebase (instant notifications) - filled by the APK workflow from the GOOGLE_SERVICES_JSON secret; empty = off
+        buildConfigField "String", "FCM_APP_ID", "\"" + (System.getenv("FCM_APP_ID") ?: "") + "\""
+        buildConfigField "String", "FCM_API_KEY", "\"" + (System.getenv("FCM_API_KEY") ?: "") + "\""
+        buildConfigField "String", "FCM_PROJECT_ID", "\"" + (System.getenv("FCM_PROJECT_ID") ?: "") + "\""
+        buildConfigField "String", "FCM_SENDER_ID", "\"" + (System.getenv("FCM_SENDER_ID") ?: "") + "\""
     }
+
+    buildFeatures { buildConfig true }
 
     signingConfigs {
         release {
@@ -44,4 +51,6 @@ dependencies {
     implementation 'androidx.work:work-runtime:2.9.1'        // hourly check for the cloud sync's news (also with the app closed)
     implementation 'androidx.fragment:fragment:1.6.2'
     implementation 'androidx.core:core:1.12.0'
+    implementation platform('com.google.firebase:firebase-bom:33.7.0')   // instant notifications (FCM), set up from code (Push.java)
+    implementation 'com.google.firebase:firebase-messaging'
 }
