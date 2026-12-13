@@ -22,7 +22,7 @@
   async function listInto(dir, sel, keep, optional) {
     const token = await getToken(); if (!token) return;
     const r = await fetch(`${dir}:/children?$select=name&$top=300`, { headers: { Authorization: "Bearer " + token } });
-    const names = r.status === 404 ? [] : ((await r.json()).value || []).map(f => f.name).filter(n => /\.xls[xm]?$/i.test(n)).sort();
+    const names = r.status === 404 ? [] : ((await r.json()).value || []).map(f => f.name).filter(n => /\.xls[xm]?$/i.test(n) && !(dir === AOP_ROOT && /^SMS[\s_-]*AOP/i.test(n))).sort();
     sel.innerHTML = (names.length ? names.map(n => `<option>${_escH(n)}</option>`).join("") : (optional ? "" : `<option value="">(none yet)</option>`)) +
       (optional ? `<option value="">— not used —</option>` : "");
     if (keep !== undefined && (keep === "" ? optional : names.includes(keep))) sel.value = keep;

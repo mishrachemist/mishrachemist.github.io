@@ -1,5 +1,5 @@
 /* ===================== AOP → 🎯 PMS Target (12-Dec-2026) =====================
-   Reads the SMS AOP workbook (e.g. "SMS_AOP_FY_26-27_Date_14-05-2026.xlsx", kept in OneDrive AOP/PMS) and shows:
+   Reads the SMS AOP workbook (e.g. "SMS AOP FY 26-27 Date 14-05-2026.xlsx"), imported once in the AOP tile (OneDrive AOP folder), and shows:
    1. QAD-SMS's own targets with the actual against them:
       - consumption cost ₹/MT (sheet "Cost Per Ton", QAD-SMS row) - actual from Cons. vs Prod.
       - consumption budget ₹ of the year (sheet "QAD-SMS" SUMMARY) - actual so far from Cons. vs Prod., against the
@@ -13,6 +13,7 @@
   const $ = id => document.getElementById(id);
   if (!$("pmsCard") || typeof AOP_ROOT === "undefined") return;
   const DIR = AOP_ROOT + "/PMS", ACT = DIR + "/actuals.json:/content";
+  const IS_SMS = n => /^SMS[\s_-]*AOP/i.test(n || "");     // 13-Dec-2026: the SMS AOP workbook is imported once, in the AOP tile (AOP folder)
   const MON = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
   const S = { name: "", aop: null, act: null, busy: false };
   const ME_SHARE = 0.2, HRS = 8, MD_PER_PERSON = 2;     // 1 man-day = 8 hours; training man-days a person a year (company rule)
@@ -114,18 +115,32 @@
   }
 
   /* ---------- OneDrive ---------- */
-  async function list() {
+  async function list(dir) {
     const token = await getToken(); if (!token) throw new Error("sign in first");
-    const r = await fetch(`${DIR}:/children?$select=name,lastModifiedDateTime&$top=100`, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+    const r = await fetch(`${dir}:/children?$select=name,lastModifiedDateTime&$top=200`, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
     if (r.status === 404) return [];
     if (!r.ok) throw new Error("OneDrive " + r.status);
     return ((await r.json()).value || []).filter(x => /\.xls[xm]$/i.test(x.name)).sort((a, b) => String(b.lastModifiedDateTime).localeCompare(String(a.lastModifiedDateTime)));
   }
-  async function readWb(name) {
+  async function readBytes(dir, name) {
     const token = await getToken();
-    const r = await fetch(`${DIR}/${encodeURIComponent(name)}:/content`, { headers: { Authorization: "Bearer " + token } });
+    const r = await fetch(`${dir}/${encodeURIComponent(name)}:/content`, { headers: { Authorization: "Bearer " + token } });
     if (!r.ok) throw new Error(`${name} not readable (${r.status})`);
-    return XLSX.read(new Uint8Array(await r.arrayBuffer()), { type: "array" });
+    return r.arrayBuffer();
+  }
+  // the SMS AOP workbook in the AOP folder (the AOP tile's file); one imported earlier in AOP/PMS is copied there once
+  async function findFile() {
+    let root = (await list(AOP_ROOT)).filter(x => IS_SMS(x.name));
+    if (!root.length) {
+      const old = (await list(DIR))[0];
+      if (old) {
+        const bytes = await readBytes(DIR, old.name), token = await getToken();
+        const r = await fetch(`${AOP_ROOT}/${encodeURIComponent(old.name)}:/content`, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, body: bytes });
+        if (r.ok) { root = (await list(AOP_ROOT)).filter(x => IS_SMS(x.name)); if (window._aopMain) window._aopMain.listFiles(window._aopMain.S.name || undefined, true).catch(() => {}); }
+      }
+    }
+    const chosen = window._aopMain && window._aopMain.S && IS_SMS(window._aopMain.S.name) ? root.find(x => x.name === window._aopMain.S.name) : null;
+    return chosen || root[0] || null;
   }
   async function loadAct() {
     const token = await getToken();
@@ -242,18 +257,17 @@
     if (x.leftS != null || x.leftU != null) $("pmsLeft").value = (num(x.left) || 0) + (num(x.leftS) || 0) + (num(x.leftU) || 0);
   }
 
-  async function open(name) {
+  async function open() {
     if (S.busy) return; S.busy = true;
     try {
       st("", "Reading the SMS AOP file…");
-      const files = await list();
-      if (!files.length) { $("pmsFile").innerHTML = `<option value="">(no file yet - 📥 Import SMS AOP file)</option>`; S.aop = null; render(); st("", ""); return; }
-      const want = name || ls.get("pmsFile");
-      const fsel = files.find(x => x.name === want) || files[0];
-      $("pmsFile").innerHTML = files.map(x => `<option${x.name === fsel.name ? " selected" : ""}>${esc(x.name)}</option>`).join("");
-      S.name = fsel.name; ls.set("pmsFile", fsel.name);
-      const [wb, act] = await Promise.all([readWb(fsel.name), loadAct().catch(() => ({}))]);
-      S.aop = parse(wb); S.act = act || {};
+      const fsel = await findFile();
+      if (!fsel) { S.aop = null; render(); $("pmsInfo").textContent = ""; st("aovWarn", "No SMS AOP file yet - import it in the AOP tile (📥 Import AOP)."); return; }
+      if (!S.aop || S.name !== fsel.name || S.at !== fsel.lastModifiedDateTime) {
+        const [bytes, act] = await Promise.all([readBytes(AOP_ROOT, fsel.name), loadAct().catch(() => ({}))]);
+        S.aop = parse(XLSX.read(new Uint8Array(bytes), { type: "array" })); S.act = act || {}; S.name = fsel.name; S.at = fsel.lastModifiedDateTime;
+      }
+      $("pmsInfo").innerHTML = `📄 <b>${esc(fsel.name)}</b> <small>(from the AOP tile)</small>`;
       const y = S.act[S.aop.fy] = S.act[S.aop.fy] || { months: {}, heads: { S: 5, U: 8 } };
       $("pmsStaff").value = y.heads && y.heads.S != null ? y.heads.S : 5; $("pmsSub").value = y.heads && y.heads.U != null ? y.heads.U : 8;
       render(); st("", "");
@@ -262,22 +276,7 @@
   }
 
   // ---- buttons ----
-  $("pmsImportBtn").addEventListener("click", () => { $("pmsImportFile").value = ""; $("pmsImportFile").click(); });
-  $("pmsImportFile").addEventListener("change", async ev => {
-    const file = ev.target.files && ev.target.files[0]; if (!file) return;
-    try {
-      const bytes = await file.arrayBuffer();
-      parse(XLSX.read(new Uint8Array(bytes), { type: "array" }));          // is it an SMS AOP file?
-      const name = file.name.replace(/^\d{10,}_/, "").replace(/[\\/:*?"<>|#%]/g, "_");
-      const token = await getToken(); if (!token) return;
-      st("", `Putting ${name} in OneDrive…`);
-      const r = await fetch(`${DIR}/${encodeURIComponent(name)}:/content`, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/octet-stream" }, body: bytes });
-      if (!r.ok) throw new Error("OneDrive upload failed (" + r.status + ")");
-      ls.set("pmsFile", name); await open(name);
-    } catch (e) { st("aovWarn", "⚠️ Import: " + (e.message || e)); }
-  });
-  $("pmsFile").addEventListener("change", () => open($("pmsFile").value));
-  $("pmsReload").addEventListener("click", () => open(S.name));
+  $("pmsReload").addEventListener("click", () => { S.at = null; open(); });
   $("pmsMonth").addEventListener("change", fillMonth);
   ["pmsStaff", "pmsSub"].forEach(id => $(id).addEventListener("change", async () => {
     if (!S.aop) return; const y = S.act[S.aop.fy]; y.heads = { S: num($("pmsStaff").value) ?? 5, U: num($("pmsSub").value) ?? 8 }; render();
@@ -292,6 +291,6 @@
     try { st("", "Saving…"); await saveAct(); render(); st("", "✅ Saved " + $("pmsMonth").selectedOptions[0].textContent + "."); }
     catch (e) { st("aovWarn", "⚠️ " + e.message); }
   });
-  document.querySelectorAll('[data-subaop="pms"]').forEach(b => b.addEventListener("click", () => { if (!S.aop) open(); else render(); }));
+  document.querySelectorAll('[data-subaop="pms"]').forEach(b => b.addEventListener("click", () => open()));
   window._pms = { parse, open, S, qadRows };
 })();

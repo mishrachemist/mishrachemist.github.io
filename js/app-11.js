@@ -1423,9 +1423,12 @@ function aopEditor(P, AOP_DIR, opts) {
       S.name = name; S.bytes = bytes;
       S.wb = XLSX.read(new Uint8Array(bytes), { type: "array", cellFormula: true, cellNF: false, cellStyles: false, sheetStubs: true });   // stubs: a formula saved without its result (e.g. by openpyxl) is kept
       const ss = $("aopSheet");
-      ss.innerHTML = S.wb.SheetNames.map(n => `<option>${_escH(n)}</option>`).join("");
-      ss.closest("div").style.display = S.wb.SheetNames.length > 1 ? "" : "none";
-      useSheet(S.wb.SheetNames[0]);
+      // 13-Dec-2026: the SMS AOP workbook (all departments) shows only its QAD sheet(s) in the AOP tile
+      const all = S.wb.SheetNames, isSms = opts.qadOnly && all.some(n => /AOP\s*Summary/i.test(n)) && all.some(n => /QAD/i.test(n));
+      const shown = isSms ? all.filter(n => /QAD/i.test(n)) : all;
+      ss.innerHTML = shown.map(n => `<option>${_escH(n)}</option>`).join("");
+      ss.closest("div").style.display = shown.length > 1 ? "" : "none";
+      useSheet(shown[0]);
       st.className = "ok"; st.textContent = `${name} opened.`;
     } catch (e) { st.className = "err"; st.textContent = "AOP: " + e.message; }
   }
@@ -1611,7 +1614,7 @@ function aopEditor(P, AOP_DIR, opts) {
   });
   return { evalFormula: f => { S.memo = new Map(); return evalFormula(f); }, S, openFile, buildXlsx, zipRead, zipText, listFiles };
 }
-window._aopMain = aopEditor("aop", AOP_ROOT, { tile: "app", locked: true });
+window._aopMain = aopEditor("aop", AOP_ROOT, { tile: "app", locked: true, qadOnly: true });
 window._aopTest = window._aopMain;
 window._aopWip = aopEditor("aopw", AOP_ROOT + "/WIP", { tile: "next", pdfTitle: "Annual Operating Plan (work in progress)" });
 

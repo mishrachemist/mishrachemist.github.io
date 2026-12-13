@@ -54,8 +54,9 @@
   async function loadKinds() {
     const T = window._aovTest, map = new Map();
     try {
+      const isSms = n => /^SMS[\s_-]*AOP/i.test(n || "");          // the SMS AOP workbook (PMS targets) is not the QAD-SMS AOP
       let name = $("aopFile") && $("aopFile").value;
-      if (!name) { const fs = (await graphList(AOP_ROOT)).sort((a, b) => String(b.lastModifiedDateTime).localeCompare(String(a.lastModifiedDateTime))); name = fs[0] && fs[0].name; }
+      if (!name || isSms(name)) { const fs = (await graphList(AOP_ROOT)).map(x => x.name).filter(n => !isSms(n)).sort(); name = fs[0]; }
       if (name && T && T.parseAop) T.parseAop(await readWb(AOP_ROOT, name)).sections.forEach(sec => sec.items.forEach(it => { if (it.code && !map.has(it.code.toUpperCase())) map.set(it.code.toUpperCase(), kindOfTitle(sec.title || it.sec || "")); }));
     } catch (e) {}
     return code => map.get(String(code || "").toUpperCase()) || (/^J/i.test(String(code || "")) ? "SRN" : "Consumables");
