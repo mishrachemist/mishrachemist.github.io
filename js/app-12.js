@@ -22,7 +22,7 @@
   async function listInto(dir, sel, keep, optional) {
     const token = await getToken(); if (!token) return;
     const r = await fetch(`${dir}:/children?$select=name&$top=300`, { headers: { Authorization: "Bearer " + token } });
-    const names = r.status === 404 ? [] : ((await r.json()).value || []).map(f => f.name).filter(n => /\.xls[xm]?$/i.test(n) && !(dir === AOP_ROOT && /^SMS[\s_-]*AOP/i.test(n))).sort();
+    const names = r.status === 404 ? [] : ((await r.json()).value || []).map(f => f.name).filter(n => /\.xls[xm]?$/i.test(n)).sort();
     sel.innerHTML = (names.length ? names.map(n => `<option>${_escH(n)}</option>`).join("") : (optional ? "" : `<option value="">(none yet)</option>`)) +
       (optional ? `<option value="">— not used —</option>` : "");
     if (keep !== undefined && (keep === "" ? optional : names.includes(keep))) sel.value = keep;
@@ -43,7 +43,9 @@
 
   /* ---------- AOP: sections, and where each one's FY indent / consumption qty & cost are ---------- */
   function parseAop(wb) {
-    for (const sn of wb.SheetNames) {
+    // 13-Dec-2026: the SMS AOP workbook (all departments): only its QAD sheet(s)
+    const SN = wb.SheetNames.some(n => /AOP\s*Summary/i.test(n)) && wb.SheetNames.some(n => /QAD/i.test(n)) ? wb.SheetNames.filter(n => /QAD/i.test(n)) : wb.SheetNames;
+    for (const sn of SN) {
       const ws = wb.Sheets[sn]; if (!ws["!ref"]) continue;
       const rg = XLSX.utils.decode_range(ws["!ref"]), cell = (r, c) => ws[XLSX.utils.encode_cell({ r, c })];
       const heads = [];

@@ -1036,6 +1036,25 @@ psvInit();
 // you change the input numbers, Save / Download write those numbers (and the recalculated results) straight into the
 // same file - every format, formula, colour and width stays exactly as it was. Nothing of the AOP is kept in this code.
 const AOP_ROOT = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/AOP";
+// 13-Dec-2026: a newly imported AOP replaces the older ones - they are moved (not deleted) to <folder>/Old,
+// so only one AOP file shows in each tile. A WIP file's ".newitems.json" goes with it.
+async function aopArchive(dir, names) {
+  if (!names.length) return 0;
+  const token = await getToken(); if (!token) return 0;
+  const H = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+  let r = await fetch(`${dir}/Old:?$select=id`, { headers: H, cache: "no-store" });
+  if (r.status === 404) r = await fetch(`${dir}:/children`, { method: "POST", headers: H, body: JSON.stringify({ name: "Old", folder: {}, "@microsoft.graph.conflictBehavior": "fail" }) });
+  if (!r.ok) throw new Error("could not make the Old folder (" + r.status + ")");
+  const oldId = (await r.json()).id, day = new Date().toISOString().slice(0, 10);
+  let n = 0;
+  for (const name of names) {
+    const tag = t => /\.newitems\.json$/i.test(name) ? name.replace(/\.newitems\.json$/i, ` (old ${t}).newitems.json`) : name.replace(/(\.[^.]+)$/, ` (old ${t})$1`);
+    let m = await fetch(`${dir}/${encodeURIComponent(name)}:`, { method: "PATCH", headers: H, body: JSON.stringify({ parentReference: { id: oldId }, name: tag(day) }) });
+    if (m.status === 409) m = await fetch(`${dir}/${encodeURIComponent(name)}:`, { method: "PATCH", headers: H, body: JSON.stringify({ parentReference: { id: oldId }, name: tag(day + " " + Date.now() % 100000) }) });
+    if (m.ok) n++;
+  }
+  return n;
+}
 // One editor per tile: "aop" = the AOPs you keep (folder AOP), "aopw" = next FY work in progress (folder AOP/WIP).
 function aopEditor(P, AOP_DIR, opts) {
   opts = opts || {};
@@ -1566,8 +1585,19 @@ function aopEditor(P, AOP_DIR, opts) {
       const r = await fetch(fileUrl(name), { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, body: bytes });
       if (!r.ok) throw new Error("OneDrive upload failed (" + r.status + ")");
       try { Object.keys(localStorage).filter(k => k.startsWith(EDIT_PREFIX + name + ":")).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+      // the older AOP files of this tile go to its Old folder (with a WIP file's .newitems.json)
+      let moved = 0;
+      try {
+        const lr = await fetch(`${AOP_DIR}:/children?$select=name,file&$top=300`, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+        const all = lr.ok ? ((await lr.json()).value || []).filter(x => x.file).map(x => x.name) : [];
+        const olds = all.filter(n => /\.xlsx$/i.test(n) && n !== name);
+        const side = all.filter(n => /\.newitems\.json$/i.test(n) && olds.some(o => o.replace(/\.xlsx$/i, "") + ".newitems.json" === n));
+        moved = await aopArchive(AOP_DIR, olds);
+        if (side.length) await aopArchive(AOP_DIR, side);
+      } catch (e) { console.warn("AOP archive", e); }
       await openFile(name, bytes);
       await listFiles(name);
+      if (moved) { st.className = "ok"; st.textContent = `${name} imported. ${moved} older AOP file(s) moved to the Old folder in OneDrive (AOP${AOP_DIR.endsWith("/WIP") ? "/WIP" : ""}/Old).`; }
     } catch (e) { st.className = "err"; st.textContent = "AOP import error: " + e.message; }
   }
 

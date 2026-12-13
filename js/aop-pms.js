@@ -128,19 +128,10 @@
     if (!r.ok) throw new Error(`${name} not readable (${r.status})`);
     return r.arrayBuffer();
   }
-  // the SMS AOP workbook in the AOP folder (the AOP tile's file); one imported earlier in AOP/PMS is copied there once
+  // the SMS AOP workbook in the AOP folder (the AOP tile's file; a new import moves the older ones to AOP/Old)
   async function findFile() {
-    let root = (await list(AOP_ROOT)).filter(x => IS_SMS(x.name));
-    if (!root.length) {
-      const old = (await list(DIR))[0];
-      if (old) {
-        const bytes = await readBytes(DIR, old.name), token = await getToken();
-        const r = await fetch(`${AOP_ROOT}/${encodeURIComponent(old.name)}:/content`, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, body: bytes });
-        if (r.ok) { root = (await list(AOP_ROOT)).filter(x => IS_SMS(x.name)); if (window._aopMain) window._aopMain.listFiles(window._aopMain.S.name || undefined, true).catch(() => {}); }
-      }
-    }
-    const chosen = window._aopMain && window._aopMain.S && IS_SMS(window._aopMain.S.name) ? root.find(x => x.name === window._aopMain.S.name) : null;
-    return chosen || root[0] || null;
+    const root = await list(AOP_ROOT), cur = window._aopMain && window._aopMain.S && window._aopMain.S.name;
+    return root.find(x => x.name === cur && IS_SMS(x.name)) || root.find(x => IS_SMS(x.name)) || root[0] || null;
   }
   async function loadAct() {
     const token = await getToken();
@@ -265,7 +256,9 @@
       if (!fsel) { S.aop = null; render(); $("pmsInfo").textContent = ""; st("aovWarn", "No SMS AOP file yet - import it in the AOP tile (📥 Import AOP)."); return; }
       if (!S.aop || S.name !== fsel.name || S.at !== fsel.lastModifiedDateTime) {
         const [bytes, act] = await Promise.all([readBytes(AOP_ROOT, fsel.name), loadAct().catch(() => ({}))]);
-        S.aop = parse(XLSX.read(new Uint8Array(bytes), { type: "array" })); S.act = act || {}; S.name = fsel.name; S.at = fsel.lastModifiedDateTime;
+        try { S.aop = parse(XLSX.read(new Uint8Array(bytes), { type: "array" })); }
+        catch (e) { S.aop = null; S.name = null; render(); $("pmsInfo").textContent = ""; st("aovWarn", `${fsel.name} is not the SMS AOP workbook (no "AOP Summary" sheet) - import the SMS AOP file in the AOP tile (📥 Import AOP).`); return; }
+        S.act = act || {}; S.name = fsel.name; S.at = fsel.lastModifiedDateTime;
       }
       $("pmsInfo").innerHTML = `📄 <b>${esc(fsel.name)}</b> <small>(from the AOP tile)</small>`;
       const y = S.act[S.aop.fy] = S.act[S.aop.fy] || { months: {}, heads: { S: 5, U: 8 } };
