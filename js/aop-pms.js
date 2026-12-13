@@ -16,8 +16,8 @@
   const MON = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
   const S = { name: "", aop: null, act: null, busy: false };
   const ME_SHARE = 0.2, HRS = 8, MD_PER_PERSON = 2;     // 1 man-day = 8 hours; training man-days a person a year (company rule)
-  const SHOW_SMS = false, SHOW_TR_SPLIT = false;
-  const FIELDS = [["pmsTrMe", "trMe"], ["pmsLeftS", "leftS"], ["pmsLeftU", "leftU"], ["pmsMei", "mei"]];   // month-by-month entries on the screen            // 12-Dec-2026: only QAD-SMS's data for now (the whole-SMS targets are read but not shown)              // share of QAD-SMS's training given by the manager himself
+  const SHOW_SMS = false, SHOW_TR_SPLIT = false, MEI_TARGET = 3.5;
+  const FIELDS = [["pmsTrMe", "trMe"], ["pmsLeft", "left"], ["pmsMei", "mei"]];   // month-by-month entries on the screen            // 12-Dec-2026: only QAD-SMS's data for now (the whole-SMS targets are read but not shown)              // share of QAD-SMS's training given by the manager himself
   const esc = v => (typeof _escH === "function" ? _escH(v) : String(v == null ? "" : v).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";"));
   const num = v => { if (typeof v === "number") return isFinite(v) ? v : null; const s = String(v == null ? "" : v).replace(/,/g, "").trim(); return s !== "" && isFinite(+s) ? +s : null; };
   const f = (v, d) => v == null || !isFinite(v) ? "-" : v.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -182,17 +182,21 @@
       out.push({ name: "Training given by me (" + Math.round(ME_SHARE * 100) + "% of QAD-SMS)", unit: "hours", year: `${f(y, 1)} hrs`, now: `${f(nw, 1)} hrs`, act: `${f(act, 1)} hrs`, ok: act >= nw - 1e-9,
         note: `${MD_PER_PERSON} man-days × ${qadN} persons = ${f(md, 0)} man-days (${f(md * HRS, 0)} hrs); ${Math.round(ME_SHARE * 100)}% of it; ${n} of 12 months` });
     }
-    // attrition: the same % for QAD
-    const at = (re, k, who, hc) => {
-      const t = row(re); if (!t || t.target == null) return;
-      const a = t.target > 1 ? t.target / 100 : t.target, am = t.months.map(v => v == null ? 0 : (v > 1 ? v / 100 : v));
-      const allowYear = a * hc, allowNow = am.slice(0, n).reduce((x, y) => x + y, 0) * hc, left = sumAct(k);
-      out.push({ name: "Manpower attrition - " + who, unit: "persons", year: `${f(allowYear, 1)} (${f(a * 100, 2)}%)`, now: `${f(allowNow, 2)} (${f(allowNow / (hc || 1) * 100, 1)}%)`,
-        act: `${f(left, 0)} (${f(left / (hc || 1) * 100, 1)}%)`, ok: left <= allowNow + 1e-9 || left === 0, note: "most who may leave" });
-    };
-    at(/attrition.*\(\s*staff/i, "leftS", "staff", h.S);
-    at(/attrition.*sub/i, "leftU", "sub-staff", h.U);
+    // attrition (13-Dec-2026: staff + sub-staff together): the AOP's % for QAD-SMS's 13 persons
+    {
+      const tS = row(/attrition.*\(\s*staff/i), tU = row(/attrition.*sub/i);
+      const frac = v => v == null ? 0 : (v > 1 ? v / 100 : v);
+      if (tS || tU) {
+        const hc = h.S + h.U, w = (t, k) => t ? frac(t.target) * k : 0, wm = (t, k) => t ? t.months.slice(0, n).reduce((x, v) => x + frac(v), 0) * k : 0;
+        const aS = tS ? h.S : 0, aU = tU ? h.U : 0, base = (aS + aU) || 1;
+        const a = (w(tS, aS) + w(tU, aU)) / base, aNow = (wm(tS, aS) + wm(tU, aU)) / base;   // weighted by persons if the two % differ
+        const allowYear = a * hc, allowNow = aNow * hc, left = sumAct("left") + sumAct("leftS") + sumAct("leftU");
+        out.push({ name: "Manpower attrition (staff + sub-staff)", unit: "persons", year: `${f(allowYear, 1)} (${f(a * 100, 2)}%)`, now: `${f(allowNow, 2)} (${f(aNow * 100, 1)}%)`,
+          act: `${f(left, 0)} (${f(left / (hc || 1) * 100, 1)}%)`, ok: left <= allowNow + 1e-9 || left === 0, note: `most who may leave, of ${hc} persons` });
+      }
+    }
     const mei = row(/manager\s*effectiv/i);
+    if (mei) mei.target = MEI_TARGET;            // 13-Dec-2026: the manager's own MEI target is 3.5 (the AOP has 4.2 for SMS)
     if (mei && mei.target != null) {
       const ks = Object.keys(yAct).filter(m => num(yAct[m].mei) != null).sort(), last = ks.length ? num(yAct[ks[ks.length - 1]].mei) : null;
       out.push({ name: "Manager Effectiveness Index", unit: "score / 5", year: f(mei.target, 1), now: f(mei.target, 1), act: last == null ? "-" : f(last, 1), ok: last == null ? null : last >= mei.target, note: last == null ? "" : "latest entered" });
@@ -228,13 +232,14 @@
     if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
     fillMonth();
     const M = (S.act[A.fy] && S.act[A.fy].months) || {}, ks = Object.keys(M).sort();
-    $("pmsActTable").innerHTML = ks.length ? `<table class="matrixTable"><thead><tr><th>Month</th><th>Training given by me (hrs)</th><th>Staff left</th><th>Sub-staff left</th><th>MEI</th></tr></thead><tbody>` +
-      ks.map(k => { const x = M[k], [y, m] = k.split("-"); return `<tr><th>${MON[(+m + 8) % 12]}-${y.slice(2)}</th>${["trMe", "leftS", "leftU", "mei"].map(q => `<td style="text-align:right">${x[q] == null || x[q] === "" ? "" : esc(x[q])}</td>`).join("")}</tr>`; }).join("") + `</tbody></table>` : "";
+    $("pmsActTable").innerHTML = ks.length ? `<table class="matrixTable"><thead><tr><th>Month</th><th>Training given by me (hrs)</th><th>Persons left</th><th>MEI</th></tr></thead><tbody>` +
+      ks.map(k => { const x = M[k], [y, m] = k.split("-"); return `<tr><th>${MON[(+m + 8) % 12]}-${y.slice(2)}</th>${["trMe", "left", "mei"].map(q => { const v = q === "left" ? (x.left != null || x.leftS != null || x.leftU != null ? (num(x.left) || 0) + (num(x.leftS) || 0) + (num(x.leftU) || 0) : null) : x[q]; return `<td style="text-align:right">${v == null || v === "" ? "" : esc(v)}</td>`; }).join("")}</tr>`; }).join("") + `</tbody></table>` : "";
   }
   function fillMonth() {
     const A = S.aop; if (!A) return;
     const x = (S.act[A.fy] && S.act[A.fy].months && S.act[A.fy].months[$("pmsMonth").value]) || {};
     FIELDS.forEach(([id, k]) => $(id).value = x[k] == null ? "" : x[k]);
+    if (x.leftS != null || x.leftU != null) $("pmsLeft").value = (num(x.left) || 0) + (num(x.leftS) || 0) + (num(x.leftU) || 0);
   }
 
   async function open(name) {
@@ -282,6 +287,7 @@
     if (!S.aop) return;
     const y = S.act[S.aop.fy], k = $("pmsMonth").value, x = Object.assign({}, y.months[k] || {});   // fields not on the screen (old staff / sub-staff training) are kept
     FIELDS.forEach(([id, q]) => { const v = num($(id).value); if (v != null) x[q] = v; else delete x[q]; });
+    delete x.leftS; delete x.leftU;          // now one "persons left" for staff + sub-staff
     if (Object.keys(x).length) y.months[k] = x; else delete y.months[k];
     try { st("", "Saving…"); await saveAct(); render(); st("", "✅ Saved " + $("pmsMonth").selectedOptions[0].textContent + "."); }
     catch (e) { st("aovWarn", "⚠️ " + e.message); }
