@@ -115,10 +115,18 @@
         const t = ms => ms ? new Date(ms).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "never";
         const show = () => {
           let j = {}; try { j = JSON.parse(MoltrixApp.pushStatus() || "{}"); } catch (e) {}
-          const s = !j.setup ? "off (not set up)" : !j.notify || !j.key ? "notifications are off" : j.listening ? "on ✅" : "not connected yet";
+          st._off = !!j.setup && (!j.notify || !j.key);
+          const s = !j.setup ? "off (not set up)" : st._off ? "off - tap to turn on" : j.listening ? "on ✅" : "connecting… (tap to check again)";
           st.innerHTML = `<span class="navDrawerIcon">🔔</span><span>Instant notifications: ${esc(s)}<br><small style="opacity:.65">last message: ${esc(t(j.msgAt))}${j.err ? " · " + esc(String(j.err).slice(0, 90)) : ""}</small></span>`;
         };
-        show(); st.onclick = () => { show(); setTimeout(show, 4000); };
+        show();
+        st.onclick = async () => {
+          if (st._off && typeof pushEnable === "function") {      // the same as WhatsApp → settings → "🔔 Notify this device…"
+            try { await pushEnable(); try { pushShowInfo(); } catch (e) {} }
+            catch (e) { alert("Could not turn notifications on: " + (e && e.message || e)); }
+          }
+          show(); setTimeout(show, 4000);
+        };
         b.insertAdjacentElement("afterend", st);
       }
     }
