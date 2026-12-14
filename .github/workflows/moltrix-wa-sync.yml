@@ -43,10 +43,12 @@ jobs:
         with:
           node-version: 22
 
-      # only the gold / silver page reader (tools/bullion-parse.mjs) - a tiny sparse checkout
+      # only the gold / silver page reader and the Firebase sender (tools/*.mjs) - a tiny sparse checkout
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: tools/bullion-parse.mjs
+          sparse-checkout: |
+            tools/bullion-parse.mjs
+            tools/fcm-send.mjs
           sparse-checkout-cone-mode: false
           fetch-depth: 1
 
