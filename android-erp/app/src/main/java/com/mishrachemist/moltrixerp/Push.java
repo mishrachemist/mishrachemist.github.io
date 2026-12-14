@@ -50,16 +50,25 @@ final class Push {
             FirebaseMessaging fm = FirebaseMessaging.getInstance();
             if (!had.isEmpty() && !had.equals(want)) fm.unsubscribeFromTopic(had);
             if (!want.isEmpty()) fm.subscribeToTopic(want).addOnCompleteListener(t -> {
-                if (t.isSuccessful()) p.edit().putString("fcmTopic", want).putLong("fcmAt", System.currentTimeMillis()).apply();
-                else Log.w(TAG, "subscribe", t.getException());
+                if (t.isSuccessful()) p.edit().putString("fcmTopic", want).putLong("fcmAt", System.currentTimeMillis()).remove("fcmErr").apply();
+                else { Log.w(TAG, "subscribe", t.getException()); p.edit().putString("fcmErr", "subscribe: " + t.getException()).apply(); }
             });
             else p.edit().remove("fcmTopic").apply();
-        } catch (Exception e) { Log.w(TAG, "sync", e); }
+        } catch (Exception e) { Log.w(TAG, "sync", e); MoltrixActivity.prefs(c).edit().putString("fcmErr", "sync: " + e).apply(); }
     }
 
+    /** for ☰ → Settings: is Firebase set up, listening, when did the last message come, any error */
     static String status(Context c) {
-        if (BuildConfig.FCM_APP_ID.isEmpty()) return "off (not set up)";
-        String t = MoltrixActivity.prefs(c).getString("fcmTopic", "");
-        return t.isEmpty() ? "not listening yet" : "on";
+        SharedPreferences p = MoltrixActivity.prefs(c);
+        try {
+            return new org.json.JSONObject()
+                .put("setup", !BuildConfig.FCM_APP_ID.isEmpty())
+                .put("notify", p.getBoolean("notify", false))
+                .put("key", !p.getString("nkey", "").isEmpty())
+                .put("listening", !p.getString("fcmTopic", "").isEmpty())
+                .put("at", p.getLong("fcmAt", 0))
+                .put("msgAt", p.getLong("fcmMsgAt", 0))
+                .put("err", p.getString("fcmErr", "")).toString();
+        } catch (Exception e) { return "{}"; }
     }
 }

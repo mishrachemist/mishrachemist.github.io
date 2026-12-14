@@ -584,7 +584,7 @@ public class MoltrixActivity extends FragmentActivity {
             else NotifyWorker.cancel(MoltrixActivity.this);
             Push.sync(MoltrixActivity.this);      // Firebase: instant "news is ready" (the 15-minute check stays as the spare)
         }
-        @JavascriptInterface public String pushStatus() { return Push.status(MoltrixActivity.this); }
+        @JavascriptInterface public String pushStatus() { Push.sync(MoltrixActivity.this); return Push.status(MoltrixActivity.this); }
         @JavascriptInterface public void notify(String title, String body) {
             notifyNow(MoltrixActivity.this, "app", "Moltrix", (int) (System.currentTimeMillis() & 0xffffff), title, body, null);
         }

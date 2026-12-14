@@ -8,6 +8,7 @@ import com.google.firebase.messaging.RemoteMessage;
 public class MzMessaging extends FirebaseMessagingService {
     @Override
     public void onMessageReceived(@NonNull RemoteMessage m) {
+        MoltrixActivity.prefs(getApplicationContext()).edit().putLong("fcmMsgAt", System.currentTimeMillis()).apply();
         if (!NotifyWorker.run(getApplicationContext())) NotifyWorker.checkNow(getApplicationContext());   // network hiccup: WorkManager tries again
     }
 

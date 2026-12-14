@@ -109,6 +109,18 @@
       b.innerHTML = `<span class="navDrawerIcon">📲</span><span>Check for app update${code ? ` <small style="opacity:.6">(app ${esc(code)})</small>` : ""}</span>`;
       b.onclick = () => { try { MoltrixApp.checkUpdate(); } catch (e) {} };
       ref.insertAdjacentElement("afterend", b);
+      // 🔔 Instant notifications (Firebase): set up / listening / last message - tap to refresh
+      if (MoltrixApp.pushStatus) {
+        const st = document.createElement("button"); st.type = "button"; st.id = "mzPushSt"; st.className = "navDrawerItem";
+        const t = ms => ms ? new Date(ms).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "never";
+        const show = () => {
+          let j = {}; try { j = JSON.parse(MoltrixApp.pushStatus() || "{}"); } catch (e) {}
+          const s = !j.setup ? "off (not set up)" : !j.notify || !j.key ? "notifications are off" : j.listening ? "on ✅" : "not connected yet";
+          st.innerHTML = `<span class="navDrawerIcon">🔔</span><span>Instant notifications: ${esc(s)}<br><small style="opacity:.65">last message: ${esc(t(j.msgAt))}${j.err ? " · " + esc(String(j.err).slice(0, 90)) : ""}</small></span>`;
+        };
+        show(); st.onclick = () => { show(); setTimeout(show, 4000); };
+        b.insertAdjacentElement("afterend", st);
+      }
     }
   });
 })();
