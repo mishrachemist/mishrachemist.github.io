@@ -1,6 +1,6 @@
 // Moltrix Bot - makes the app's own PDF reports in the cloud (headless Chrome running the app itself, so each PDF is
 // exactly what the app makes) and puts them in the OneDrive app folder for the Telegram bot (Google Apps Script):
-//   one report  (REQ "report|YYYY-MM-DD|YYYY-MM-DD") -> bot/<job>.pdf + bot/<job>.json
+//   one report  (REQ "report|YYYY-MM-DD|YYYY-MM-DD") -> bot/<job>.pdf + bot/<job>_p1.jpg.. (each page) + bot/<job>.json
 //   SOP / WI    (REQ "sopall")                       -> bot/sop/<id>_en.pdf + _hi.pdf + bot/sop/index.json (the app's own
 //                printable SOP / WI page, printed to A4 PDF by Chrome - the same as "Print / PDF" in the app; only
 //                documents whose text changed are made again)
@@ -202,6 +202,36 @@ function pageState() {
   return { pdf: window.__pdf, err: window.__runErr, s: st("status"), b: st("bcStatus") };
 }
 
+// 14-Dec-2026: Telegram gets reports as JPG pictures, not PDF - every page of the app's own PDF drawn to a JPG
+// (pdf.js in the page, ~1800 px on the long side), at most MAX_JPG pages; the PDF is still saved next to them.
+const MAX_JPG = 40;
+async function pageJpgs({ b64, max }) {
+  const lib = await loadPdfJs();
+  const bin = atob(b64), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const pdf = await lib.getDocument({ data: u8 }).promise, jpgs = [];
+  for (let i = 1; i <= Math.min(pdf.numPages, max); i++) {
+    const pg = await pdf.getPage(i), v1 = pg.getViewport({ scale: 1 });
+    const v = pg.getViewport({ scale: Math.min(2.5, 1800 / Math.max(v1.width, v1.height)) });
+    const c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    await pg.render({ canvasContext: g, viewport: v }).promise;
+    jpgs.push(c.toDataURL("image/jpeg", 0.88).split(",").pop());
+  }
+  return { pages: pdf.numPages, jpgs };
+}
+async function toJpgs(page, r) {   // r = makeOne's result; adds r.jpgs (Buffers) + r.pages for a PDF
+  if (!r.ok || r.ext !== "pdf") return r;
+  try {
+    const j = await page.evaluate(pageJpgs, { b64: r.buf.toString("base64"), max: MAX_JPG });
+    r.jpgs = j.jpgs.map(x => Buffer.from(x, "base64")); r.pages = j.pages;
+  } catch (e) { out("⚠️ JPG pages not made: " + String(e && e.message || e).slice(0, 200)); }
+  return r;
+}
+async function putJpgs(token, base, r) {   // bot/<base>_p1.jpg, _p2.jpg ...
+  for (let i = 0; i < (r.jpgs || []).length; i++) await put(token, `${base}_p${i + 1}.jpg`, r.jpgs[i], "image/jpeg");
+}
+
 // one report in the open page -> { ok, buf, file, title } or { ok:false, error }
 async function makeOne(page, dialogs, rep, from, to, maxMs) {
   dialogs.length = 0;
@@ -254,10 +284,10 @@ async function main() {
     else if (REQ === "batch") {
       const index = { at: Date.now(), reports: {} };
       for (const [rep, from, to] of batchList()) {
-        const r = await makeOne(page, dialogs, rep, from, to, 90000);
-        if (r.ok) await put(token, "ready/" + rep + "." + r.ext, r.buf, r.ext === "jpg" ? "image/jpeg" : "application/pdf");
-        index.reports[rep] = r.ok ? { ok: true, from, to, file: r.file, title: r.title, ext: r.ext, at: Date.now() } : { ok: false, info: !!r.info, from, to, error: r.error, at: Date.now() };
-        out(`${r.ok ? "✅" : "⚠️"} ${rep}${r.ok ? " (" + Math.round(r.buf.length / 1024) + " KB)" : ""}`);
+        const r = await toJpgs(page, await makeOne(page, dialogs, rep, from, to, 90000));
+        if (r.ok) { await put(token, "ready/" + rep + "." + r.ext, r.buf, r.ext === "jpg" ? "image/jpeg" : "application/pdf"); await putJpgs(token, "ready/" + rep, r); }
+        index.reports[rep] = r.ok ? { ok: true, from, to, file: r.file, title: r.title, ext: r.ext, jpgs: (r.jpgs || []).length, pages: r.pages || 1, at: Date.now() } : { ok: false, info: !!r.info, from, to, error: r.error, at: Date.now() };
+        out(`${r.ok ? "✅" : "⚠️"} ${rep}${r.ok ? " (" + Math.round(r.buf.length / 1024) + " KB" + (r.jpgs ? ", " + r.jpgs.length + " JPG" : "") + ")" : ""}`);
       }
       await put(token, "ready/index.json", Buffer.from(JSON.stringify(index)), "application/json");
       // SOP / WI list changed in OneDrive since the bot's SOP PDFs were made? -> the workflow starts "sopall" next
@@ -268,10 +298,10 @@ async function main() {
       } catch (e) {}
     } else {
       const [rep, from, to] = REQ.split("|");
-      const r = await makeOne(page, dialogs, rep, from, to, 240000);
-      if (r.ok) await put(token, job + "." + r.ext, r.buf, r.ext === "jpg" ? "image/jpeg" : "application/pdf");
-      await put(token, job + ".json", Buffer.from(JSON.stringify(r.ok ? { ok: true, file: r.file, title: r.title, ext: r.ext, size: r.buf.length } : { ok: false, info: !!r.info, error: r.error })), "application/json");
-      out(r.ok ? `✅ ${rep}: ${r.ext.toUpperCase()} made (${Math.round(r.buf.length / 1024)} KB).` : `⚠️ ${rep}: not made.`);
+      const r = await toJpgs(page, await makeOne(page, dialogs, rep, from, to, 240000));
+      if (r.ok) { await put(token, job + "." + r.ext, r.buf, r.ext === "jpg" ? "image/jpeg" : "application/pdf"); await putJpgs(token, job, r); }
+      await put(token, job + ".json", Buffer.from(JSON.stringify(r.ok ? { ok: true, file: r.file, title: r.title, ext: r.ext, size: r.buf.length, jpgs: (r.jpgs || []).length, pages: r.pages || 1 } : { ok: false, info: !!r.info, error: r.error })), "application/json");
+      out(r.ok ? `✅ ${rep}: ${r.ext.toUpperCase()} made (${Math.round(r.buf.length / 1024)} KB${r.jpgs ? ", " + r.jpgs.length + " JPG" : ""}).` : `⚠️ ${rep}: not made.`);
       await ping("job");
     }
   } finally { await browser.close(); }
