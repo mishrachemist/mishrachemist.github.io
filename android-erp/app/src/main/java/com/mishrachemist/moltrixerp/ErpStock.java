@@ -40,6 +40,9 @@ final class ErpStock {
     private final FrameLayout root;
     private final View moltrixWeb, cover;
     private final Handler h = new Handler(Looper.getMainLooper());
+    // 14-Dec-2026: the ERP says "Duplicate tab not allowed" when two ERP pages are open at once (this hidden one and the
+    // ERP screen's). Only one at a time: the ERP screen parks this page (about:blank) while it is open / running.
+    static java.lang.ref.WeakReference<ErpStock> CURRENT = new java.lang.ref.WeakReference<>(null);
     private LinearLayout box;
     private MainActivity.KeepAliveWebView web;
     private TextView bar;
@@ -52,6 +55,7 @@ final class ErpStock {
     private long lastLoginAt, startAt;
 
     ErpStock(MoltrixActivity a, FrameLayout root, View moltrixWeb, View cover) {
+        CURRENT = new java.lang.ref.WeakReference<>(this);
         this.act = a; this.root = root; this.moltrixWeb = moltrixWeb; this.cover = cover;
     }
 
@@ -66,6 +70,14 @@ final class ErpStock {
         if (erpUrl().isEmpty()) return "nourl";
         if (!new Creds(act).has()) return "nocreds";
         return "ok";
+    }
+
+    /** the ERP screen opened: close this hidden ERP page unless it is in the middle of a job */
+    static void parkAll() { ErpStock e = CURRENT.get(); if (e != null) e.park(); }
+    void park() {
+        if (running) return;
+        warming = false; h.removeCallbacks(warmTick);
+        if (web != null && onErp(web.getUrl())) web.loadUrl("about:blank");
     }
 
     boolean isShown() { return shown; }
@@ -167,7 +179,7 @@ final class ErpStock {
 
     /** Moltrix just opened: load the ERP (and log in) behind it, so a Fetch later does not wait for the ERP page */
     void warm() {
-        if (running || warming || !"ok".equals(check())) return;
+        if (running || warming || !"ok".equals(check()) || MainActivity.isOpen()) return;   // the ERP screen has its own ERP page
         ensureView();
         warming = true; loginTries = 0; lastLoginAt = 0; startAt = System.currentTimeMillis();
         loadDriver(() -> {
@@ -199,6 +211,7 @@ final class ErpStock {
 
     void start(String j) {
         if (!"ok".equals(check())) return;
+        MainActivity.parkIfIdle();    // the ERP screen's page (if open and idle) closes, so this is the only ERP page
         warming = false; h.removeCallbacks(warmTick);
         ensureView();
         json = j; running = true; blankReloads = 0;

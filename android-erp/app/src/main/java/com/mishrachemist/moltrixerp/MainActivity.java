@@ -75,6 +75,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        ME = new java.lang.ref.WeakReference<>(this);
+        ErpStock.parkAll();      // 14-Dec-2026: one ERP page at a time ("Duplicate tab not allowed")
         creds = new Creds(this);
         driverJs = asset("driver.js");
         fetchDriver();
@@ -143,6 +145,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        ErpStock.parkAll();      // one ERP page at a time: the hidden one behind Moltrix closes (unless it is in a job)
+        // back on the ERP screen after ErpStock used the ERP (this page was parked): the ERP page again
+        if (!running && web != null && "about:blank".equals(web.getUrl())) { String eu = erpUrl(); if (!eu.isEmpty()) web.loadUrl(eu); }
+    }
+
+    @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         handleIntent(i);
@@ -150,6 +160,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (ME.get() == this) ME = new java.lang.ref.WeakReference<>(null);
         if (running && isRep(jobMode) && !stockDone) stockSave(this, jobMode, null, "✗ Stopped - the ERP screen was closed");
         RunService.stop(this);
         super.onDestroy();
@@ -272,7 +283,18 @@ public class MainActivity extends Activity {
     }
 
     // ---------------- the job ----------------
+    // 14-Dec-2026: the ERP allows one ERP page at a time - this screen and ErpStock (behind Moltrix) take turns
+    static java.lang.ref.WeakReference<MainActivity> ME = new java.lang.ref.WeakReference<>(null);
+    static boolean isOpen() { MainActivity m = ME.get(); return m != null && !m.isFinishing() && !m.isDestroyed(); }
+    static void parkIfIdle() {
+        MainActivity m = ME.get();
+        if (m == null || m.running || m.web == null) return;
+        String u = m.web.getUrl();
+        if (m.onErp(u)) m.web.loadUrl("about:blank");
+    }
+
     private void startJob(String mode, String json, String label) {
+        ErpStock.parkAll();
         running = true; jobMode = mode; jobJson = json; jobLabel = label;
         dataSent = false; loginTries = 0; lastLoginAt = 0; blankReloads = 0;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
