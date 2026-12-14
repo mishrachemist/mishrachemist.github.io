@@ -320,6 +320,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "📊 AOP vs Indent: the balance PDF is now two - 📄 Indent balance (AOP - indented) and 📄 Requisition balance (AOP - issued)",
   "🔔 Android app: WhatsApp sync notifications can now come at once through Google Firebase (once it is set up), instead of the 15-minute check; ☰ → Settings → Check for app update",
   "📲 Android app: it now updates itself (\"Moltrix update - Update\", or ☰ → Check for app update), and Share → Moltrix from WhatsApp / Gallery / Files sends a photo, Excel or PDF straight to SPECTRO, AOP, AOP vs Indent, Stock Verification, ERP Upload, Party Reports and more",
   "🔒 Opening Moltrix: the full Moltrix logo shows while the app loads and while it waits for the fingerprint; if the fingerprint fails, \"Unlock Moltrix - Verification failed - Try Again\" comes up at the bottom (new Android app)",

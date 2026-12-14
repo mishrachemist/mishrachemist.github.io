@@ -1642,8 +1642,9 @@
       st.className = "ok"; st.textContent = "PDF ready: Summary.";
     } catch (e) { st.className = "err"; st.textContent = "PDF error: " + e.message; }
   }
-  /* ---------- PDF: Indent / Requisition balance - item-wise, what is still left of the AOP to indent and to issue ---------- */
-  function balPdf() {
+  /* ---------- PDF: Indent balance / Requisition balance (two separate PDFs, 14-Dec-2026) - item-wise, what is still
+     left of the AOP to indent (mode "ind") or to issue (mode "req") ---------- */
+  function balPdf(mode) {
     const res = R.res, st = $("status");
     if (!res) { st.className = "err"; st.textContent = "Press ⚖️ Compare first."; return; }
     try {
@@ -1654,7 +1655,9 @@
       const L1 = v => String(v == null ? "" : v).replace(/⚠️?/g, "Check:").replace(/₹\s*/g, "Rs ").replace(/[–—]/g, "-").replace(/[^\x20-\x7E\xA0-\xFF\n]/g, "");
       const n0 = v => (v === null || v === undefined || v === "" || isNaN(v)) ? 0 : +v;
       const q2 = v => fmt(v, Math.abs(v - Math.round(v)) < 1e-9 ? 0 : 2);
-      const hasI = res.hasInd, hasC = res.hasCons;
+      const hasI = mode === "ind" && res.hasInd, hasC = mode === "req" && res.hasCons;
+      const TITLE = hasI ? "Indent balance" : "Requisition balance";
+      if (!hasI && !hasC) { st.className = "err"; st.textContent = mode === "ind" ? "No indent file in the compare." : "No consumption (store issue) file in the compare."; return; }
       // per item balances: qty = AOP qty - done qty, Rs = AOP cost - done value
       const secs = res.sections.map(s => {
         const rows = (s.isNew ? s.rows.filter(isActive) : s.rows).map(r => {
@@ -1667,7 +1670,7 @@
       const all = [].concat(...secs.map(x => x.rows));
       const sumPos = (k) => all.reduce((a, b) => a + Math.max(0, b[k]), 0), sumNeg = (k) => all.reduce((a, b) => a + Math.min(0, b[k]), 0);
       let y = 72;
-      doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.setTextColor(...NAVY); doc.text("Indent / Requisition balance", M, y + 4);
+      doc.setFont("helvetica", "bold"); doc.setFontSize(20); doc.setTextColor(...NAVY); doc.text(TITLE, M, y + 4);
       doc.setFont("helvetica", "normal"); doc.setFontSize(10.5); doc.setTextColor(...MUTED);
       doc.text([`${res.dept}  |  AOP FY ${res.fy}`, hasI ? `Indents: ${res.period || "-"}` : "", hasC ? `Requisitions (store issues): ${res.cPeriod}` : ""].filter(Boolean).join("   |   "), M, y + 22);
       y += 40;
@@ -1740,7 +1743,7 @@
       for (let p = 1; p <= n; p++) {
         doc.setPage(p);
         coDrawLogo(doc, M, 14, 140, 32);
-        doc.setFont("helvetica", "bold"); doc.setFontSize(15); doc.setTextColor(...NAVY); doc.text(`AOP FY ${res.fy} - Indent / Requisition balance`, pw / 2, 28, { align: "center" });
+        doc.setFont("helvetica", "bold"); doc.setFontSize(15); doc.setTextColor(...NAVY); doc.text(`AOP FY ${res.fy} - ${TITLE}`, pw / 2, 28, { align: "center" });
         doc.setFont("helvetica", "normal"); doc.setFontSize(10.5); doc.setTextColor(...MUTED); doc.text(res.dept, pw / 2, 43, { align: "center" });
         if (COMPANY.name) { doc.setFontSize(9); doc.text(COMPANY.name, pw - M, 26, { align: "right" }); }
         doc.setDrawColor(...GOLD); doc.setLineWidth(1.2); doc.line(M, 54, pw - M, 54);
@@ -1749,8 +1752,8 @@
         doc.text(`Generated ${today}   |   Only items still pending.  Balance qty = AOP qty - done;  Balance Rs = balance qty x AOP rate   |   Rs = Indian rupees`, M, ph - 16);
         doc.text(`Page ${p} of ${n}`, pw - M, ph - 16, { align: "right" });
       }
-      showPdfPreview(doc, `AOP_FY${res.fy}_Indent_Requisition_Balance.pdf`, "Indent / Requisition balance");
-      st.className = "ok"; st.textContent = "PDF ready: Indent / Requisition balance.";
+      showPdfPreview(doc, `AOP_FY${res.fy}_${TITLE.replace(/ /g, "_")}.pdf`, TITLE);
+      st.className = "ok"; st.textContent = "PDF ready: " + TITLE + ".";
     } catch (e) { st.className = "err"; st.textContent = "PDF error: " + e.message; }
   }
   /* ---------- PDF: Inventory (the uploaded stock file) - item-wise by AOP category, against the AOP budgeted inventory ---------- */
@@ -1860,7 +1863,8 @@
   function secPdfButtons(res) {
     const box = $("aovSecPdfs"); if (!box) return;
     box.innerHTML = `<button class="secondary" type="button" data-sumpdf="1">📄 Summary</button>` +
-      `<button class="secondary" type="button" data-balpdf="1">📄 Indent / Req. balance</button>` +
+      (res.hasInd ? `<button class="secondary" type="button" data-balpdf="ind">📄 Indent balance</button>` : "") +
+      (res.hasCons ? `<button class="secondary" type="button" data-balpdf="req">📄 Requisition balance</button>` : "") +
       `<button class="secondary" type="button" data-invpdf="1">📄 Inventory${STOCK.rows ? ` <small>(${STOCK.rows.length})</small>` : ""}</button>` + res.sections.map((s, i) => {
       const n = s.isNew ? s.rows.filter(isActive).length : s.rows.length;
       if (!n) return "";
@@ -2005,7 +2009,7 @@
   ["aovAop", "aovInd", "aovCons", "aovDept"].forEach(id => $(id).addEventListener("change", chosenLine));
   ["aovAop", "aovInd", "aovCons"].forEach(id => new MutationObserver(chosenLine).observe($(id), { childList: true }));
   $("aovRun").addEventListener("click", () => { if (!$("aovFiles").classList.contains("hidden")) filesOpen(false); });
-  $("aovSecPdfs").addEventListener("click", ev => { if (ev.target.closest("[data-sumpdf]")) { sumPdf(); return; } if (ev.target.closest("[data-balpdf]")) { balPdf(); return; } if (ev.target.closest("[data-invpdf]")) { invPdf(); return; } const b = ev.target.closest("[data-secpdf]"); if (b) secPdf(+b.dataset.secpdf); });
+  $("aovSecPdfs").addEventListener("click", ev => { if (ev.target.closest("[data-sumpdf]")) { sumPdf(); return; } { const bb = ev.target.closest("[data-balpdf]"); if (bb) { balPdf(bb.dataset.balpdf); return; } } if (ev.target.closest("[data-invpdf]")) { invPdf(); return; } const b = ev.target.closest("[data-secpdf]"); if (b) secPdf(+b.dataset.secpdf); });
   $("aovAddBox").addEventListener("toggle", () => {
     if (!$("aovAddBox").open) return;
     if (!$("aovMDate").value) { const d = new Date(); $("aovMDate").value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
