@@ -11,7 +11,7 @@
   const $ = id => document.getElementById(id);
   if (!$("tatCard") || typeof AOP_ROOT === "undefined") return;
   const DIR = AOP_ROOT.replace(/\/AOP$/, "/TAT");
-  const TARGET = 7, YARD_H = 9, LATE_IN_HOUR = 17, SLIP_MIN_H = 0.5, DN_DAYS = 5;
+  const TARGET = 7, YARD_H = 12, LATE_IN_HOUR = 17, SLIP_MIN_H = 0.5, DN_DAYS = 5;
   const MON = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
   const MONN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const S = { name: "", at: null, rows: null, dn: null, dnErr: "", yard: null };
@@ -185,7 +185,7 @@
       else if (r.tat != null && r.tat < SLIP_MIN_H) why = "2nd slip";
       else if (r.inH != null && r.inH >= LATE_IN_HOUR) why = "In after 5 PM";
       else if (r.tat == null) why = "No time";
-      else if (r.tat > YARD_H) why = "Yard full (over 9 h)";
+      else if (r.tat > YARD_H) why = `Yard full (over ${YARD_H} h)`;
       else if (r.tat > TARGET && S.yard && S.yard.includes(r.inIso)) why = "Yard full";
       return Object.assign({}, r, { why, mk: r.inIso.slice(0, 7) });
     }).sort((a, b) => (a.inIso + hm(a.inH)).localeCompare(b.inIso + hm(b.inH)));
@@ -196,7 +196,7 @@
     const c = list.filter(r => !r.why), late = c.filter(r => r.tat > TARGET);
     const ex = k => list.filter(r => r.why === k).length;
     return { n: list.length, c: c.length, avg: c.length ? c.reduce((s, r) => s + r.tat, 0) / c.length : null, late: late.length,
-      pct: c.length ? (c.length - late.length) / c.length * 100 : null, x5: ex("In after 5 PM"), xdn: ex("Debit note"), xs: ex("2nd slip") + ex("No time"), xy: ex("Yard full") + ex("Yard full (over 9 h)") };
+      pct: c.length ? (c.length - late.length) / c.length * 100 : null, x5: ex("In after 5 PM"), xdn: ex("Debit note"), xs: ex("2nd slip") + ex("No time"), xy: ex("Yard full") + ex(`Yard full (over ${YARD_H} h)`) };
   }
   function render(all) {
     S.all = all;
