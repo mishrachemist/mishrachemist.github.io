@@ -210,6 +210,7 @@ async function pageJpgs({ b64, max }) {
   const bin = atob(b64), u8 = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   const pdf = await lib.getDocument({ data: u8 }).promise, jpgs = [];
+  if (pdf.numPages > 1) return { pages: pdf.numPages, jpgs };   // 15-Dec-2026: a report of more than one page goes as the PDF
   for (let i = 1; i <= Math.min(pdf.numPages, max); i++) {
     const pg = await pdf.getPage(i), v1 = pg.getViewport({ scale: 1 });
     const v = pg.getViewport({ scale: Math.min(3, 2200 / Math.max(v1.width, v1.height)) });
@@ -240,7 +241,7 @@ async function toJpgs(page, r) {   // r = makeOne's result; adds r.jpgs (Buffers
   if (!r.ok || r.ext !== "pdf") return r;
   try {
     const j = await page.evaluate(pageJpgs, { b64: r.buf.toString("base64"), max: MAX_JPG });
-    r.jpgs = j.jpgs.map(x => Buffer.from(x, "base64")); r.pages = j.pages;
+    r.pages = j.pages; if (j.jpgs.length) r.jpgs = j.jpgs.map(x => Buffer.from(x, "base64"));
   } catch (e) { out("⚠️ JPG pages not made: " + String(e && e.message || e).slice(0, 200)); }
   return r;
 }
