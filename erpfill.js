@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.15.1";
+  const VERSION = "2026.12.15.2";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -69,10 +69,13 @@
   // Chrome freezes the page while the phone screen is off / locked; the time it was frozen is not counted, so a
   // wait just carries on when the screen comes back instead of timing out
   let FROZEN = 0;
+  let GDCHK_BUSY = false;
   async function waitFor(fn, ms = 15000, what = "") {
     let used = 0, last = Date.now();
     while (used < ms) {
       chk(); let v; try { v = fn(); } catch (e) { if (/^ERP said/.test(e.message)) throw e; v = null; } if (v) return v;
+      // 15-Dec-2026: the ERP's own "Failed GD_CHK_FOR_ATTR ... ORA-01007" box (its godown check is broken) - OK it and go on
+      { const g = alertBox(); if (g && /GD_CHK_FOR_ATTR/i.test(g.text) && !GDCHK_BUSY) { GDCHK_BUSY = true; try { log("   (the ERP's GD_CHK_FOR_ATTR error box - closed, carrying on)", "h"); } catch (e) {} closeAlert(g).finally(() => { GDCHK_BUSY = false; }); } }
       await sleep(150);
       const now = Date.now(), gap = now - last; last = now;
       if (gap > 4000) { FROZEN += gap; try { log(`   (page was paused ${Math.round(gap / 1000)} s - the ERP busy, or the screen off; carrying on)`, "h"); } catch (e) {} } else used += gap;
@@ -466,6 +469,8 @@
   async function godownTyped(tr, code) {
     await activate(tr); if (lov()) await closeLov();
     const has = () => cell(tr, "GODOWN_CODE") && cell(tr, "GODOWN_CODE").value.trim().toUpperCase() === code;
+    // the item usually brings its godown (SMS2) itself - then the godown cell is not touched at all (a click on it gives the error)
+    if (await waitFor(has, 2500, "godown from the item").catch(() => false)) { dbg("godown came with the item"); return true; }
     for (const id of ["GODOWN_CODE", "GODOWN_NAME"]) {
       const inp = cell(tr, id); if (!inp || inp.readOnly || inp.disabled) continue;
       mouse(inp, "click"); mouse(inp, "dblclick"); await sleep(300);
@@ -474,7 +479,7 @@
       const r = await waitFor(() => { const a = alertBox(); if (a && a.kind === "err") return "err"; if (lov()) return "lov"; return has() ? "ok" : null; }, 7000, "godown").catch(() => null);
       dbg("godown typed in " + id + ": " + r);
       if (r === "ok") { await sleep(400); return true; }
-      if (r === "err") { const a = alertBox(); if (a) await closeAlert(a); }
+      if (r === "err") { const a = alertBox(); if (a) await closeAlert(a); await sleep(500); if (has()) return true; }
       if (r === "lov") { try { await pickLov("Godown Code", code); if (has()) return true; } catch (e) { if (lov()) await closeLov(); } }
     }
     return has();
