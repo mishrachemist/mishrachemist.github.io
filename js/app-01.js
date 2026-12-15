@@ -320,6 +320,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "⏱️ TAT: vehicles over 9 h are left out as yard full (no space in the yard)",
   "⏱️ TAT: 🚧 Yard full days - add the days the yard had no space; that day's vehicles over 7 h are left out of the TAT",
   "⏱️ TAT: every Debit Note line is matched to its weighbridge slip (invoice no., truck no., invoice / mail date) and left out; lines not found are listed",
   "⏱️ TAT: Lumps + Fines together - % of counted vehicles unloaded within 7 h and over 7 h, in the summary and each month",
