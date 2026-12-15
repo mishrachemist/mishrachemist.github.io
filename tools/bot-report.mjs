@@ -28,9 +28,10 @@ const isoIST = (d = new Date()) => new Date(d.getTime() + 5.5 * 3600e3).toISOStr
 const addDays = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 function batchList() {   // the ready set: what the bot's "Yesterday" buttons (and Today's Summary / this month's MIS) ask for
   const t = isoIST(), y = addDays(t, -1);
-  const range = ["logsheet", "billetstock", "stripmill", "bisdoc", "tc", "rmscrap", "slag", "offspec", "rmstock", "rmdesc", "erpprod", "debitnote"];
+  const range = ["logsheet", "billetstock", "stripmill", "bisdoc", "tc", "rmscrap", "slag", "offspec", "rmstock", "rmdesc", "debitnote"];
   const ms = t.slice(0, 8) + "01";
-  return [["dash_daily", y, y], ["dash_period", ms, t], ["dash_mom", ms, t], ["dash_cal", t, t], ["mis", ms, t]].concat(range.map(k => [k, y, y]));
+  // 15-Dec-2026: ERP Production is month-wise in the bot (whole months) - its ready copy is this month (1st .. today)
+  return [["dash_daily", y, y], ["dash_period", ms, t], ["dash_mom", ms, t], ["dash_cal", t, t], ["mis", ms, t], ["erpprod", ms, t]].concat(range.map(k => [k, y, y]));
 }
 
 // ---------- Microsoft token (the cloud sync's sign-in; only read here, the sync keeps it fresh) ----------
