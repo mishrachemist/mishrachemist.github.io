@@ -11,6 +11,7 @@
   const $ = id => document.getElementById(id);
   if (!$("tatCard") || typeof AOP_ROOT === "undefined") return;
   const DIR = AOP_ROOT.replace(/\/AOP$/, "/TAT");
+  const YB = "Yard full / vehicle breakdown";   // the reason for the yard rule (hours, or a 🚧 day)
   let YARD_H = 12;   // vehicles over this many hours = yard full; set with the − / + buttons, saved with the yard full days
   const TARGET = 7, LATE_IN_HOUR = 17, SLIP_MIN_H = 0.5, DN_DAYS = 5;
   const MON = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
@@ -152,7 +153,7 @@
   function yardShow() {
     const y = S.yard || [], all = S.all || [];
     $("tatYardCnt").textContent = y.length ? `(${y.length} day${y.length > 1 ? "s" : ""})` : "";
-    $("tatYardList").innerHTML = y.map(d => { const n = all.filter(r => r.why === "Yard full" && r.inIso === d).length;
+    $("tatYardList").innerHTML = y.map(d => { const n = all.filter(r => r.yd && r.inIso === d).length;
       return `<span class="aovNote" style="border:1px solid #ccc;border-radius:14px;padding:3px 8px">${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)} · ${n} vehicle(s) <button type="button" data-yarddel="${d}" style="border:0;background:none;color:#b91c1c;font-weight:700">✕</button></span>`; }).join("");
   }
 
@@ -184,15 +185,16 @@
   function classify(rows, dn) {
     const A = dnAssign(rows, dn); S.dnMiss = A.miss; S.dnHit = A.hit.size;
     return rows.map(r => {
-      let why = "";
-      if (A.hit.has(r)) why = "Debit note";
+      let why = "", yd = false;
+      const dnl = A.hit.get(r);
+      if (dnl) why = "Debit note";
       else if (r.tat != null && r.tat < SLIP_MIN_H) why = "2nd slip";
       else if (r.inH != null && r.inH >= LATE_IN_HOUR) why = "In after 5 PM";
       else if (r.tat == null) why = "No time";
-      else if (r.tat > YARD_H) why = `Yard full (over ${YARD_H} h)`;
-      else if (r.tat > TARGET && S.yard && S.yard.includes(r.inIso)) why = "Yard full";
-      return Object.assign({}, r, { why, mk: r.inIso.slice(0, 7) });
-    }).sort((a, b) => (a.inIso + hm(a.inH)).localeCompare(b.inIso + hm(b.inH)));
+      else if (r.tat > YARD_H) why = YB;
+      else if (r.tat > TARGET && S.yard && S.yard.includes(r.inIso)) { why = YB; yd = true; }
+      return Object.assign({}, r, { why, yd, dnInv: dnl ? dnl.invRaw : "", mk: r.inIso.slice(0, 7) });
+    }).sort((a, b) => a.inIso.localeCompare(b.inIso) || (a.inH || 0) - (b.inH || 0));
   }
   const pc = v => v == null ? "-" : (Math.round(v * 10) / 10) + "%";
   const mLabel = mk => MONN[+mk.slice(5, 7) - 1] + "-" + mk.slice(2, 4);
@@ -200,7 +202,7 @@
     const c = list.filter(r => !r.why), late = c.filter(r => r.tat > TARGET);
     const ex = k => list.filter(r => r.why === k).length;
     return { n: list.length, c: c.length, avg: c.length ? c.reduce((s, r) => s + r.tat, 0) / c.length : null, late: late.length,
-      pct: c.length ? (c.length - late.length) / c.length * 100 : null, x5: ex("In after 5 PM"), xdn: ex("Debit note"), xs: ex("2nd slip") + ex("No time"), xy: ex("Yard full") + ex(`Yard full (over ${YARD_H} h)`) };
+      pct: c.length ? (c.length - late.length) / c.length * 100 : null, x5: ex("In after 5 PM"), xdn: ex("Debit note"), xs: ex("2nd slip") + ex("No time"), xy: ex(YB) };
   }
   function render(all) {
     S.all = all;
@@ -210,7 +212,7 @@
     $("tatSum").innerHTML = `<div class="aovSum cvpSum">` + (BOTH ? [BOTH] : []).concat(mats).map(m => { const s = stats(m === BOTH ? all : all.filter(r => r.mat === m));
       return `<div><small>${esc(m)} · ${s.c} of ${s.n} vehicles counted</small><b>${hm(s.avg)} h</b><small>avg TAT</small>` +
         `<small style="color:#15803d;font-weight:700">✅ Within ${TARGET} h: ${pc(s.pct)} (${s.c - s.late})</small><small style="color:#b91c1c;font-weight:700">⏰ Over ${TARGET} h: ${pc(s.pct == null ? null : 100 - s.pct)} (${s.late})</small></div>`; }).join("") +
-      (() => { const s = stats(all); return `<div><small>Left out</small><b>${s.x5 + s.xdn + s.xs + s.xy}</b><small>after 5 PM ${s.x5} · debit note ${s.xdn} · 2nd slip ${s.xs}${s.xy ? " · yard full " + s.xy : ""}</small><small>Yard full = no space in the yard: every vehicle over ${YARD_H} h${S.yard && S.yard.length ? " + over " + TARGET + " h on the 🚧 days" : ""}</small></div>`; })() + `</div>`;
+      (() => { const s = stats(all); return `<div><small>Left out</small><b>${s.x5 + s.xdn + s.xs + s.xy}</b><small>after 5 PM ${s.x5} · debit note ${s.xdn} · 2nd slip ${s.xs}${s.xy ? " · yard full / breakdown " + s.xy : ""}</small><small>Yard full / vehicle breakdown = every vehicle over ${YARD_H} h${S.yard && S.yard.length ? " + over " + TARGET + " h on the 🚧 days" : ""}</small></div>`; })() + `</div>`;
     const td = v => `<td style="text-align:right">${v}</td>`;
     const row = (label, mat, s, bold) => `<tr${bold ? ' style="font-weight:700"' : ""}><th>${label}</th><td>${esc(mat)}</td>${td(s.c + " / " + s.n)}${td(s.x5)}${td(s.xdn)}${td(s.xs)}${td(s.xy)}${td(`<b>${hm(s.avg)}</b>`)}${td(s.c - s.late)}${td(`<b style="color:#15803d">${pc(s.pct)}</b>`)}${td(s.late)}${td(`<b style="color:#b91c1c">${pc(s.pct == null ? null : 100 - s.pct)}</b>`)}</tr>`;
     let body = "";
@@ -219,7 +221,7 @@
       if (BOTH) body += both("", all.filter(r => r.mk === mk)); });
     mats.forEach((m, i) => { body += row(i ? "" : "Total", m, stats(all.filter(r => r.mat === m)), true); });
     if (BOTH) body += both("", all);
-    $("tatTable").innerHTML = `<table class="matrixTable"><thead><tr><th>Month</th><th>Material</th><th>Counted / all</th><th>After 5 PM</th><th>Debit note</th><th>2nd slip</th><th>Yard full</th><th>Avg TAT (h:mm)</th><th>Within ${TARGET} h</th><th>% within</th><th>Over ${TARGET} h</th><th>% over</th></tr></thead><tbody>${body}</tbody></table>`;
+    $("tatTable").innerHTML = `<table class="matrixTable"><thead><tr><th>Month</th><th>Material</th><th>Counted / all</th><th>After 5 PM</th><th>Debit note</th><th>2nd slip</th><th>Yard full / breakdown</th><th>Avg TAT (h:mm)</th><th>Within ${TARGET} h</th><th>% within</th><th>Over ${TARGET} h</th><th>% over</th></tr></thead><tbody>${body}</tbody></table>`;
     const ms = $("tatMonth"), mt = $("tatMat"), keepM = ms.value, keepT = mt.value;
     ms.innerHTML = `<option value="">All months</option>` + months.map(mk => `<option value="${mk}">${mLabel(mk)}</option>`).join("");
     mt.innerHTML = `<option value="">Lumps + Fines</option>` + mats.map(m => `<option>${esc(m)}</option>`).join("");
@@ -240,7 +242,94 @@
       ex.map(r => line(r, `<td>${esc(r.why)}</td>`)).join("") + `</tbody></table></details>` : "";
   }
 
+  /* ---------- ⬇️ the whole report: Excel / PDF, every vehicle with its remark ---------- */
+  const REMARK = {
+    "In after 5 PM": "Out of TAT - came in after 5 PM, tested next day",
+    "Debit note": "Out of TAT - debit note (complaint)",
+    "2nd slip": "Out of TAT - 2nd slip of the same load",
+    "No time": "Out of TAT - no out time",
+  };
+  REMARK[YB] = "Out of TAT - yard full / vehicle breakdown";
+  function remarkOf(r) {
+    if (r.why) return REMARK[r.why] + (r.why === "Debit note" && r.dnInv ? ` (Inv ${r.dnInv})` : "") + (r.yd ? " (yard full day)" : "");
+    return r.tat > TARGET ? `Late - over ${TARGET} h` : `Within ${TARGET} h`;
+  }
+  const tod = h => { const t = hm(h); return /^\d:/.test(t) ? "0" + t : t; };   // time of day as 07:33
+  const dmy = iso => iso ? iso.slice(8, 10) + "-" + iso.slice(5, 7) + "-" + iso.slice(0, 4) : "";
+  function reportData() {
+    const all = S.all; if (!all || !all.length) throw new Error("open the TAT file first");
+    const mats = [...new Set(all.map(r => r.mat))].sort((a, b) => (a === "Lumps" ? 0 : a === "Fines" ? 1 : 2) - (b === "Lumps" ? 0 : b === "Fines" ? 1 : 2));
+    const BOTH = mats.length > 1 ? mats.join(" + ") : "", months = [...new Set(all.map(r => r.mk))].sort();
+    const line = (label, mat, s) => [label, mat, s.n, s.x5, s.xdn, s.xs, s.xy, s.c, hm(s.avg), s.c - s.late, pc(s.pct), s.late, pc(s.pct == null ? null : 100 - s.pct)];
+    const sum = [];
+    months.forEach(mk => { mats.forEach((m, i) => sum.push(line(i ? "" : mLabel(mk), m, stats(all.filter(r => r.mk === mk && r.mat === m)))));
+      if (BOTH) sum.push(line("", BOTH, stats(all.filter(r => r.mk === mk)))); });
+    mats.forEach((m, i) => sum.push(line(i ? "" : "Total", m, stats(all.filter(r => r.mat === m)))));
+    if (BOTH) sum.push(line("", BOTH, stats(all)));
+    const head = ["Month", "Material", "All vehicles", "In after 5 PM", "Debit note", "2nd slip", "Yard full / breakdown", "Counted", "Avg TAT (h:mm)", `Within ${TARGET} h`, "% within", `Over ${TARGET} h`, "% over"];
+    const vhead = ["S.No", "In date", "In time", "Out date", "Out time", "Material", "Wslip No", "Truck No", "Party", "Challan No", "TAT (h:mm)", "In TAT", "Remarks"];
+    const veh = all.map((r, i) => [i + 1, dmy(r.inIso), tod(r.inH), dmy(r.outIso), tod(r.outH), r.mat, r.slip, r.truck, r.party, r.chal, hm(r.tat), r.why ? "No" : "Yes", remarkOf(r)]);
+    const range = mLabel(months[0]) + (months.length > 1 ? " to " + mLabel(months[months.length - 1]) : "");
+    const notes = [`Target ${TARGET} h (weighbridge In to Out).`,
+      "Out of TAT: vehicles in after 5 PM (tested next day), debit note vehicles (late because of the complaint), 2nd slip of a load (under 30 min),",
+      `and yard full / vehicle breakdown: every vehicle over ${YARD_H} h` + (S.yard && S.yard.length ? `, and over ${TARGET} h on ${S.yard.map(dmy).join(", ")}` : "") + ".",
+      "% within / % over are of the counted vehicles only."];
+    return { head, sum, vhead, veh, range, notes, file: `TAT_Report_${range.replace(/\s+/g, "_")}` };
+  }
+  function xls() {
+    try {
+      const D = reportData(), wb = XLSX.utils.book_new();
+      const s1 = XLSX.utils.aoa_to_sheet([[`TAT Report - Sponge Iron Lumps / Fines (${D.range})`], [`From ${S.name}`], [], D.head].concat(D.sum, [[]], D.notes.map(n => [n])));
+      s1["!cols"] = [10, 16, 12, 13, 11, 9, 20, 10, 14, 11, 10, 11, 10].map(w => ({ wch: w }));
+      s1["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 12 } }];
+      const s2 = XLSX.utils.aoa_to_sheet([D.vhead].concat(D.veh));
+      s2["!cols"] = [6, 11, 8, 11, 8, 8, 13, 13, 36, 18, 10, 7, 52].map(w => ({ wch: w }));
+      s2["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: D.veh.length, c: 12 } }) };
+      XLSX.utils.book_append_sheet(wb, s1, "Summary");
+      XLSX.utils.book_append_sheet(wb, s2, "Vehicles");
+      XLSX.writeFile(wb, D.file + ".xlsx");
+    } catch (e) { st("err", "Excel: " + (e && e.message || e)); }
+  }
+  function pdf() {
+    try {
+      const D = reportData(), { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+      const pw = doc.internal.pageSize.getWidth(), M = 28, NAVY = [31, 56, 100], GOLD = [201, 162, 39], MUTED = [105, 112, 125];
+      const L1 = v => String(v == null ? "" : v).replace(/[–—]/g, "-").replace(/[^\x20-\x7E\xA0-\xFF\n]/g, "").trim();
+      let y = 42;
+      doc.setFont("helvetica", "bold"); doc.setFontSize(17); doc.setTextColor(...NAVY);
+      doc.text(L1(`TAT Report - Sponge Iron Lumps / Fines (${D.range})`), M, y);
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(...MUTED);
+      doc.text(L1(`From ${S.name} - weighbridge In to Out, target ${TARGET} h`), M, y + 15);
+      doc.setDrawColor(...GOLD); doc.setLineWidth(1.2); doc.line(M, y + 23, pw - M, y + 23);
+      y += 36;
+      const both = D.sum.map(r => /\+/.test(r[1]));
+      doc.autoTable({ startY: y, head: [D.head], body: D.sum.map(r => r.map(L1)), theme: "grid", margin: { left: M, right: M, bottom: 30 },
+        styles: { fontSize: 8.2, cellPadding: 3, lineColor: [154, 165, 184], lineWidth: 0.4, halign: "right", valign: "middle" },
+        headStyles: { fillColor: NAVY, textColor: 255, fontStyle: "bold", halign: "center" }, columnStyles: { 0: { halign: "left", fontStyle: "bold" }, 1: { halign: "left" } },
+        didParseCell: c => { if (c.section !== "body") return;
+          if (both[c.row.index]) { c.cell.styles.fillColor = [253, 236, 222]; c.cell.styles.fontStyle = "bold"; }
+          if (String(D.sum[c.row.index][0]) === "Total" || (c.row.index > 0 && D.sum.slice(0, c.row.index + 1).some(r => r[0] === "Total"))) c.cell.styles.fontStyle = "bold";
+          if (c.column.index === 10) c.cell.styles.textColor = [21, 128, 61]; if (c.column.index === 12) c.cell.styles.textColor = [185, 28, 28]; } });
+      y = doc.lastAutoTable.finalY + 14;
+      doc.setFontSize(8.6); doc.setTextColor(...MUTED); doc.setFont("helvetica", "normal");
+      D.notes.forEach(n => { doc.text(L1(n), M, y); y += 11; });
+      doc.addPage(); y = 40;
+      doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(...NAVY); doc.text("Vehicle-wise list with remarks", M, y); y += 6;
+      doc.autoTable({ startY: y, head: [D.vhead], body: D.veh.map(r => r.map(L1)), theme: "grid", margin: { left: M, right: M, bottom: 30 },
+        styles: { fontSize: 7.4, cellPadding: 2.4, lineColor: [154, 165, 184], lineWidth: 0.3, valign: "middle", overflow: "linebreak" },
+        headStyles: { fillColor: NAVY, textColor: 255, fontStyle: "bold" }, alternateRowStyles: { fillColor: [238, 242, 248] },
+        columnStyles: { 0: { cellWidth: 26, halign: "right" }, 1: { cellWidth: 52 }, 2: { cellWidth: 34 }, 3: { cellWidth: 52 }, 4: { cellWidth: 34 }, 5: { cellWidth: 36 },
+          6: { cellWidth: 58 }, 7: { cellWidth: 60 }, 8: { cellWidth: 140 }, 9: { cellWidth: 72 }, 10: { cellWidth: 38, halign: "right" }, 11: { cellWidth: 30, halign: "center" } },
+        didParseCell: c => { if (c.section !== "body" || c.column.index !== 12) return; const v = String(c.cell.raw);
+          c.cell.styles.textColor = /^Within/.test(v) ? [21, 128, 61] : /^Late/.test(v) ? [185, 28, 28] : [105, 112, 125]; if (!/^Out/.test(v)) c.cell.styles.fontStyle = "bold"; } });
+      showPdfPreview(doc, D.file + ".pdf", "TAT Report");
+    } catch (e) { st("err", "PDF: " + (e && e.message || e)); }
+  }
+
   /* ---------- wiring ---------- */
+  $("tatXls").addEventListener("click", xls);
+  $("tatPdf").addEventListener("click", pdf);
   $("tatUploadBtn").addEventListener("click", () => { $("tatFile").value = ""; $("tatFile").click(); });
   $("tatFile").addEventListener("change", async () => {
     const f = $("tatFile").files && $("tatFile").files[0]; if (!f) return;

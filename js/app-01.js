@@ -320,6 +320,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "⏱️ TAT: ⬇️ Excel / 📄 PDF of the whole report - month-wise summary and every vehicle with its remark; reason now reads \"Yard full / vehicle breakdown\"",
   "⏱️ TAT: − / + buttons to set the hours after which a vehicle counts as yard full (saved, same on every phone)",
   "⏱️ TAT: vehicles over 12 h are left out as yard full (no space in the yard)",
   "⏱️ TAT: 🚧 Yard full days - add the days the yard had no space; that day's vehicles over 7 h are left out of the TAT",
