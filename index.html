@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://moltrix-relay.mishrachemist.workers.dev https://get.geojs.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "52d2eb1f47"; const APP_BUILT = "2026.12.15.2219";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "cdbba701f4"; const APP_BUILT = "2026.12.15.2225";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -2494,13 +2494,6 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
             </div>
             <div class="aovNote" id="tatInfo"></div>
             <div class="aovNote" id="tatSt"></div>
-            <div id="tatYardHRow" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0">
-              <b style="flex:1 1 100%">🚧 Yard full - vehicles taking over</b>
-              <button class="secondary" id="tatYardHMinus" type="button" style="width:46px;height:40px;padding:0;margin:0;font-size:22px;flex:0 0 auto">−</button>
-              <input type="number" id="tatYardH" min="8" max="72" step="1" value="12" style="width:72px;height:40px;margin:0;text-align:center;font-weight:700;font-size:18px;flex:0 0 auto">
-              <button class="secondary" id="tatYardHPlus" type="button" style="width:46px;height:40px;padding:0;margin:0;font-size:22px;flex:0 0 auto">+</button>
-              <b>hours</b> <span class="aovNote" id="tatYardHSt" style="margin:0"></span>
-            </div>
             <div id="tatSum"></div>
             <div id="tatTable" style="overflow-x:auto"></div>
           </div>
@@ -3350,7 +3343,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   </div>
 </div>
 
-<script src="js/app-01.js?v=64a19e19d0"></script>
+<script src="js/app-01.js?v=2b4a45b375"></script>
 <script src="js/app-02.js?v=5e524f8f53"></script>
 <script src="js/app-03.js?v=5622b14357"></script>
 <script src="js/app-04.js?v=e05ef5cc1b"></script>
@@ -3701,7 +3694,7 @@ async function downloadAndroidApk() {
 </script>
 <script src="js/billet-cum-report.js?v=f7adb5ef9f"></script>
 <script src="js/crm-report.js?v=05f0f2257a"></script>
-<script src="js/tat-report.js?v=605c1f065e"></script>
+<script src="js/tat-report.js?v=99b5016af4"></script>
 <script>
 /* ===== Switch Account: the Microsoft accounts signed in on this device; one tap = use that account (its own
    OneDrive). "Sign in with another account" opens Microsoft's account picker. The app never stores passwords;
