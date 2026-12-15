@@ -12,12 +12,12 @@
   if (!$("tatCard") || typeof AOP_ROOT === "undefined") return;
   const DIR = AOP_ROOT.replace(/\/AOP$/, "/TAT");
   const YB = "Yard full / vehicle breakdown";   // the reason for the yard rule (hours, or a 🚧 day)
-  let YARD_H = 12;   // vehicles over this many hours = yard full; set with the − / + buttons, saved with the yard full days
+  let YARD_H = 15;   // vehicles over this many hours = yard full / vehicle breakdown (base 15 h); − / + buttons, saved in OneDrive TAT/yard-rule.json
   const TARGET = 7, LATE_IN_HOUR = 17, EARLY_IN_HOUR = 8, SLIP_MIN_H = 0.5, DN_DAYS = 5;
   const MON = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
   const MONN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const S = { name: "", at: null, rows: null, dn: null, dnErr: "", yard: null };
-  const YARD = `${DIR}/yard-full-days.json`;
+  const YARD = `${DIR}/yard-rule.json`;   // new file (15-Dec-2026): starts again at the 15 h base
   const esc = v => (typeof _escH === "function" ? _escH(v) : String(v == null ? "" : v));
   const st = (cls, t) => { const el = $("tatSt"); el.className = "aovNote" + (cls ? " " + cls : ""); el.textContent = t || ""; };
   const norm = v => String(v == null ? "" : v).toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -131,7 +131,7 @@
   }
   const where = f => { const p = ((f.parentReference && f.parentReference.path) || "").replace(/^.*?root:\/?/, ""); return (p ? p + "/" : "") + f.name; };
 
-  /* ---------- yard full days (OneDrive TAT/yard-full-days.json, same on every phone) ---------- */
+  /* ---------- yard full / breakdown hours (OneDrive TAT/yard-rule.json, same on every phone) ---------- */
   async function yardLoad(force) {
     if (S.yard && !force) return S.yard;
     const token = await getToken();
@@ -326,7 +326,7 @@
   $("tatRefresh").addEventListener("click", () => open(true));
   let yardHTimer = 0;
   function yardHSet(v) {
-    v = Math.round(Math.min(72, Math.max(TARGET + 1, +v || 12)) * 2) / 2;
+    v = Math.round(Math.min(72, Math.max(TARGET + 1, +v || 15)) * 2) / 2;
     YARD_H = v; $("tatYardH").value = v;
     if (S.rows) render(classify(S.rows, S.dn || []));
     $("tatYardHSt").textContent = "saving…";
