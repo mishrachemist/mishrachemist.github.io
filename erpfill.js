@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.15.2";
+  const VERSION = "2026.12.15.3";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -466,21 +466,24 @@
   // 15-Dec-2026: the godown search (🔍) of a line gave the ERP's own "Failed GD_CHK_FOR_ATTR : Not validated (proc error)
   // ... ORA-01007" - typing the godown code into the cell and pressing Enter goes through (found by the user). So the code is
   // typed + Enter first; the search only if that did not take. true when the line shows the godown.
-  async function godownTyped(tr, code) {
+  // typeName (15-Dec-2026, the user): the godown's name is typed into the Godown (name) cell - "CD SHED" for SMS2 - and the
+  // line must then show the godown code
+  async function godownTyped(tr, code, typeName) {
     await activate(tr); if (lov()) await closeLov();
     const has = () => cell(tr, "GODOWN_CODE") && cell(tr, "GODOWN_CODE").value.trim().toUpperCase() === code;
     // the item usually brings its godown (SMS2) itself - then the godown cell is not touched at all (a click on it gives the error)
     if (await waitFor(has, 2500, "godown from the item").catch(() => false)) { dbg("godown came with the item"); return true; }
-    for (const id of ["GODOWN_CODE", "GODOWN_NAME"]) {
+    const tries = typeName ? [["GODOWN_NAME", typeName], ["GODOWN_CODE", code]] : [["GODOWN_CODE", code], ["GODOWN_NAME", code]];
+    for (const [id, val] of tries) {
       const inp = cell(tr, id); if (!inp || inp.readOnly || inp.disabled) continue;
       mouse(inp, "click"); mouse(inp, "dblclick"); await sleep(300);
-      inp.focus(); setIn.call(inp, code); inp.dispatchEvent(new Event("input", { bubbles: true }));
+      inp.focus(); setIn.call(inp, val); inp.dispatchEvent(new Event("input", { bubbles: true }));
       keyEv(inp, "Enter"); inp.dispatchEvent(new Event("change", { bubbles: true }));
       const r = await waitFor(() => { const a = alertBox(); if (a && a.kind === "err") return "err"; if (lov()) return "lov"; return has() ? "ok" : null; }, 7000, "godown").catch(() => null);
       dbg("godown typed in " + id + ": " + r);
       if (r === "ok") { await sleep(400); return true; }
       if (r === "err") { const a = alertBox(); if (a) await closeAlert(a); await sleep(500); if (has()) return true; }
-      if (r === "lov") { try { await pickLov("Godown Code", code); if (has()) return true; } catch (e) { if (lov()) await closeLov(); } }
+      if (r === "lov") { try { await pickLov(id === "GODOWN_NAME" && typeName ? "Godown Name" : "Godown Code", val); if (has()) return true; } catch (e) { if (lov()) await closeLov(); } }
     }
     return has();
   }
@@ -505,7 +508,7 @@
     if (!copied) {
       await cellLov(tr, "ITEM_NAME", "Item Code", l.code); dbg("item");
       if (cell(tr, "ITEM_CODE").value.trim() !== l.code) throw new Error(`item ${l.code} not set`);
-      if (!(await godownTyped(tr, "SMS2"))) await cellLov(tr, "GODOWN_NAME", "Godown Code", "SMS2"); dbg("godown");
+      if (!(await godownTyped(tr, "SMS2", "CD SHED"))) await cellLov(tr, "GODOWN_NAME", "Godown Code", "SMS2"); dbg("godown");
     } else if (cell(tr, "ITEM_CODE").value.trim() !== l.code) throw new Error(`the copied row has item ${cell(tr, "ITEM_CODE").value.trim()}, not ${l.code}`);
     await editCell(cell(tr, "BATCHNO"), l.batch);
     await editCell(cell(tr, "REF_SLNO"), l.ref);
