@@ -140,6 +140,7 @@
       return Object.assign({}, r, { why, mk: r.inIso.slice(0, 7) });
     }).sort((a, b) => (a.inIso + hm(a.inH)).localeCompare(b.inIso + hm(b.inH)));
   }
+  const pc = v => v == null ? "-" : (Math.round(v * 10) / 10) + "%";
   const mLabel = mk => MONN[+mk.slice(5, 7) - 1] + "-" + mk.slice(2, 4);
   function stats(list) {
     const c = list.filter(r => !r.why), late = c.filter(r => r.tat > TARGET);
@@ -152,14 +153,15 @@
     if (!all) { $("tatSum").innerHTML = $("tatTable").innerHTML = $("tatLate").innerHTML = $("tatEx").innerHTML = ""; return; }
     const mats = [...new Set(all.map(r => r.mat))].sort((a, b) => (a === "Lumps" ? 0 : a === "Fines" ? 1 : 2) - (b === "Lumps" ? 0 : b === "Fines" ? 1 : 2)), months = [...new Set(all.map(r => r.mk))].sort();
     $("tatSum").innerHTML = `<div class="aovSum cvpSum">` + mats.map(m => { const s = stats(all.filter(r => r.mat === m));
-      return `<div><small>${esc(m)} · ${s.c} of ${s.n} vehicles</small><b>${hm(s.avg)} h</b><small>avg TAT · ${s.pct == null ? "-" : Math.round(s.pct) + "%"} within ${TARGET} h</small></div>`; }).join("") +
+      return `<div><small>${esc(m)} · ${s.c} of ${s.n} vehicles counted</small><b>${hm(s.avg)} h</b><small>avg TAT</small>` +
+        `<small style="color:#15803d;font-weight:700">✅ Within ${TARGET} h: ${pc(s.pct)} (${s.c - s.late})</small><small style="color:#b91c1c;font-weight:700">⏰ Over ${TARGET} h: ${pc(s.pct == null ? null : 100 - s.pct)} (${s.late})</small></div>`; }).join("") +
       (() => { const s = stats(all); return `<div><small>Left out</small><b>${s.x5 + s.xdn + s.xs}</b><small>after 5 PM ${s.x5} · debit note ${s.xdn} · 2nd slip ${s.xs}</small></div>`; })() + `</div>`;
     const td = v => `<td style="text-align:right">${v}</td>`;
-    const row = (label, mat, s, bold) => `<tr${bold ? ' style="font-weight:700"' : ""}><th>${label}</th><td>${esc(mat)}</td>${td(s.c + " / " + s.n)}${td(s.x5)}${td(s.xdn)}${td(s.xs)}${td(`<b>${hm(s.avg)}</b>`)}${td(s.late)}${td(s.pct == null ? "-" : Math.round(s.pct) + "%")}</tr>`;
+    const row = (label, mat, s, bold) => `<tr${bold ? ' style="font-weight:700"' : ""}><th>${label}</th><td>${esc(mat)}</td>${td(s.c + " / " + s.n)}${td(s.x5)}${td(s.xdn)}${td(s.xs)}${td(`<b>${hm(s.avg)}</b>`)}${td(s.c - s.late)}${td(`<b style="color:#15803d">${pc(s.pct)}</b>`)}${td(s.late)}${td(`<b style="color:#b91c1c">${pc(s.pct == null ? null : 100 - s.pct)}</b>`)}</tr>`;
     let body = "";
     months.forEach(mk => mats.forEach((m, i) => { body += row(i ? "" : mLabel(mk), m, stats(all.filter(r => r.mk === mk && r.mat === m))); }));
     mats.forEach((m, i) => { body += row(i ? "" : "Total", m, stats(all.filter(r => r.mat === m)), true); });
-    $("tatTable").innerHTML = `<table class="matrixTable"><thead><tr><th>Month</th><th>Material</th><th>Counted / all</th><th>After 5 PM</th><th>Debit note</th><th>2nd slip</th><th>Avg TAT (h:mm)</th><th>Late (&gt;${TARGET} h)</th><th>Within ${TARGET} h</th></tr></thead><tbody>${body}</tbody></table>`;
+    $("tatTable").innerHTML = `<table class="matrixTable"><thead><tr><th>Month</th><th>Material</th><th>Counted / all</th><th>After 5 PM</th><th>Debit note</th><th>2nd slip</th><th>Avg TAT (h:mm)</th><th>Within ${TARGET} h</th><th>% within</th><th>Over ${TARGET} h</th><th>% over</th></tr></thead><tbody>${body}</tbody></table>`;
     const ms = $("tatMonth"), mt = $("tatMat"), keepM = ms.value, keepT = mt.value;
     ms.innerHTML = `<option value="">All months</option>` + months.map(mk => `<option value="${mk}">${mLabel(mk)}</option>`).join("");
     mt.innerHTML = `<option value="">Lumps + Fines</option>` + mats.map(m => `<option>${esc(m)}</option>`).join("");
