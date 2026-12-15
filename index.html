@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://moltrix-relay.mishrachemist.workers.dev https://get.geojs.io https://cdn.jsdelivr.net https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "1e7e2c865e"; const APP_BUILT = "2026.12.14.1455";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "98fd2882c0"; const APP_BUILT = "2026.12.15.1627";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -223,7 +223,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 </script>
 <link rel="stylesheet" href="css/app-1.css?v=b11251e853">
 
-<link rel="stylesheet" href="css/app-2.css?v=9a0e049e1f">
+<link rel="stylesheet" href="css/app-2.css?v=241fc10b15">
 <link rel="stylesheet" href="css/sheet.css?v=5674a841f3">
 <link rel="stylesheet" href="css/notes.css?v=18ace55621">
 </head>
@@ -2372,6 +2372,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
             <button class="navItem" data-subreport="mis"><span class="navIcon">📑</span> Monthly MIS</button>
             <button class="navItem" data-subreport="simn"><span class="navIcon">📥</span> SI, Mn Reports</button>
             <button class="navItem" data-subreport="crm"><span class="navIcon">🔬</span> SPECTRO</button>
+            <button class="navItem" data-subreport="tat"><span class="navIcon">⏱️</span> TAT</button>
           </div>
 
           <div class="contentArea hidden" id="reportsSubContent">
@@ -2480,6 +2481,27 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
           <div class="card">
             <h2>Saved reports <span id="crmCount"></span></h2>
             <div id="crmList"></div>
+          </div>
+          </div>
+
+          <div class="sub-sectionPanel hidden" id="subreport-tat">
+          <div class="card" id="tatCard">
+            <h2>TAT - Sponge Iron Lumps / Fines (weighbridge In → Out, target 7 h)</h2>
+            <div class="btnRow">
+              <button class="primary" id="tatUploadBtn" type="button">📥 Upload TAT Excel</button>
+              <input type="file" id="tatFile" accept=".xlsx,.xls,.xlsm" hidden>
+              <button class="secondary" id="tatRefresh" type="button">🔄 Refresh</button>
+            </div>
+            <div class="aovNote" id="tatInfo"></div>
+            <div class="aovNote" id="tatSt"></div>
+            <div id="tatSum"></div>
+            <div id="tatTable" style="overflow-x:auto"></div>
+          </div>
+          <div class="card">
+            <h2>Late vehicles (over 7 h)</h2>
+            <div class="btnRow"><select id="tatMonth"></select><select id="tatMat"></select></div>
+            <div id="tatLate" style="overflow-x:auto"></div>
+            <div id="tatEx" style="overflow-x:auto;margin-top:10px"></div>
           </div>
           </div>
 
@@ -3321,7 +3343,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   </div>
 </div>
 
-<script src="js/app-01.js?v=e613f3859d"></script>
+<script src="js/app-01.js?v=711ae28383"></script>
 <script src="js/app-02.js?v=5e524f8f53"></script>
 <script src="js/app-03.js?v=5622b14357"></script>
 <script src="js/app-04.js?v=e05ef5cc1b"></script>
@@ -3672,6 +3694,7 @@ async function downloadAndroidApk() {
 </script>
 <script src="js/billet-cum-report.js?v=f7adb5ef9f"></script>
 <script src="js/crm-report.js?v=05f0f2257a"></script>
+<script src="js/tat-report.js?v=4c1f183a23"></script>
 <script>
 /* ===== Switch Account: the Microsoft accounts signed in on this device; one tap = use that account (its own
    OneDrive). "Sign in with another account" opens Microsoft's account picker. The app never stores passwords;
@@ -3722,7 +3745,7 @@ async function downloadAndroidApk() {
 <script src="js/backup.js?v=6af640e8be"></script>
 <script src="js/error-log.js?v=52373c776e"></script>
 <script src="js/widgets.js?v=c565ba6962"></script>
-<script src="js/share-in.js?v=25348d466a"></script>
+<script src="js/share-in.js?v=6e347695cb"></script>
 <script src="js/info-notes.js?v=133c976721"></script>
 <script src="js/order-block.js?v=0261b045cb"></script>
 <script src="js/fno.js?v=55fa86f860"></script>

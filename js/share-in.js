@@ -13,6 +13,7 @@
     { k: "img", l: "🚛 Raw Material / Scrap Entry - fill from the photo", sec: "whatsapp", sub: ["subwhatsapp", "rawmaterial"], inp: "rmPhotoInput" },
     { k: "img", l: "🛒 Indent / Requisition - read from the photo", sec: "erpprod", sub: ["suberp", "indreq"], inp: "irqFile" },
     { k: "img", l: "🧪 Party Test Reports - add", sec: "partyreports", inp: "prtAddFile" },
+    { k: "xls", l: "⏱️ TAT - upload the weighbridge Excel", sec: "reports", sub: ["subreport", "tat"], inp: "tatFile" },
     { k: "xls", l: "📑 AOP - import the AOP", sec: "aop", sub: ["subaop", "app"], inp: "aopImportFile" },
     { k: "xls", l: "🛠️ Next FY AOP - import", sec: "aop", sub: ["subaop", "next"], inp: "aopwImportFile" },
     { k: "xls", l: "📊 AOP vs Indent - indent file", sec: "aop", sub: ["subaop", "vs"], inp: "aovIndFile" },

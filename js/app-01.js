@@ -202,7 +202,7 @@ function uiHiDict() {
     // Next-day block
     "🗑️ Delete Block (made by mistake)": "🗑️ ब्लॉक हटाएँ (गलती से बना)", "Block date": "ब्लॉक तारीख", "🗑️ Delete this block": "🗑️ यह ब्लॉक हटाएँ",
     // Reports
-    "Billet Cum Report": "बिलेट क्यूम रिपोर्ट", "SPECTRO": "स्पेक्ट्रो", "Cons. vs Prod.": "खपत बनाम उत्पादन", "PMS Target": "PMS लक्ष्य", "📄 Make report": "📄 रिपोर्ट बनाएँ", "Saved reports": "सेव की गई रिपोर्ट", "📋 Fill from pasted text": "📋 पेस्ट से भरें", "Sparks (burns)": "स्पार्क (बर्न)", "📷 Fill from spectro photo": "📷 स्पेक्ट्रो फ़ोटो से भरें", "📷 Observed from CRM photo": "📷 CRM फ़ोटो से Observed", "SI, Mn Reports": "Si, Mn रिपोर्ट", "📄 Preview PDF": "📄 PDF देखें", "🖼️ Download JPG": "🖼️ JPG डाउनलोड करें",
+    "Billet Cum Report": "बिलेट क्यूम रिपोर्ट", "SPECTRO": "स्पेक्ट्रो", "📥 Upload TAT Excel": "📥 TAT Excel अपलोड करें", "Late vehicles (over 7 h)": "देर वाली गाड़ियाँ (7 घंटे से ज़्यादा)", "Cons. vs Prod.": "खपत बनाम उत्पादन", "PMS Target": "PMS लक्ष्य", "📄 Make report": "📄 रिपोर्ट बनाएँ", "Saved reports": "सेव की गई रिपोर्ट", "📋 Fill from pasted text": "📋 पेस्ट से भरें", "Sparks (burns)": "स्पार्क (बर्न)", "📷 Fill from spectro photo": "📷 स्पेक्ट्रो फ़ोटो से भरें", "📷 Observed from CRM photo": "📷 CRM फ़ोटो से Observed", "SI, Mn Reports": "Si, Mn रिपोर्ट", "📄 Preview PDF": "📄 PDF देखें", "🖼️ Download JPG": "🖼️ JPG डाउनलोड करें",
     "📤 Share JPG on WhatsApp": "📤 JPG WhatsApp पर शेयर करें", "🔄 Read again": "🔄 फिर से पढ़ें", "📄 Excel style": "📄 Excel जैसा",
     "🎨 Colour": "🎨 रंगीन", "PO vs Actual & Raw Data": "PO बनाम वास्तविक और रॉ डेटा", "Monthly Weight & Average": "मासिक वज़न और औसत",
     // ISO 9001 / NABL
@@ -320,6 +320,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "⏱️ Reports → TAT: upload the weighbridge Excel (Lumps / Fines) - month-wise average In → Out time against the 7 h target and the late vehicles; vehicles in after 5 PM, with a debit note, or a 2nd slip are left out",
   "📊 AOP vs Indent: the balance PDF is now two - 📄 Indent balance (AOP - indented) and 📄 Requisition balance (AOP - issued)",
   "🔔 Android app: WhatsApp sync notifications can now come at once through Google Firebase (once it is set up), instead of the 15-minute check; ☰ → Settings → Check for app update",
   "📲 Android app: it now updates itself (\"Moltrix update - Update\", or ☰ → Check for app update), and Share → Moltrix from WhatsApp / Gallery / Files sends a photo, Excel or PDF straight to SPECTRO, AOP, AOP vs Indent, Stock Verification, ERP Upload, Party Reports and more",
