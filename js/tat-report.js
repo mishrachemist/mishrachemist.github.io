@@ -6,7 +6,7 @@
    - a vehicle with a debit note (SI Debit Note file - late because of the complaint): same invoice (Challan No = Invoice No),
      or the same truck no. with the invoice date = the challan date / 0-5 days before it came in,
    - a 2nd slip of a truck (In → Out under 30 minutes, e.g. 5.5 MT + 35.14 MT of one load).
-   The uploaded file is kept in OneDrive (app folder TAT/); a new upload moves the older one to TAT/Old. ===== */
+   The weighbridge Excel is read straight from the laptop's OneDrive (newest "TAT…" Excel, Desktop first) - no upload. ===== */
 (function tatReport() {
   const $ = id => document.getElementById(id);
   if (!$("tatCard") || typeof AOP_ROOT === "undefined") return;
@@ -115,24 +115,21 @@
     return { hit, miss };
   }
 
-  /* ---------- OneDrive ---------- */
+  /* ---------- the weighbridge Excel on the laptop (OneDrive) ---------- */
+  // No upload (15-Dec-2026): the file stays on the laptop (OneDrive Desktop) - the newest Excel whose name starts with "TAT"
+  // (e.g. TAT_APR-NOV26.xlsx) is read from there; looked for on the Desktop first, then anywhere in OneDrive.
+  const G = "https://graph.microsoft.com/v1.0/me/drive";
+  const isTat = x => x && x.file && /^tat(?![a-z])/i.test(x.name) && /\.xls[xm]?$/i.test(x.name) && !/\/Apps\//i.test((x.parentReference && x.parentReference.path) || "");
   async function list() {
     const token = await getToken(); if (!token) throw new Error("sign in first");
-    const r = await fetch(`${DIR}:/children?$select=name,lastModifiedDateTime,file&$top=200`, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
-    if (r.status === 404) return [];
-    if (!r.ok) throw new Error("OneDrive " + r.status);
-    return ((await r.json()).value || []).filter(x => x.file && /\.xls[xm]?$/i.test(x.name)).sort((a, b) => String(b.lastModifiedDateTime).localeCompare(String(a.lastModifiedDateTime)));
+    const sel = "$select=id,name,lastModifiedDateTime,file,parentReference&$top=200";
+    const get = async url => { const r = await fetch(url, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+      if (r.status === 404) return []; if (!r.ok) throw new Error("OneDrive " + r.status); return ((await r.json()).value || []).filter(isTat); };
+    let f = await get(`${G}/root:/Desktop:/search(q='TAT')?${sel}`);
+    if (!f.length) f = await get(`${G}/root/search(q='TAT')?${sel}`);
+    return f.sort((a, b) => String(b.lastModifiedDateTime).localeCompare(String(a.lastModifiedDateTime)));
   }
-  async function upload(file) {
-    const token = await getToken(); if (!token) throw new Error("sign in first");
-    st("", "Uploading " + file.name + "…");
-    const r = await fetch(`${DIR}/${encodeURIComponent(file.name)}:/content`, { method: "PUT", headers: { Authorization: "Bearer " + token }, body: file });
-    if (!r.ok) throw new Error("upload failed (" + r.status + ")");
-    let moved = 0;
-    try { const olds = (await list()).map(x => x.name).filter(n => n !== file.name); if (olds.length && typeof aopArchive === "function") moved = await aopArchive(DIR, olds); } catch (e) {}
-    S.at = null; S.name = "";
-    return moved;
-  }
+  const where = f => { const p = ((f.parentReference && f.parentReference.path) || "").replace(/^.*?root:\/?/, ""); return (p ? p + "/" : "") + f.name; };
 
   /* ---------- yard full days (OneDrive TAT/yard-full-days.json, same on every phone) ---------- */
   async function yardLoad(force) {
@@ -156,14 +153,18 @@
     st("", "Reading…");
     try {
       const files = await list();
-      if (!files.length) { $("tatInfo").textContent = ""; st("aovWarn", "No TAT file yet - tap 📥 Upload TAT Excel."); render(null); return; }
-      const f = files[0];
-      if (force || S.name !== f.name || S.at !== f.lastModifiedDateTime || !S.rows) {
-        const token = await getToken();
-        const r = await fetch(`${DIR}/${encodeURIComponent(f.name)}:/content`, { headers: { Authorization: "Bearer " + token } });
-        if (!r.ok) throw new Error(f.name + " not readable (" + r.status + ")");
-        S.rows = parse(XLSX.read(new Uint8Array(await r.arrayBuffer()), { type: "array" }));
-        S.name = f.name; S.at = f.lastModifiedDateTime;
+      if (!files.length) { $("tatInfo").textContent = ""; st("aovWarn", 'TAT Excel not found in OneDrive - keep it on the laptop Desktop with a name starting with "TAT" (e.g. TAT_APR-NOV26.xlsx).'); render(null); return; }
+      if (force || !S.rows || S.id !== files[0].id || S.at !== files[0].lastModifiedDateTime) {
+        const token = await getToken(); let err = "";
+        for (const f of files.slice(0, 5)) {   // the newest one that is a weighbridge sheet
+          try {
+            const r = await fetch(`${G}/items/${f.id}/content`, { headers: { Authorization: "Bearer " + token } });
+            if (!r.ok) throw new Error("not readable (" + r.status + ")");
+            S.rows = parse(XLSX.read(new Uint8Array(await r.arrayBuffer()), { type: "array" }));
+            S.name = where(f); S.id = f.id; S.at = f.lastModifiedDateTime; err = ""; break;
+          } catch (e) { err = err || f.name + ": " + (e && e.message || e); }
+        }
+        if (err) throw new Error(err);
       }
       if (force) { S.dn = null; S.yard = null; }
       const dn = await debitNotes();
@@ -322,16 +323,6 @@
   /* ---------- wiring ---------- */
   $("tatXls").addEventListener("click", xls);
   $("tatPdf").addEventListener("click", pdf);
-  $("tatUploadBtn").addEventListener("click", () => { $("tatFile").value = ""; $("tatFile").click(); });
-  $("tatFile").addEventListener("change", async () => {
-    const f = $("tatFile").files && $("tatFile").files[0]; if (!f) return;
-    try {
-      parse(XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: "array" }));   // check it first
-      const moved = await upload(f);
-      await open(true);
-      if (moved) st("ok", `${f.name} uploaded - the older TAT file moved to OneDrive TAT/Old.`);
-    } catch (e) { st("err", "Upload: " + (e && e.message || e)); }
-  });
   $("tatRefresh").addEventListener("click", () => open(true));
   let yardHTimer = 0;
   function yardHSet(v) {
