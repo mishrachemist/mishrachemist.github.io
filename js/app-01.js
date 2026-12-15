@@ -172,7 +172,7 @@ function uiHiDict() {
       "चालू - ऐप बंद हो और पीसी बंद हो तब भी WhatsApp इनबॉक्स के मैसेज Excel में जाते हैं। फ़ोन चालू होना चाहिए: MacroDroid ही मैसेज इनबॉक्स में डालता है।",
     "OFF - only 📥 Fetch WhatsApp in the app saves the messages.": "बंद - मैसेज केवल ऐप में 📥 Fetch WhatsApp दबाने पर सेव होंगे।",
     "Scheduled sync is off on this device.": "इस डिवाइस पर तय समय वाला सिंक बंद है।", "Next scheduled sync: ": "अगला तय सिंक: ",
-    " today": " आज", " tomorrow": " कल", " (cloud)": " (क्लाउड)", "Paused every day 09:00-12:00 (📥 Fetch WhatsApp still works).": "हर दिन 09:00-12:00 रुका रहता है (📥 Fetch WhatsApp चलता है)।",
+    " today": " आज", " tomorrow": " कल", " (cloud)": " (क्लाउड)", "Paused every day 09:00-12:00 (📥 Fetch WhatsApp still works).": "हर दिन 09:00-12:00 रुका रहता है (📥 Fetch WhatsApp चलता है)।", "Strip Mill group: after 11:00, a report of yesterday or earlier is not auto-synced.": "Strip Mill ग्रुप: 11:00 के बाद आई कल या उससे पहले की रिपोर्ट auto-sync नहीं होती।",
     "✅ All": "✅ सभी", "⬜ None": "⬜ कोई नहीं", "💾 Save": "💾 सेव करें", "Close": "बंद करें", "Saving...": "सेव हो रहा है...",
     "✅ Saved - it applies the next time this account opens the app.": "✅ सेव हो गया - यह अकाउंट अगली बार ऐप खोलेगा तब लागू होगा।",
     "Tiles this account can open": "यह अकाउंट कौन-सी टाइल खोल सकता है", "🚫 Remove": "🚫 हटाएँ", "since": "से", "all tiles": "सभी टाइल",
@@ -320,6 +320,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "📥 WhatsApp auto sync: in the Strip Mill group, a report of yesterday or earlier that comes after 11:00 is not synced (a mistake / resend) - each one is listed in the bell 🔔; 📥 Fetch by hand is not stopped",
   "⏱️ TAT: no upload any more - the TAT Excel is read straight from the laptop (OneDrive Desktop, newest file named TAT…)",
   "⏱️ TAT: ⬇️ Excel / 📄 PDF of the whole report - month-wise summary and every vehicle with its remark; reason now reads \"Yard full / vehicle breakdown\"",
   "⏱️ TAT: − / + buttons to set the hours after which a vehicle counts as yard full (saved, same on every phone)",

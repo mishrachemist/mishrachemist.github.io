@@ -856,6 +856,37 @@ function waIsPermanentError(err) {
   return /Heat number not found|Cancelled after anomaly|No recognizable consumption|RHF transfer: (date|no )|crucible \(F-/i.test(String(err || ""));
 }
 
+/* ----- Old reports after 11:00 (15-Dec-2026) -----
+   The day's report is complete by 11:00 the next morning. A message in the STRIP MILL group (group name with "strip")
+   that comes after 11:00 (India time) with the date of yesterday or earlier is a mistake / resend: the AUTO sync
+   (fixed times, cloud, MacroDroid) does not apply it. The other groups are not touched.
+   📥 Fetch WhatsApp by hand is not stopped. The date is the message's own: heat date (Date line or heat no. dd.mm),
+   the Consumption "Date", or the RHF transfer date. A message without a date found goes on as before. */
+const WA_OLD_CUTOFF = 11 * 60;   // minutes of the day, India time
+function waMsgDateISO(text, pre, rt) {
+  try {
+    if (isRhfTransferMessage(text)) { const P = parseRhfTransferMessage(text); return P.error ? null : P.dateISO; }
+    if (isConsumptionMessage(text)) return parseConsumptionMessage(text).iso || null;
+    const dl = pre && pre.dateLine, hk = pre && pre.heatKey ? pre.heatKey.split(".").map(Number) : [];
+    const d = dl && dl.date ? dl.date : hk[0], m = dl && dl.month ? dl.month : hk[1];
+    if (!d || !m || d > 31 || m > 12) return null;
+    let y = dl && dl.year ? dl.year : rt.getFullYear();
+    if (!(dl && dl.year) && m === 12 && rt.getMonth() === 0) y -= 1;   // a December report seen in January
+    return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  } catch (e) { return null; }
+}
+const WA_OLD_GROUP = /strip/i;   // only the Strip Mill group
+function waOldAfterCutoff(text, pre, rt, group) {   // "" = go ahead; otherwise why the auto sync leaves it
+  if (!waAutoRun || !rt || isNaN(rt) || !WA_OLD_GROUP.test(String(group || ""))) return "";
+  const ist = new Date(rt.getTime() + 330 * 60000), mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  if (mins < WA_OLD_CUTOFF) return "";
+  const iso = waMsgDateISO(text, pre, rt); if (!iso) return "";
+  const recv = ist.toISOString().slice(0, 10);
+  if (iso >= recv) return "";
+  const dmy = x => x.slice(8, 10) + "." + x.slice(5, 7) + "." + x.slice(0, 4);
+  return `report of ${dmy(iso)} came at ${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")} on ${dmy(recv)} - after 11:00, not synced`;
+}
+
 async function waInboxFetch() {
   if (waInboxBusy) {
     alert("WhatsApp fetch is already running - please wait.");
@@ -949,9 +980,12 @@ async function waInboxFetch() {
         const rt = m.receivedAt ? new Date(m.receivedAt) : null;
         heatDateHint = rt && !isNaN(rt) ? { date: rt, exact: false, received: true } : null;
         const pre = parseMessage(text);
+        const oldWhy = waOldAfterCutoff(text, pre, rt, m.group);
         // "Power consumption" (KWH/KVAH) messages are not raw-material
         // consumption - let them fall through to the skip branch.
-        if (isRhfTransferMessage(text)) {
+        if (oldWhy) {
+          res = { label, kind: "old", isRetry: m.isRetry, note: oldWhy };
+        } else if (isRhfTransferMessage(text)) {
           // Only the Day+night message is used: the one received after the
           // midnight that ends its date (e.g. 09.10 data arriving 10/10 08:05).
           // The same-day "Day shift" message (e.g. 10.10 at 20:04) is ignored.
@@ -984,7 +1018,7 @@ async function waInboxFetch() {
         }
         heatDateHint = null;
         // Remember the latest heat number seen (for the sequence rule).
-        if (pre.heatKey && rt && !isNaN(rt)) {
+        if (!oldWhy && pre.heatKey && rt && !isNaN(rt)) {
           const [hd, hm, hn] = pre.heatKey.split(".").map(Number);
           let last = null;
           try { last = JSON.parse(localStorage.getItem("waLastHeat") || "null"); } catch (e) {}
@@ -1020,8 +1054,9 @@ async function waInboxFetch() {
     const skipN = results.filter(x => x.kind === "skip").length;
     const consN = results.filter(x => x.kind === "consumption").length;
     const rhfN = results.filter(x => x.kind === "rhf").length;
+    const oldN = results.filter(x => x.kind === "old").length;
     let summary = `WhatsApp fetch: ${okN} saved` + (failN ? `, ${failN} failed` : "") + (skipN ? ` (${skipN} other message(s) ignored)` : "") +
-      (consN ? `, ${consN} consumption` : "") + (rhfN ? `, ${rhfN} RHF transfer` : "") + "\n";
+      (consN ? `, ${consN} consumption` : "") + (rhfN ? `, ${rhfN} RHF transfer` : "") + (oldN ? `, ${oldN} old report(s) not synced (after 11:00)` : "") + "\n";
     if (results.some(x => x.kind === "fail" && /locked/.test(shortError(x.r.error))))
       summary += `⚠️ Excel file is open on the PC - close it, then press Fetch again.\n`;
     if (retryList.length) summary += `🔁 ${retryList.length} message(s) will be retried on the next Fetch.\n`;
@@ -1034,6 +1069,7 @@ async function waInboxFetch() {
       }
       else if (x.kind === "consumption") summary += `🧾 ${x.label}: consumption message submitted\n`;
       else if (x.kind === "rhf") summary += `🧱 ${x.label}: ${x.note}\n`;
+      else if (x.kind === "old") summary += `⏭️ ${x.label}: ${x.note} (paste it by hand if it is needed)\n`;
       // Skipped messages (photo captions, power consumption, chat, etc.)
       // are not listed - only their count in the first line.
     });
@@ -1043,6 +1079,7 @@ async function waInboxFetch() {
     waInboxSetLast(`fetched ${okN} saved` + (failN ? `, ${failN} failed` : ""));
     waInboxShowInfo();
     if (waAutoRun) addNotification("Auto-fetch: " + summary.split("\n")[0], failN ? "⚠️" : "📥");   // quiet: no pop-up while you work
+    if (waAutoRun) results.filter(x => x.kind === "old").forEach(x => addNotification(`⏭️ Not synced - ${x.label}: ${x.note}. Paste it by hand if it is needed.`, "⏭️"));
     else showCompletionPopup(summary);
   } finally {
     waInboxBusy = false;
@@ -1129,7 +1166,8 @@ function waSlotShowInfo() {
   const nx = new Date(waNextSlotTime());
   el.textContent = uiT("Next scheduled sync: ") + nx.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) +
     uiT(nx.toDateString() === new Date().toDateString() ? " today" : " tomorrow") + (waCloudOn() ? uiT(" (cloud)") : "") +
-    "\n" + uiT("Paused every day 09:00-12:00 (📥 Fetch WhatsApp still works).");
+    "\n" + uiT("Paused every day 09:00-12:00 (📥 Fetch WhatsApp still works).") +
+    "\n" + uiT("Strip Mill group: after 11:00, a report of yesterday or earlier is not auto-synced.");
 }
 
 function waAutoReason(now, forced) {   // "" = go ahead, otherwise the reason it is not running now
