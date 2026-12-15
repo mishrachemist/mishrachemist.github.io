@@ -212,11 +212,27 @@ async function pageJpgs({ b64, max }) {
   const pdf = await lib.getDocument({ data: u8 }).promise, jpgs = [];
   for (let i = 1; i <= Math.min(pdf.numPages, max); i++) {
     const pg = await pdf.getPage(i), v1 = pg.getViewport({ scale: 1 });
-    const v = pg.getViewport({ scale: Math.min(2.5, 1800 / Math.max(v1.width, v1.height)) });
+    const v = pg.getViewport({ scale: Math.min(3, 2200 / Math.max(v1.width, v1.height)) });
     const c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
     await pg.render({ canvasContext: g, viewport: v }).promise;
-    jpgs.push(c.toDataURL("image/jpeg", 0.88).split(",").pop());
+    // 15-Dec-2026: only the part of the page that has the report (the white rest of the page cut off), with a small margin
+    let out = c;
+    try {
+      const W = c.width, H = c.height, px = g.getImageData(0, 0, W, H).data, ink = (x, y) => { const k = (y * W + x) * 4; return px[k] < 235 || px[k + 1] < 235 || px[k + 2] < 235; };
+      let x0 = W, x1 = -1, y0 = H, y1 = -1;
+      for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (ink(x, y)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (x1 > x0 && y1 > y0) {
+        const m = Math.round(Math.max(W, H) * 0.012);
+        x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(W - 1, x1 + m); y1 = Math.min(H - 1, y1 + m);
+        if ((x1 - x0 + 1) * (y1 - y0 + 1) < W * H * 0.97) {
+          out = document.createElement("canvas"); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+          const o = out.getContext("2d"); o.fillStyle = "#fff"; o.fillRect(0, 0, out.width, out.height);
+          o.drawImage(c, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+        }
+      }
+    } catch (e) {}
+    jpgs.push(out.toDataURL("image/jpeg", 0.9).split(",").pop());
   }
   return { pages: pdf.numPages, jpgs };
 }
