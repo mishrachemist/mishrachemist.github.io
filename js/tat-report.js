@@ -11,10 +11,13 @@
   const $ = id => document.getElementById(id);
   if (!$("tatCard") || typeof AOP_ROOT === "undefined") return;
   const DIR = AOP_ROOT.replace(/\/AOP$/, "/TAT");
+  const YB = "Yard full / vehicle breakdown";   // the reason for the yard rule (hours, or a 🚧 day)
+  let YARD_H = 12;   // vehicles over this many hours = yard full; set with the − / + buttons, saved with the yard full days
   const TARGET = 7, LATE_IN_HOUR = 17, EARLY_IN_HOUR = 8, SLIP_MIN_H = 0.5, DN_DAYS = 5;
   const MON = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
   const MONN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const S = { name: "", at: null, rows: null, dn: null, dnErr: "" };   // (the "yard full / breakdown" hours rule was taken out on 15-Dec-2026)
+  const S = { name: "", at: null, rows: null, dn: null, dnErr: "", yard: null };
+  const YARD = `${DIR}/yard-full-days.json`;
   const esc = v => (typeof _escH === "function" ? _escH(v) : String(v == null ? "" : v));
   const st = (cls, t) => { const el = $("tatSt"); el.className = "aovNote" + (cls ? " " + cls : ""); el.textContent = t || ""; };
   const norm = v => String(v == null ? "" : v).toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -128,6 +131,23 @@
   }
   const where = f => { const p = ((f.parentReference && f.parentReference.path) || "").replace(/^.*?root:\/?/, ""); return (p ? p + "/" : "") + f.name; };
 
+  /* ---------- yard full days (OneDrive TAT/yard-full-days.json, same on every phone) ---------- */
+  async function yardLoad(force) {
+    if (S.yard && !force) return S.yard;
+    const token = await getToken();
+    const r = await fetch(`${YARD}:/content`, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+    const j = r.ok ? await r.json().catch(() => ({})) : {};
+    S.yard = [];   // the 🚧 yard full days list was taken out (15-Dec-2026) - only the hours rule is left
+    if (+j.hours > TARGET) YARD_H = +j.hours;
+    $("tatYardH").value = YARD_H;
+    return S.yard;
+  }
+  async function yardSave() {
+    const token = await getToken();
+    const r = await fetch(`${YARD}:/content`, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ days: S.yard, hours: YARD_H, at: new Date().toISOString() }) });
+    if (!r.ok) throw new Error("not saved (" + r.status + ")");
+  }
+
   /* ---------- open + show ---------- */
   async function open(force) {
     st("", "Reading…");
@@ -146,8 +166,9 @@
         }
         if (err) throw new Error(err);
       }
-      if (force) S.dn = null;
+      if (force) { S.dn = null; S.yard = null; }
       const dn = await debitNotes();
+      await yardLoad();
       $("tatInfo").textContent = `📄 ${S.name} · ${S.rows.length} vehicle slip(s)`;
       render(classify(S.rows, dn));
       if (S.dnErr) st("aovWarn", S.dnErr);
@@ -165,6 +186,7 @@
       else if (r.tat != null && r.tat < SLIP_MIN_H) why = "2nd slip";
       else if (r.inH != null && (r.inH >= LATE_IN_HOUR || r.inH < EARLY_IN_HOUR)) why = "In 5 PM - 8 AM";
       else if (r.tat == null) why = "No time";
+      else if (r.tat > YARD_H) why = YB;
       return Object.assign({}, r, { why, dnInv: dnl ? dnl.invRaw : "", mk: r.inIso.slice(0, 7) });
     }).sort((a, b) => a.inIso.localeCompare(b.inIso) || (a.inH || 0) - (b.inH || 0));
   }
@@ -174,7 +196,7 @@
     const c = list.filter(r => !r.why), late = c.filter(r => r.tat > TARGET);
     const ex = k => list.filter(r => r.why === k).length;
     return { n: list.length, c: c.length, avg: c.length ? c.reduce((s, r) => s + r.tat, 0) / c.length : null, late: late.length,
-      pct: c.length ? (c.length - late.length) / c.length * 100 : null, x5: ex("In 5 PM - 8 AM"), xdn: ex("Debit note"), xs: ex("2nd slip") + ex("No time") };
+      pct: c.length ? (c.length - late.length) / c.length * 100 : null, x5: ex("In 5 PM - 8 AM"), xdn: ex("Debit note"), xs: ex("2nd slip") + ex("No time"), xy: ex(YB) };
   }
   function render(all) {
     S.all = all;
@@ -184,16 +206,16 @@
     $("tatSum").innerHTML = `<div class="aovSum cvpSum">` + (BOTH ? [BOTH] : []).concat(mats).map(m => { const s = stats(m === BOTH ? all : all.filter(r => r.mat === m));
       return `<div><small>${esc(m)} · ${s.c} of ${s.n} vehicles counted</small><b>${hm(s.avg)} h</b><small>avg TAT</small>` +
         `<small style="color:#15803d;font-weight:700">✅ Within ${TARGET} h: ${pc(s.pct)} (${s.c - s.late})</small><small style="color:#b91c1c;font-weight:700">⏰ Over ${TARGET} h: ${pc(s.pct == null ? null : 100 - s.pct)} (${s.late})</small></div>`; }).join("") +
-      (() => { const s = stats(all); return `<div><small>Left out</small><b>${s.x5 + s.xdn + s.xs}</b><small>in 5 PM - 8 AM ${s.x5} · debit note ${s.xdn} · 2nd slip ${s.xs}</small></div>`; })() + `</div>`;
+      (() => { const s = stats(all); return `<div><small>Left out</small><b>${s.x5 + s.xdn + s.xs + s.xy}</b><small>in 5 PM - 8 AM ${s.x5} · debit note ${s.xdn} · 2nd slip ${s.xs}${s.xy ? " · yard full / breakdown " + s.xy : ""}</small><small>Yard full / vehicle breakdown = every vehicle over ${YARD_H} h</small></div>`; })() + `</div>`;
     const td = v => `<td style="text-align:right">${v}</td>`;
-    const row = (label, mat, s, bold) => `<tr${bold ? ' style="font-weight:700"' : ""}><th>${label}</th><td>${esc(mat)}</td>${td(s.c + " / " + s.n)}${td(s.x5)}${td(s.xdn)}${td(s.xs)}${td(`<b>${hm(s.avg)}</b>`)}${td(s.c - s.late)}${td(`<b style="color:#15803d">${pc(s.pct)}</b>`)}${td(s.late)}${td(`<b style="color:#b91c1c">${pc(s.pct == null ? null : 100 - s.pct)}</b>`)}</tr>`;
+    const row = (label, mat, s, bold) => `<tr${bold ? ' style="font-weight:700"' : ""}><th>${label}</th><td>${esc(mat)}</td>${td(s.c + " / " + s.n)}${td(s.x5)}${td(s.xdn)}${td(s.xs)}${td(s.xy)}${td(`<b>${hm(s.avg)}</b>`)}${td(s.c - s.late)}${td(`<b style="color:#15803d">${pc(s.pct)}</b>`)}${td(s.late)}${td(`<b style="color:#b91c1c">${pc(s.pct == null ? null : 100 - s.pct)}</b>`)}</tr>`;
     let body = "";
     const both = (label, list, bold) => row(label, BOTH, stats(list)).replace("<tr>", '<tr style="background:rgba(234,88,12,.08);font-weight:700">');
     months.forEach(mk => { mats.forEach((m, i) => { body += row(i ? "" : mLabel(mk), m, stats(all.filter(r => r.mk === mk && r.mat === m))); });
       if (BOTH) body += both("", all.filter(r => r.mk === mk)); });
     mats.forEach((m, i) => { body += row(i ? "" : "Total", m, stats(all.filter(r => r.mat === m)), true); });
     if (BOTH) body += both("", all);
-    $("tatTable").innerHTML = `<table class="matrixTable"><thead><tr><th>Month</th><th>Material</th><th>Counted / all</th><th>In 5 PM - 8 AM</th><th>Debit note</th><th>2nd slip</th><th>Avg TAT (h:mm)</th><th>Within ${TARGET} h</th><th>% within</th><th>Over ${TARGET} h</th><th>% over</th></tr></thead><tbody>${body}</tbody></table>`;
+    $("tatTable").innerHTML = `<table class="matrixTable"><thead><tr><th>Month</th><th>Material</th><th>Counted / all</th><th>In 5 PM - 8 AM</th><th>Debit note</th><th>2nd slip</th><th>Yard full / breakdown</th><th>Avg TAT (h:mm)</th><th>Within ${TARGET} h</th><th>% within</th><th>Over ${TARGET} h</th><th>% over</th></tr></thead><tbody>${body}</tbody></table>`;
     const ms = $("tatMonth"), mt = $("tatMat"), keepM = ms.value, keepT = mt.value;
     ms.innerHTML = `<option value="">All months</option>` + months.map(mk => `<option value="${mk}">${mLabel(mk)}</option>`).join("");
     mt.innerHTML = `<option value="">Lumps + Fines</option>` + mats.map(m => `<option>${esc(m)}</option>`).join("");
@@ -220,6 +242,7 @@
     "2nd slip": "Out of TAT - 2nd slip of the same load",
     "No time": "Out of TAT - no out time",
   };
+  REMARK[YB] = "Out of TAT - yard full / vehicle breakdown";
   function remarkOf(r) {
     if (r.why) return REMARK[r.why] + (r.why === "Debit note" && r.dnInv ? ` (Inv ${r.dnInv})` : "");
     return r.tat > TARGET ? `Late - over ${TARGET} h` : `Within ${TARGET} h`;
@@ -230,18 +253,19 @@
     const all = S.all; if (!all || !all.length) throw new Error("open the TAT file first");
     const mats = [...new Set(all.map(r => r.mat))].sort((a, b) => (a === "Lumps" ? 0 : a === "Fines" ? 1 : 2) - (b === "Lumps" ? 0 : b === "Fines" ? 1 : 2));
     const BOTH = mats.length > 1 ? mats.join(" + ") : "", months = [...new Set(all.map(r => r.mk))].sort();
-    const line = (label, mat, s) => [label, mat, s.n, s.x5, s.xdn, s.xs, s.c, hm(s.avg), s.c - s.late, pc(s.pct), s.late, pc(s.pct == null ? null : 100 - s.pct)];
+    const line = (label, mat, s) => [label, mat, s.n, s.x5, s.xdn, s.xs, s.xy, s.c, hm(s.avg), s.c - s.late, pc(s.pct), s.late, pc(s.pct == null ? null : 100 - s.pct)];
     const sum = [];
     months.forEach(mk => { mats.forEach((m, i) => sum.push(line(i ? "" : mLabel(mk), m, stats(all.filter(r => r.mk === mk && r.mat === m)))));
       if (BOTH) sum.push(line("", BOTH, stats(all.filter(r => r.mk === mk)))); });
     mats.forEach((m, i) => sum.push(line(i ? "" : "Total", m, stats(all.filter(r => r.mat === m)))));
     if (BOTH) sum.push(line("", BOTH, stats(all)));
-    const head = ["Month", "Material", "All vehicles", "In 5 PM - 8 AM", "Debit note", "2nd slip", "Counted", "Avg TAT (h:mm)", `Within ${TARGET} h`, "% within", `Over ${TARGET} h`, "% over"];
+    const head = ["Month", "Material", "All vehicles", "In 5 PM - 8 AM", "Debit note", "2nd slip", "Yard full / breakdown", "Counted", "Avg TAT (h:mm)", `Within ${TARGET} h`, "% within", `Over ${TARGET} h`, "% over"];
     const vhead = ["S.No", "In date", "In time", "Out date", "Out time", "Material", "Wslip No", "Truck No", "Party", "Challan No", "TAT (h:mm)", "In TAT", "Remarks"];
     const veh = all.map((r, i) => [i + 1, dmy(r.inIso), tod(r.inH), dmy(r.outIso), tod(r.outH), r.mat, r.slip, r.truck, r.party, r.chal, hm(r.tat), r.why ? "No" : "Yes", remarkOf(r)]);
     const range = mLabel(months[0]) + (months.length > 1 ? " to " + mLabel(months[months.length - 1]) : "");
     const notes = [`Target ${TARGET} h (weighbridge In to Out).`,
-      "Out of TAT: vehicles in after 5 PM or before 8 AM, debit note vehicles (late because of the complaint) and 2nd slip of a load (under 30 min).",
+      "Out of TAT: vehicles in after 5 PM or before 8 AM, debit note vehicles (late because of the complaint), 2nd slip of a load (under 30 min),",
+      `and yard full / vehicle breakdown: every vehicle over ${YARD_H} h` + ".",
       "% within / % over are of the counted vehicles only."];
     return { head, sum, vhead, veh, range, notes, file: `TAT_Report_${range.replace(/\s+/g, "_")}` };
   }
@@ -249,8 +273,8 @@
     try {
       const D = reportData(), wb = XLSX.utils.book_new();
       const s1 = XLSX.utils.aoa_to_sheet([[`TAT Report - Sponge Iron Lumps / Fines (${D.range})`], [`From ${S.name}`], [], D.head].concat(D.sum, [[]], D.notes.map(n => [n])));
-      s1["!cols"] = [10, 16, 12, 15, 11, 9, 10, 14, 11, 10, 11, 10].map(w => ({ wch: w }));
-      s1["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 11 } }];
+      s1["!cols"] = [10, 16, 12, 13, 11, 9, 20, 10, 14, 11, 10, 11, 10].map(w => ({ wch: w }));
+      s1["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 12 } }];
       const s2 = XLSX.utils.aoa_to_sheet([D.vhead].concat(D.veh));
       s2["!cols"] = [6, 11, 8, 11, 8, 8, 13, 13, 36, 18, 10, 7, 52].map(w => ({ wch: w }));
       s2["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: D.veh.length, c: 12 } }) };
@@ -300,6 +324,21 @@
   $("tatXls").addEventListener("click", xls);
   $("tatPdf").addEventListener("click", pdf);
   $("tatRefresh").addEventListener("click", () => open(true));
+  let yardHTimer = 0;
+  function yardHSet(v) {
+    v = Math.round(Math.min(72, Math.max(TARGET + 1, +v || 12)) * 2) / 2;
+    YARD_H = v; $("tatYardH").value = v;
+    if (S.rows) render(classify(S.rows, S.dn || []));
+    $("tatYardHSt").textContent = "saving…";
+    clearTimeout(yardHTimer);
+    yardHTimer = setTimeout(async () => {
+      try { if (!S.yard) await yardLoad(); YARD_H = v; $("tatYardH").value = v; await yardSave(); $("tatYardHSt").textContent = "✓ saved"; }
+      catch (e) { $("tatYardHSt").textContent = "not saved: " + (e && e.message || e); }
+    }, 900);
+  }
+  $("tatYardHMinus").addEventListener("click", () => yardHSet(YARD_H - 1));
+  $("tatYardHPlus").addEventListener("click", () => yardHSet(YARD_H + 1));
+  $("tatYardH").addEventListener("change", () => yardHSet($("tatYardH").value));
   $("tatMonth").addEventListener("change", lists);
   $("tatMat").addEventListener("change", lists);
   document.querySelectorAll('[data-subreport="tat"]').forEach(b => b.addEventListener("click", () => open(false)));
