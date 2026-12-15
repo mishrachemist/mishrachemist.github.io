@@ -79,15 +79,37 @@
       const name = sh.value[0].name;
       const data = await graphFetch(`${wb}/worksheets('${encodeURIComponent(String(name).replace(/'/g, "''"))}')/range(address='A1:Q5000')?$select=values`, token);
       S.dn = (data.values || []).slice(1).filter(r => r && (r[4] || r[5]))
-        .map(r => ({ truck: norm(r[4]), inv: norm(r[5]), invIso: isoOf(typeof r[6] === "number" ? r[6] : r[6]) }));
+        .map((r, i) => ({ row: i + 2, party: String(r[1] || ""), truckRaw: String(r[4] || ""), invRaw: String(r[5] || ""), truck: norm(r[4]),
+          invs: [r[5], typeof r[6] === "string" && !dnDates(r[6]).length ? r[6] : ""].map(norm).filter(Boolean),   // F (a row typed one column out has it in G)
+          dates: [r[6], r[7]].flatMap(dnDates), mail: isoOf(r[16]) }));
       S.dnErr = "";
     } catch (e) { S.dn = []; S.dnErr = "Debit Note file not read (" + (e && e.message || e) + ") - debit note vehicles are not left out."; }
     return S.dn;
   }
-  function dnMatch(row, dn) {
-    const t = norm(row.truck), inv = norm(row.chal), inDay = dayNo(row.inIso);
-    return dn.some(d => (inv && d.inv && d.inv === inv) ||
-      (t && d.truck === t && d.invIso && (d.invIso === row.chalIso || (inDay - dayNo(d.invIso) >= 0 && inDay - dayNo(d.invIso) <= DN_DAYS))));
+  // the invoice date in the Debit Note file is sometimes a real date read day-for-month (2 Apr saved as 4 Feb): both are tried
+  function dnDates(v) {
+    if (typeof v === "number" && v > 20000) { const a = isoOf(v), d = +a.slice(8, 10), m = +a.slice(5, 7);
+      return d <= 12 && d !== m ? [a, `${a.slice(0, 4)}-${String(d).padStart(2, "0")}-${String(m).padStart(2, "0")}`] : [a]; }
+    const a = typeof v === "string" && /^\s*\d{1,2}[-\/.]\d{1,2}[-\/.]\d{4}/.test(v) ? isoOf(v) : ""; return a ? [a] : [];
+  }
+  const invSame = (a, b) => a && b && (a === b || (a.length >= 3 && b.length >= 3 && /^\d+$/.test(a.length < b.length ? a : b) && (a.length < b.length ? b.endsWith(a) : a.endsWith(b))));
+  // each Debit Note line -> the weighbridge slip it belongs to:
+  // 1) same truck + same invoice (Challan No), 2) same truck + in 0-5 days after the invoice date, 3) same truck + in 0-7 days before the mail date,
+  // 4) same invoice (truck no. typed wrong in the file) + in 0-10 days before the mail date
+  function dnAssign(rows, dn) {
+    const hit = new Map(), miss = [];
+    const lastIn = rows.reduce((m, r) => r.inIso > m ? r.inIso : m, ""), firstIn = rows.reduce((m, r) => !m || r.inIso < m ? r.inIso : m, "");
+    for (const d of dn) {
+      const same = rows.filter(r => norm(r.truck) === d.truck), days = r => d.dates.map(x => dayNo(r.inIso) - dayNo(x)).filter(n => n >= 0 && n <= DN_DAYS);
+      const toMail = r => d.mail ? dayNo(d.mail) - dayNo(r.inIso) : -1;
+      let t = same.find(r => d.invs.some(iv => invSame(norm(r.chal), iv)));
+      if (!t) t = same.filter(r => days(r).length).sort((a, b) => Math.min(...days(a)) - Math.min(...days(b)))[0];
+      if (!t) t = same.filter(r => toMail(r) >= 0 && toMail(r) <= 7).sort((a, b) => toMail(a) - toMail(b))[0];
+      if (!t) t = rows.filter(r => d.invs.some(iv => norm(r.chal) === iv) && toMail(r) >= 0 && toMail(r) <= 10)[0];
+      const near = d.dates.filter(x => d.mail && dayNo(d.mail) - dayNo(x) >= 0 && dayNo(d.mail) - dayNo(x) <= 15);   // the real invoice date: just before the mail
+      if (t) hit.set(t, d); else miss.push(Object.assign({ outside: !!d.mail && (d.mail < firstIn || (d.mail > lastIn && (near.length ? near.every(x => x > lastIn) : dayNo(d.mail) - dayNo(lastIn) > 7))) }, d));
+    }
+    return { hit, miss };
   }
 
   /* ---------- OneDrive ---------- */
@@ -127,14 +149,18 @@
       const dn = await debitNotes();
       $("tatInfo").textContent = `📄 ${S.name} · ${S.rows.length} vehicle slip(s)`;
       render(classify(S.rows, dn));
-      st(S.dnErr ? "aovWarn" : "", S.dnErr || "");
+      if (S.dnErr) st("aovWarn", S.dnErr);
+      else { const out = S.dnMiss.filter(d => d.outside).length, nf = S.dnMiss.filter(d => !d.outside);
+        st(nf.length ? "aovWarn" : "", `Debit Note file: ${dn.length - S.dnMiss.length} of ${dn.length} lines found on the weighbridge - ${S.dnHit} slip(s) left out of the TAT` +
+          (out ? ` · ${out} line(s) are from dates outside this file` : "") + (nf.length ? ` · ⚠️ not found: ` + nf.map(d => `row ${d.row} ${d.truckRaw} (${d.invRaw})`).join(", ") : "")); }
     } catch (e) { st("err", "TAT: " + (e && e.message || e)); }
   }
   function classify(rows, dn) {
+    const A = dnAssign(rows, dn); S.dnMiss = A.miss; S.dnHit = A.hit.size;
     return rows.map(r => {
       let why = "";
-      if (r.tat != null && r.tat < SLIP_MIN_H) why = "2nd slip";
-      else if (dnMatch(r, dn)) why = "Debit note";
+      if (A.hit.has(r)) why = "Debit note";
+      else if (r.tat != null && r.tat < SLIP_MIN_H) why = "2nd slip";
       else if (r.inH != null && r.inH >= LATE_IN_HOUR) why = "In after 5 PM";
       else if (r.tat == null) why = "No time";
       return Object.assign({}, r, { why, mk: r.inIso.slice(0, 7) });
