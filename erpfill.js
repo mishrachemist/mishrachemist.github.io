@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.15.3";
+  const VERSION = "2026.12.15.4";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -571,6 +571,7 @@
       try {
         sf = await waitFor(() => {
           const a = alertBox(); if (a && a.kind === "ok") { if (!closing) { closing = true; closeAlert(a).finally(() => { closing = false; }); } return null; }   // an old "saved successfully" - close it, keep waiting
+          if (a && /GD_CHK_FOR_ATTR/i.test(a.text)) return null;   // 15-Dec-2026: the ERP's broken godown check - waitFor OKs it; not "no stock"
           if (a) { const e = new Error("ERP said: " + a.text.slice(0, 150)); e.erpAlert = a; throw e; }
           return [...document.querySelectorAll("[id^=WETE]")].find(e => vis(e) && /Stock Details/.test(txt(e.querySelector("h2") || e)));
         }, t ? 20000 : 12000, "stock picker");
