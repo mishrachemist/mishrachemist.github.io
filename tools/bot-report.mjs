@@ -226,10 +226,21 @@ async function pageJpgs({ b64, max }) {
       if (x1 > x0 && y1 > y0) {
         const m = Math.round(Math.max(W, H) * 0.012);
         x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(W - 1, x1 + m); y1 = Math.min(H - 1, y1 + m);
-        if ((x1 - x0 + 1) * (y1 - y0 + 1) < W * H * 0.97) {
-          out = document.createElement("canvas"); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
-          const o = out.getContext("2d"); o.fillStyle = "#fff"; o.fillRect(0, 0, out.width, out.height);
-          o.drawImage(c, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+        // a tall white gap inside (e.g. between the table and the footer at the bottom of the page) shrinks to a small one
+        const rowInk = y => { for (let x = x0; x <= x1; x += 2) if (ink(x, y)) return true; return false; };
+        const gap = m * 2, bands = [];
+        let y = y0, run = 0, from = y0;
+        for (; y <= y1; y++) {
+          if (rowInk(y)) { if (run > gap) { bands.push([from, y - run + gap / 2]); from = y - gap / 2; } run = 0; }
+          else run++;
+        }
+        bands.push([from, y1 + 1]);
+        const outH = bands.reduce((t, b) => t + Math.max(0, Math.round(b[1] - b[0])), 0), outW = x1 - x0 + 1;
+        if (outW * outH < W * H * 0.97) {
+          out = document.createElement("canvas"); out.width = outW; out.height = outH;
+          const o = out.getContext("2d"); o.fillStyle = "#fff"; o.fillRect(0, 0, outW, outH);
+          let oy = 0;
+          for (const [a, b] of bands) { const h = Math.max(0, Math.round(b - a)); if (h) o.drawImage(c, x0, Math.round(a), outW, h, 0, oy, outW, h); oy += h; }
         }
       }
     } catch (e) {}
