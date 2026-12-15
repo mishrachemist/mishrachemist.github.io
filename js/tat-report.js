@@ -11,7 +11,8 @@
   const $ = id => document.getElementById(id);
   if (!$("tatCard") || typeof AOP_ROOT === "undefined") return;
   const DIR = AOP_ROOT.replace(/\/AOP$/, "/TAT");
-  const TARGET = 7, YARD_H = 12, LATE_IN_HOUR = 17, SLIP_MIN_H = 0.5, DN_DAYS = 5;
+  let YARD_H = 12;   // vehicles over this many hours = yard full; set with the − / + buttons, saved with the yard full days
+  const TARGET = 7, LATE_IN_HOUR = 17, SLIP_MIN_H = 0.5, DN_DAYS = 5;
   const MON = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
   const MONN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const S = { name: "", at: null, rows: null, dn: null, dnErr: "", yard: null };
@@ -137,12 +138,15 @@
     if (S.yard && !force) return S.yard;
     const token = await getToken();
     const r = await fetch(`${YARD}:/content`, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
-    S.yard = r.ok ? ((await r.json().catch(() => ({}))).days || []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort() : [];
+    const j = r.ok ? await r.json().catch(() => ({})) : {};
+    S.yard = (j.days || []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+    if (+j.hours > TARGET) YARD_H = +j.hours;
+    $("tatYardH").value = YARD_H;
     yardShow(); return S.yard;
   }
   async function yardSave() {
     const token = await getToken();
-    const r = await fetch(`${YARD}:/content`, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ days: S.yard, at: new Date().toISOString() }) });
+    const r = await fetch(`${YARD}:/content`, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ days: S.yard, hours: YARD_H, at: new Date().toISOString() }) });
     if (!r.ok) throw new Error("not saved (" + r.status + ")");
   }
   function yardShow() {
@@ -253,6 +257,21 @@
     try { await yardLoad(); if (!S.yard.includes(d)) { S.yard = S.yard.concat(d).sort(); await yardSave(); } $("tatYardDate").value = ""; if (S.rows) render(classify(S.rows, S.dn || [])); yardShow(); }
     catch (e) { st("err", "Yard full day: " + (e && e.message || e)); }
   });
+  let yardHTimer = 0;
+  function yardHSet(v) {
+    v = Math.round(Math.min(72, Math.max(TARGET + 1, +v || 12)) * 2) / 2;
+    YARD_H = v; $("tatYardH").value = v;
+    if (S.rows) render(classify(S.rows, S.dn || []));
+    $("tatYardHSt").textContent = "saving…";
+    clearTimeout(yardHTimer);
+    yardHTimer = setTimeout(async () => {
+      try { if (!S.yard) await yardLoad(); YARD_H = v; $("tatYardH").value = v; await yardSave(); $("tatYardHSt").textContent = "✓ saved"; }
+      catch (e) { $("tatYardHSt").textContent = "not saved: " + (e && e.message || e); }
+    }, 900);
+  }
+  $("tatYardHMinus").addEventListener("click", () => yardHSet(YARD_H - 1));
+  $("tatYardHPlus").addEventListener("click", () => yardHSet(YARD_H + 1));
+  $("tatYardH").addEventListener("change", () => yardHSet($("tatYardH").value));
   $("tatYardList").addEventListener("click", async ev => {
     const b = ev.target.closest("[data-yarddel]"); if (!b) return;
     try { S.yard = S.yard.filter(x => x !== b.dataset.yarddel); await yardSave(); if (S.rows) render(classify(S.rows, S.dn || [])); yardShow(); }
