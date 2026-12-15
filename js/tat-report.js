@@ -14,7 +14,8 @@
   const TARGET = 7, LATE_IN_HOUR = 17, SLIP_MIN_H = 0.5, DN_DAYS = 5;
   const MON = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
   const MONN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const S = { name: "", at: null, rows: null, dn: null, dnErr: "" };
+  const S = { name: "", at: null, rows: null, dn: null, dnErr: "", yard: null };
+  const YARD = `${DIR}/yard-full-days.json`;
   const esc = v => (typeof _escH === "function" ? _escH(v) : String(v == null ? "" : v));
   const st = (cls, t) => { const el = $("tatSt"); el.className = "aovNote" + (cls ? " " + cls : ""); el.textContent = t || ""; };
   const norm = v => String(v == null ? "" : v).toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -131,6 +132,26 @@
     return moved;
   }
 
+  /* ---------- yard full days (OneDrive TAT/yard-full-days.json, same on every phone) ---------- */
+  async function yardLoad(force) {
+    if (S.yard && !force) return S.yard;
+    const token = await getToken();
+    const r = await fetch(`${YARD}:/content`, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+    S.yard = r.ok ? ((await r.json().catch(() => ({}))).days || []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort() : [];
+    yardShow(); return S.yard;
+  }
+  async function yardSave() {
+    const token = await getToken();
+    const r = await fetch(`${YARD}:/content`, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ days: S.yard, at: new Date().toISOString() }) });
+    if (!r.ok) throw new Error("not saved (" + r.status + ")");
+  }
+  function yardShow() {
+    const y = S.yard || [], all = S.all || [];
+    $("tatYardCnt").textContent = y.length ? `(${y.length} day${y.length > 1 ? "s" : ""})` : "";
+    $("tatYardList").innerHTML = y.map(d => { const n = all.filter(r => r.why === "Yard full" && r.inIso === d).length;
+      return `<span class="aovNote" style="border:1px solid #ccc;border-radius:14px;padding:3px 8px">${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)} · ${n} vehicle(s) <button type="button" data-yarddel="${d}" style="border:0;background:none;color:#b91c1c;font-weight:700">✕</button></span>`; }).join("");
+  }
+
   /* ---------- open + show ---------- */
   async function open(force) {
     st("", "Reading…");
@@ -145,8 +166,9 @@
         S.rows = parse(XLSX.read(new Uint8Array(await r.arrayBuffer()), { type: "array" }));
         S.name = f.name; S.at = f.lastModifiedDateTime;
       }
-      if (force) S.dn = null;
+      if (force) { S.dn = null; S.yard = null; }
       const dn = await debitNotes();
+      await yardLoad();
       $("tatInfo").textContent = `📄 ${S.name} · ${S.rows.length} vehicle slip(s)`;
       render(classify(S.rows, dn));
       if (S.dnErr) st("aovWarn", S.dnErr);
@@ -163,6 +185,7 @@
       else if (r.tat != null && r.tat < SLIP_MIN_H) why = "2nd slip";
       else if (r.inH != null && r.inH >= LATE_IN_HOUR) why = "In after 5 PM";
       else if (r.tat == null) why = "No time";
+      else if (r.tat > TARGET && S.yard && S.yard.includes(r.inIso)) why = "Yard full";
       return Object.assign({}, r, { why, mk: r.inIso.slice(0, 7) });
     }).sort((a, b) => (a.inIso + hm(a.inH)).localeCompare(b.inIso + hm(b.inH)));
   }
@@ -172,7 +195,7 @@
     const c = list.filter(r => !r.why), late = c.filter(r => r.tat > TARGET);
     const ex = k => list.filter(r => r.why === k).length;
     return { n: list.length, c: c.length, avg: c.length ? c.reduce((s, r) => s + r.tat, 0) / c.length : null, late: late.length,
-      pct: c.length ? (c.length - late.length) / c.length * 100 : null, x5: ex("In after 5 PM"), xdn: ex("Debit note"), xs: ex("2nd slip") + ex("No time") };
+      pct: c.length ? (c.length - late.length) / c.length * 100 : null, x5: ex("In after 5 PM"), xdn: ex("Debit note"), xs: ex("2nd slip") + ex("No time"), xy: ex("Yard full") };
   }
   function render(all) {
     S.all = all;
@@ -182,21 +205,22 @@
     $("tatSum").innerHTML = `<div class="aovSum cvpSum">` + (BOTH ? [BOTH] : []).concat(mats).map(m => { const s = stats(m === BOTH ? all : all.filter(r => r.mat === m));
       return `<div><small>${esc(m)} · ${s.c} of ${s.n} vehicles counted</small><b>${hm(s.avg)} h</b><small>avg TAT</small>` +
         `<small style="color:#15803d;font-weight:700">✅ Within ${TARGET} h: ${pc(s.pct)} (${s.c - s.late})</small><small style="color:#b91c1c;font-weight:700">⏰ Over ${TARGET} h: ${pc(s.pct == null ? null : 100 - s.pct)} (${s.late})</small></div>`; }).join("") +
-      (() => { const s = stats(all); return `<div><small>Left out</small><b>${s.x5 + s.xdn + s.xs}</b><small>after 5 PM ${s.x5} · debit note ${s.xdn} · 2nd slip ${s.xs}</small></div>`; })() + `</div>`;
+      (() => { const s = stats(all); return `<div><small>Left out</small><b>${s.x5 + s.xdn + s.xs + s.xy}</b><small>after 5 PM ${s.x5} · debit note ${s.xdn} · 2nd slip ${s.xs}${s.xy ? " · yard full " + s.xy : ""}</small></div>`; })() + `</div>`;
     const td = v => `<td style="text-align:right">${v}</td>`;
-    const row = (label, mat, s, bold) => `<tr${bold ? ' style="font-weight:700"' : ""}><th>${label}</th><td>${esc(mat)}</td>${td(s.c + " / " + s.n)}${td(s.x5)}${td(s.xdn)}${td(s.xs)}${td(`<b>${hm(s.avg)}</b>`)}${td(s.c - s.late)}${td(`<b style="color:#15803d">${pc(s.pct)}</b>`)}${td(s.late)}${td(`<b style="color:#b91c1c">${pc(s.pct == null ? null : 100 - s.pct)}</b>`)}</tr>`;
+    const row = (label, mat, s, bold) => `<tr${bold ? ' style="font-weight:700"' : ""}><th>${label}</th><td>${esc(mat)}</td>${td(s.c + " / " + s.n)}${td(s.x5)}${td(s.xdn)}${td(s.xs)}${td(s.xy)}${td(`<b>${hm(s.avg)}</b>`)}${td(s.c - s.late)}${td(`<b style="color:#15803d">${pc(s.pct)}</b>`)}${td(s.late)}${td(`<b style="color:#b91c1c">${pc(s.pct == null ? null : 100 - s.pct)}</b>`)}</tr>`;
     let body = "";
     const both = (label, list, bold) => row(label, BOTH, stats(list)).replace("<tr>", '<tr style="background:rgba(234,88,12,.08);font-weight:700">');
     months.forEach(mk => { mats.forEach((m, i) => { body += row(i ? "" : mLabel(mk), m, stats(all.filter(r => r.mk === mk && r.mat === m))); });
       if (BOTH) body += both("", all.filter(r => r.mk === mk)); });
     mats.forEach((m, i) => { body += row(i ? "" : "Total", m, stats(all.filter(r => r.mat === m)), true); });
     if (BOTH) body += both("", all);
-    $("tatTable").innerHTML = `<table class="matrixTable"><thead><tr><th>Month</th><th>Material</th><th>Counted / all</th><th>After 5 PM</th><th>Debit note</th><th>2nd slip</th><th>Avg TAT (h:mm)</th><th>Within ${TARGET} h</th><th>% within</th><th>Over ${TARGET} h</th><th>% over</th></tr></thead><tbody>${body}</tbody></table>`;
+    $("tatTable").innerHTML = `<table class="matrixTable"><thead><tr><th>Month</th><th>Material</th><th>Counted / all</th><th>After 5 PM</th><th>Debit note</th><th>2nd slip</th><th>Yard full</th><th>Avg TAT (h:mm)</th><th>Within ${TARGET} h</th><th>% within</th><th>Over ${TARGET} h</th><th>% over</th></tr></thead><tbody>${body}</tbody></table>`;
     const ms = $("tatMonth"), mt = $("tatMat"), keepM = ms.value, keepT = mt.value;
     ms.innerHTML = `<option value="">All months</option>` + months.map(mk => `<option value="${mk}">${mLabel(mk)}</option>`).join("");
     mt.innerHTML = `<option value="">Lumps + Fines</option>` + mats.map(m => `<option>${esc(m)}</option>`).join("");
     if ([...ms.options].some(o => o.value === keepM)) ms.value = keepM; if ([...mt.options].some(o => o.value === keepT)) mt.value = keepT;
     lists();
+    if (S.yard) yardShow();
   }
   function lists() {
     const all = S.all || [], m = $("tatMonth").value, t = $("tatMat").value;
@@ -223,6 +247,16 @@
     } catch (e) { st("err", "Upload: " + (e && e.message || e)); }
   });
   $("tatRefresh").addEventListener("click", () => open(true));
+  $("tatYardAdd").addEventListener("click", async () => {
+    const d = $("tatYardDate").value; if (!d) return;
+    try { await yardLoad(); if (!S.yard.includes(d)) { S.yard = S.yard.concat(d).sort(); await yardSave(); } $("tatYardDate").value = ""; if (S.rows) render(classify(S.rows, S.dn || [])); yardShow(); }
+    catch (e) { st("err", "Yard full day: " + (e && e.message || e)); }
+  });
+  $("tatYardList").addEventListener("click", async ev => {
+    const b = ev.target.closest("[data-yarddel]"); if (!b) return;
+    try { S.yard = S.yard.filter(x => x !== b.dataset.yarddel); await yardSave(); if (S.rows) render(classify(S.rows, S.dn || [])); yardShow(); }
+    catch (e) { st("err", "Yard full day: " + (e && e.message || e)); }
+  });
   $("tatMonth").addEventListener("change", lists);
   $("tatMat").addEventListener("change", lists);
   document.querySelectorAll('[data-subreport="tat"]').forEach(b => b.addEventListener("click", () => open(false)));
