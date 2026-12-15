@@ -23,7 +23,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.07.1";
+  const VERSION = "2026.12.15.1";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -460,6 +460,25 @@
       catch (e) { if (t || !/Timed out waiting for lookup (rows|panel)/.test(e.message)) throw e; await closeLov(); await sleep(2000); await activate(tr); }
     }
   }
+  // 15-Dec-2026: the godown search (🔍) of a line gave the ERP's own "Failed GD_CHK_FOR_ATTR : Not validated (proc error)
+  // ... ORA-01007" - typing the godown code into the cell and pressing Enter goes through (found by the user). So the code is
+  // typed + Enter first; the search only if that did not take. true when the line shows the godown.
+  async function godownTyped(tr, code) {
+    await activate(tr); if (lov()) await closeLov();
+    const has = () => cell(tr, "GODOWN_CODE") && cell(tr, "GODOWN_CODE").value.trim().toUpperCase() === code;
+    for (const id of ["GODOWN_CODE", "GODOWN_NAME"]) {
+      const inp = cell(tr, id); if (!inp || inp.readOnly || inp.disabled) continue;
+      mouse(inp, "click"); mouse(inp, "dblclick"); await sleep(300);
+      inp.focus(); setIn.call(inp, code); inp.dispatchEvent(new Event("input", { bubbles: true }));
+      keyEv(inp, "Enter"); inp.dispatchEvent(new Event("change", { bubbles: true }));
+      const r = await waitFor(() => { const a = alertBox(); if (a && a.kind === "err") return "err"; if (lov()) return "lov"; return has() ? "ok" : null; }, 7000, "godown").catch(() => null);
+      dbg("godown typed in " + id + ": " + r);
+      if (r === "ok") { await sleep(400); return true; }
+      if (r === "err") { const a = alertBox(); if (a) await closeAlert(a); }
+      if (r === "lov") { try { await pickLov("Godown Code", code); if (has()) return true; } catch (e) { if (lov()) await closeLov(); } }
+    }
+    return has();
+  }
   async function editCell(inp, v) {   // grid cells only take typing after a double-click
     const tr = inp.closest("tr"); if (tr && cell(tr, "SLNO")) await activate(tr);
     mouse(inp, "click"); mouse(inp, "dblclick"); await sleep(300); await typeInto(inp, v);
@@ -481,7 +500,7 @@
     if (!copied) {
       await cellLov(tr, "ITEM_NAME", "Item Code", l.code); dbg("item");
       if (cell(tr, "ITEM_CODE").value.trim() !== l.code) throw new Error(`item ${l.code} not set`);
-      await cellLov(tr, "GODOWN_NAME", "Godown Code", "SMS2"); dbg("godown");
+      if (!(await godownTyped(tr, "SMS2"))) await cellLov(tr, "GODOWN_NAME", "Godown Code", "SMS2"); dbg("godown");
     } else if (cell(tr, "ITEM_CODE").value.trim() !== l.code) throw new Error(`the copied row has item ${cell(tr, "ITEM_CODE").value.trim()}, not ${l.code}`);
     await editCell(cell(tr, "BATCHNO"), l.batch);
     await editCell(cell(tr, "REF_SLNO"), l.ref);
@@ -1977,7 +1996,7 @@
   async function m2mRecvLine(fr, tr, l) {
     await cellLov(tr, "ITEM_NAME", "Item Code", l.rcode); await sleep(800); await m2mSettle();
     if (colTxt(fr, tr, "Item Code").toUpperCase() !== l.rcode) throw new Error(`received item shows "${colTxt(fr, tr, "Item Code")}" instead of ${l.rcode}`);
-    await cellLov(tr, "GODOWN_NAME", "Godown Code", M2M.to); await m2mSettle();
+    if (!(await godownTyped(tr, M2M.to))) await cellLov(tr, "GODOWN_NAME", "Godown Code", M2M.to); await m2mSettle();
     if (!m2mVal(tr, "DIV_CODE")) { await cellLov(tr, "DIV_NAME", "Division Code", "SM"); await m2mSettle(); }   // BLRM leaves it empty; the list has only SM
     await cellLov(tr, "DEPT_NAME", "Department Code", M2M.dept); await m2mSettle();
     await cellLov(tr, "COST_NAME", "Cost Code", M2M.cost); await m2mSettle();
