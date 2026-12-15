@@ -320,6 +320,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "⏱️ TAT: vehicles that came in before 8 AM are left out too (with those after 5 PM)",
   "📥 WhatsApp auto sync: in the Strip Mill group, a report of yesterday or earlier that comes after 11:00 is not synced (a mistake / resend) - each one is listed in the bell 🔔; 📥 Fetch by hand is not stopped",
   "⏱️ TAT: no upload any more - the TAT Excel is read straight from the laptop (OneDrive Desktop, newest file named TAT…)",
   "⏱️ TAT: ⬇️ Excel / 📄 PDF of the whole report - month-wise summary and every vehicle with its remark; reason now reads \"Yard full / vehicle breakdown\"",

@@ -2,7 +2,7 @@
    Turn-around time of the sponge iron Lumps / Fines vehicles: weighbridge In → Out ("Time Diff" of the weighbridge
    Excel the user uploads - one sheet per material, e.g. "Lumps." and "Fines."). Target 7 hours.
    Left out of the TAT:
-   - a vehicle in after 5 PM (its testing is done the next day),
+   - a vehicle in after 5 PM or before 8 AM (its testing is done in the day shift / the next day),
    - a vehicle with a debit note (SI Debit Note file - late because of the complaint): same invoice (Challan No = Invoice No),
      or the same truck no. with the invoice date = the challan date / 0-5 days before it came in,
    - a 2nd slip of a truck (In → Out under 30 minutes, e.g. 5.5 MT + 35.14 MT of one load).
@@ -13,7 +13,7 @@
   const DIR = AOP_ROOT.replace(/\/AOP$/, "/TAT");
   const YB = "Yard full / vehicle breakdown";   // the reason for the yard rule (hours, or a 🚧 day)
   let YARD_H = 12;   // vehicles over this many hours = yard full; set with the − / + buttons, saved with the yard full days
-  const TARGET = 7, LATE_IN_HOUR = 17, SLIP_MIN_H = 0.5, DN_DAYS = 5;
+  const TARGET = 7, LATE_IN_HOUR = 17, EARLY_IN_HOUR = 8, SLIP_MIN_H = 0.5, DN_DAYS = 5;
   const MON = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
   const MONN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const S = { name: "", at: null, rows: null, dn: null, dnErr: "", yard: null };
@@ -184,7 +184,7 @@
       const dnl = A.hit.get(r);
       if (dnl) why = "Debit note";
       else if (r.tat != null && r.tat < SLIP_MIN_H) why = "2nd slip";
-      else if (r.inH != null && r.inH >= LATE_IN_HOUR) why = "In after 5 PM";
+      else if (r.inH != null && (r.inH >= LATE_IN_HOUR || r.inH < EARLY_IN_HOUR)) why = "In 5 PM - 8 AM";
       else if (r.tat == null) why = "No time";
       else if (r.tat > YARD_H) why = YB;
       return Object.assign({}, r, { why, dnInv: dnl ? dnl.invRaw : "", mk: r.inIso.slice(0, 7) });
@@ -196,7 +196,7 @@
     const c = list.filter(r => !r.why), late = c.filter(r => r.tat > TARGET);
     const ex = k => list.filter(r => r.why === k).length;
     return { n: list.length, c: c.length, avg: c.length ? c.reduce((s, r) => s + r.tat, 0) / c.length : null, late: late.length,
-      pct: c.length ? (c.length - late.length) / c.length * 100 : null, x5: ex("In after 5 PM"), xdn: ex("Debit note"), xs: ex("2nd slip") + ex("No time"), xy: ex(YB) };
+      pct: c.length ? (c.length - late.length) / c.length * 100 : null, x5: ex("In 5 PM - 8 AM"), xdn: ex("Debit note"), xs: ex("2nd slip") + ex("No time"), xy: ex(YB) };
   }
   function render(all) {
     S.all = all;
@@ -206,7 +206,7 @@
     $("tatSum").innerHTML = `<div class="aovSum cvpSum">` + (BOTH ? [BOTH] : []).concat(mats).map(m => { const s = stats(m === BOTH ? all : all.filter(r => r.mat === m));
       return `<div><small>${esc(m)} · ${s.c} of ${s.n} vehicles counted</small><b>${hm(s.avg)} h</b><small>avg TAT</small>` +
         `<small style="color:#15803d;font-weight:700">✅ Within ${TARGET} h: ${pc(s.pct)} (${s.c - s.late})</small><small style="color:#b91c1c;font-weight:700">⏰ Over ${TARGET} h: ${pc(s.pct == null ? null : 100 - s.pct)} (${s.late})</small></div>`; }).join("") +
-      (() => { const s = stats(all); return `<div><small>Left out</small><b>${s.x5 + s.xdn + s.xs + s.xy}</b><small>after 5 PM ${s.x5} · debit note ${s.xdn} · 2nd slip ${s.xs}${s.xy ? " · yard full / breakdown " + s.xy : ""}</small><small>Yard full / vehicle breakdown = every vehicle over ${YARD_H} h</small></div>`; })() + `</div>`;
+      (() => { const s = stats(all); return `<div><small>Left out</small><b>${s.x5 + s.xdn + s.xs + s.xy}</b><small>in 5 PM - 8 AM ${s.x5} · debit note ${s.xdn} · 2nd slip ${s.xs}${s.xy ? " · yard full / breakdown " + s.xy : ""}</small><small>Yard full / vehicle breakdown = every vehicle over ${YARD_H} h</small></div>`; })() + `</div>`;
     const td = v => `<td style="text-align:right">${v}</td>`;
     const row = (label, mat, s, bold) => `<tr${bold ? ' style="font-weight:700"' : ""}><th>${label}</th><td>${esc(mat)}</td>${td(s.c + " / " + s.n)}${td(s.x5)}${td(s.xdn)}${td(s.xs)}${td(s.xy)}${td(`<b>${hm(s.avg)}</b>`)}${td(s.c - s.late)}${td(`<b style="color:#15803d">${pc(s.pct)}</b>`)}${td(s.late)}${td(`<b style="color:#b91c1c">${pc(s.pct == null ? null : 100 - s.pct)}</b>`)}</tr>`;
     let body = "";
@@ -215,7 +215,7 @@
       if (BOTH) body += both("", all.filter(r => r.mk === mk)); });
     mats.forEach((m, i) => { body += row(i ? "" : "Total", m, stats(all.filter(r => r.mat === m)), true); });
     if (BOTH) body += both("", all);
-    $("tatTable").innerHTML = `<table class="matrixTable"><thead><tr><th>Month</th><th>Material</th><th>Counted / all</th><th>After 5 PM</th><th>Debit note</th><th>2nd slip</th><th>Yard full / breakdown</th><th>Avg TAT (h:mm)</th><th>Within ${TARGET} h</th><th>% within</th><th>Over ${TARGET} h</th><th>% over</th></tr></thead><tbody>${body}</tbody></table>`;
+    $("tatTable").innerHTML = `<table class="matrixTable"><thead><tr><th>Month</th><th>Material</th><th>Counted / all</th><th>In 5 PM - 8 AM</th><th>Debit note</th><th>2nd slip</th><th>Yard full / breakdown</th><th>Avg TAT (h:mm)</th><th>Within ${TARGET} h</th><th>% within</th><th>Over ${TARGET} h</th><th>% over</th></tr></thead><tbody>${body}</tbody></table>`;
     const ms = $("tatMonth"), mt = $("tatMat"), keepM = ms.value, keepT = mt.value;
     ms.innerHTML = `<option value="">All months</option>` + months.map(mk => `<option value="${mk}">${mLabel(mk)}</option>`).join("");
     mt.innerHTML = `<option value="">Lumps + Fines</option>` + mats.map(m => `<option>${esc(m)}</option>`).join("");
@@ -237,7 +237,7 @@
 
   /* ---------- ⬇️ the whole report: Excel / PDF, every vehicle with its remark ---------- */
   const REMARK = {
-    "In after 5 PM": "Out of TAT - came in after 5 PM, tested next day",
+    "In 5 PM - 8 AM": "Out of TAT - came in after 5 PM / before 8 AM",
     "Debit note": "Out of TAT - debit note (complaint)",
     "2nd slip": "Out of TAT - 2nd slip of the same load",
     "No time": "Out of TAT - no out time",
@@ -259,12 +259,12 @@
       if (BOTH) sum.push(line("", BOTH, stats(all.filter(r => r.mk === mk)))); });
     mats.forEach((m, i) => sum.push(line(i ? "" : "Total", m, stats(all.filter(r => r.mat === m)))));
     if (BOTH) sum.push(line("", BOTH, stats(all)));
-    const head = ["Month", "Material", "All vehicles", "In after 5 PM", "Debit note", "2nd slip", "Yard full / breakdown", "Counted", "Avg TAT (h:mm)", `Within ${TARGET} h`, "% within", `Over ${TARGET} h`, "% over"];
+    const head = ["Month", "Material", "All vehicles", "In 5 PM - 8 AM", "Debit note", "2nd slip", "Yard full / breakdown", "Counted", "Avg TAT (h:mm)", `Within ${TARGET} h`, "% within", `Over ${TARGET} h`, "% over"];
     const vhead = ["S.No", "In date", "In time", "Out date", "Out time", "Material", "Wslip No", "Truck No", "Party", "Challan No", "TAT (h:mm)", "In TAT", "Remarks"];
     const veh = all.map((r, i) => [i + 1, dmy(r.inIso), tod(r.inH), dmy(r.outIso), tod(r.outH), r.mat, r.slip, r.truck, r.party, r.chal, hm(r.tat), r.why ? "No" : "Yes", remarkOf(r)]);
     const range = mLabel(months[0]) + (months.length > 1 ? " to " + mLabel(months[months.length - 1]) : "");
     const notes = [`Target ${TARGET} h (weighbridge In to Out).`,
-      "Out of TAT: vehicles in after 5 PM (tested next day), debit note vehicles (late because of the complaint), 2nd slip of a load (under 30 min),",
+      "Out of TAT: vehicles in after 5 PM or before 8 AM, debit note vehicles (late because of the complaint), 2nd slip of a load (under 30 min),",
       `and yard full / vehicle breakdown: every vehicle over ${YARD_H} h` + ".",
       "% within / % over are of the counted vehicles only."];
     return { head, sum, vhead, veh, range, notes, file: `TAT_Report_${range.replace(/\s+/g, "_")}` };
