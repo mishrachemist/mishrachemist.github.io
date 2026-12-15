@@ -244,6 +244,12 @@ async function pageJpgs({ b64, max }) {
         }
       }
     } catch (e) {}
+    // a very wide, short picture is cut at both sides in the Telegram chat: white above / below up to 2.3 : 1
+    if (out.width / out.height > 2.3) {
+      const p2 = document.createElement("canvas"); p2.width = out.width; p2.height = Math.ceil(out.width / 2.3);
+      const q = p2.getContext("2d"); q.fillStyle = "#fff"; q.fillRect(0, 0, p2.width, p2.height);
+      q.drawImage(out, 0, Math.round((p2.height - out.height) / 2)); out = p2;
+    }
     jpgs.push(out.toDataURL("image/jpeg", 0.9).split(",").pop());
   }
   return { pages: pdf.numPages, jpgs };
