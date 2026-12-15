@@ -140,21 +140,15 @@
     const token = await getToken();
     const r = await fetch(`${YARD}:/content`, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
     const j = r.ok ? await r.json().catch(() => ({})) : {};
-    S.yard = (j.days || []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+    S.yard = [];   // the 🚧 yard full days list was taken out (15-Dec-2026) - only the hours rule is left
     if (+j.hours > TARGET) YARD_H = +j.hours;
     $("tatYardH").value = YARD_H;
-    yardShow(); return S.yard;
+    return S.yard;
   }
   async function yardSave() {
     const token = await getToken();
     const r = await fetch(`${YARD}:/content`, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ days: S.yard, hours: YARD_H, at: new Date().toISOString() }) });
     if (!r.ok) throw new Error("not saved (" + r.status + ")");
-  }
-  function yardShow() {
-    const y = S.yard || [], all = S.all || [];
-    $("tatYardCnt").textContent = y.length ? `(${y.length} day${y.length > 1 ? "s" : ""})` : "";
-    $("tatYardList").innerHTML = y.map(d => { const n = all.filter(r => r.yd && r.inIso === d).length;
-      return `<span class="aovNote" style="border:1px solid #ccc;border-radius:14px;padding:3px 8px">${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)} · ${n} vehicle(s) <button type="button" data-yarddel="${d}" style="border:0;background:none;color:#b91c1c;font-weight:700">✕</button></span>`; }).join("");
   }
 
   /* ---------- open + show ---------- */
@@ -185,15 +179,14 @@
   function classify(rows, dn) {
     const A = dnAssign(rows, dn); S.dnMiss = A.miss; S.dnHit = A.hit.size;
     return rows.map(r => {
-      let why = "", yd = false;
+      let why = "";
       const dnl = A.hit.get(r);
       if (dnl) why = "Debit note";
       else if (r.tat != null && r.tat < SLIP_MIN_H) why = "2nd slip";
       else if (r.inH != null && r.inH >= LATE_IN_HOUR) why = "In after 5 PM";
       else if (r.tat == null) why = "No time";
       else if (r.tat > YARD_H) why = YB;
-      else if (r.tat > TARGET && S.yard && S.yard.includes(r.inIso)) { why = YB; yd = true; }
-      return Object.assign({}, r, { why, yd, dnInv: dnl ? dnl.invRaw : "", mk: r.inIso.slice(0, 7) });
+      return Object.assign({}, r, { why, dnInv: dnl ? dnl.invRaw : "", mk: r.inIso.slice(0, 7) });
     }).sort((a, b) => a.inIso.localeCompare(b.inIso) || (a.inH || 0) - (b.inH || 0));
   }
   const pc = v => v == null ? "-" : (Math.round(v * 10) / 10) + "%";
@@ -212,7 +205,7 @@
     $("tatSum").innerHTML = `<div class="aovSum cvpSum">` + (BOTH ? [BOTH] : []).concat(mats).map(m => { const s = stats(m === BOTH ? all : all.filter(r => r.mat === m));
       return `<div><small>${esc(m)} · ${s.c} of ${s.n} vehicles counted</small><b>${hm(s.avg)} h</b><small>avg TAT</small>` +
         `<small style="color:#15803d;font-weight:700">✅ Within ${TARGET} h: ${pc(s.pct)} (${s.c - s.late})</small><small style="color:#b91c1c;font-weight:700">⏰ Over ${TARGET} h: ${pc(s.pct == null ? null : 100 - s.pct)} (${s.late})</small></div>`; }).join("") +
-      (() => { const s = stats(all); return `<div><small>Left out</small><b>${s.x5 + s.xdn + s.xs + s.xy}</b><small>after 5 PM ${s.x5} · debit note ${s.xdn} · 2nd slip ${s.xs}${s.xy ? " · yard full / breakdown " + s.xy : ""}</small><small>Yard full / vehicle breakdown = every vehicle over ${YARD_H} h${S.yard && S.yard.length ? " + over " + TARGET + " h on the 🚧 days" : ""}</small></div>`; })() + `</div>`;
+      (() => { const s = stats(all); return `<div><small>Left out</small><b>${s.x5 + s.xdn + s.xs + s.xy}</b><small>after 5 PM ${s.x5} · debit note ${s.xdn} · 2nd slip ${s.xs}${s.xy ? " · yard full / breakdown " + s.xy : ""}</small><small>Yard full / vehicle breakdown = every vehicle over ${YARD_H} h</small></div>`; })() + `</div>`;
     const td = v => `<td style="text-align:right">${v}</td>`;
     const row = (label, mat, s, bold) => `<tr${bold ? ' style="font-weight:700"' : ""}><th>${label}</th><td>${esc(mat)}</td>${td(s.c + " / " + s.n)}${td(s.x5)}${td(s.xdn)}${td(s.xs)}${td(s.xy)}${td(`<b>${hm(s.avg)}</b>`)}${td(s.c - s.late)}${td(`<b style="color:#15803d">${pc(s.pct)}</b>`)}${td(s.late)}${td(`<b style="color:#b91c1c">${pc(s.pct == null ? null : 100 - s.pct)}</b>`)}</tr>`;
     let body = "";
@@ -227,7 +220,6 @@
     mt.innerHTML = `<option value="">Lumps + Fines</option>` + mats.map(m => `<option>${esc(m)}</option>`).join("");
     if ([...ms.options].some(o => o.value === keepM)) ms.value = keepM; if ([...mt.options].some(o => o.value === keepT)) mt.value = keepT;
     lists();
-    if (S.yard) yardShow();
   }
   function lists() {
     const all = S.all || [], m = $("tatMonth").value, t = $("tatMat").value;
@@ -251,7 +243,7 @@
   };
   REMARK[YB] = "Out of TAT - yard full / vehicle breakdown";
   function remarkOf(r) {
-    if (r.why) return REMARK[r.why] + (r.why === "Debit note" && r.dnInv ? ` (Inv ${r.dnInv})` : "") + (r.yd ? " (yard full day)" : "");
+    if (r.why) return REMARK[r.why] + (r.why === "Debit note" && r.dnInv ? ` (Inv ${r.dnInv})` : "");
     return r.tat > TARGET ? `Late - over ${TARGET} h` : `Within ${TARGET} h`;
   }
   const tod = h => { const t = hm(h); return /^\d:/.test(t) ? "0" + t : t; };   // time of day as 07:33
@@ -272,7 +264,7 @@
     const range = mLabel(months[0]) + (months.length > 1 ? " to " + mLabel(months[months.length - 1]) : "");
     const notes = [`Target ${TARGET} h (weighbridge In to Out).`,
       "Out of TAT: vehicles in after 5 PM (tested next day), debit note vehicles (late because of the complaint), 2nd slip of a load (under 30 min),",
-      `and yard full / vehicle breakdown: every vehicle over ${YARD_H} h` + (S.yard && S.yard.length ? `, and over ${TARGET} h on ${S.yard.map(dmy).join(", ")}` : "") + ".",
+      `and yard full / vehicle breakdown: every vehicle over ${YARD_H} h` + ".",
       "% within / % over are of the counted vehicles only."];
     return { head, sum, vhead, veh, range, notes, file: `TAT_Report_${range.replace(/\s+/g, "_")}` };
   }
@@ -341,11 +333,6 @@
     } catch (e) { st("err", "Upload: " + (e && e.message || e)); }
   });
   $("tatRefresh").addEventListener("click", () => open(true));
-  $("tatYardAdd").addEventListener("click", async () => {
-    const d = $("tatYardDate").value; if (!d) return;
-    try { await yardLoad(); if (!S.yard.includes(d)) { S.yard = S.yard.concat(d).sort(); await yardSave(); } $("tatYardDate").value = ""; if (S.rows) render(classify(S.rows, S.dn || [])); yardShow(); }
-    catch (e) { st("err", "Yard full day: " + (e && e.message || e)); }
-  });
   let yardHTimer = 0;
   function yardHSet(v) {
     v = Math.round(Math.min(72, Math.max(TARGET + 1, +v || 12)) * 2) / 2;
@@ -361,11 +348,6 @@
   $("tatYardHMinus").addEventListener("click", () => yardHSet(YARD_H - 1));
   $("tatYardHPlus").addEventListener("click", () => yardHSet(YARD_H + 1));
   $("tatYardH").addEventListener("change", () => yardHSet($("tatYardH").value));
-  $("tatYardList").addEventListener("click", async ev => {
-    const b = ev.target.closest("[data-yarddel]"); if (!b) return;
-    try { S.yard = S.yard.filter(x => x !== b.dataset.yarddel); await yardSave(); if (S.rows) render(classify(S.rows, S.dn || [])); yardShow(); }
-    catch (e) { st("err", "Yard full day: " + (e && e.message || e)); }
-  });
   $("tatMonth").addEventListener("change", lists);
   $("tatMat").addEventListener("change", lists);
   document.querySelectorAll('[data-subreport="tat"]').forEach(b => b.addEventListener("click", () => open(false)));
