@@ -320,7 +320,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
-  "⏱️ TAT: % of counted vehicles unloaded within 7 h and over 7 h - in the summary and month-wise",
+  "⏱️ TAT: Lumps + Fines together - % of counted vehicles unloaded within 7 h and over 7 h, in the summary and each month",
   "⏱️ Reports → TAT: upload the weighbridge Excel (Lumps / Fines) - month-wise average In → Out time against the 7 h target and the late vehicles; vehicles in after 5 PM, with a debit note, or a 2nd slip are left out",
   "📊 AOP vs Indent: the balance PDF is now two - 📄 Indent balance (AOP - indented) and 📄 Requisition balance (AOP - issued)",
   "🔔 Android app: WhatsApp sync notifications can now come at once through Google Firebase (once it is set up), instead of the 15-minute check; ☰ → Settings → Check for app update",
