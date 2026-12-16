@@ -320,6 +320,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "⏱️ TAT: vehicles in 5 PM - 8 AM are counted again - their TAT starts at 8 AM",
   "⏱️ TAT: yard full / vehicle breakdown back - vehicles over 15 h left out (− / + to change the hours)",
   "⏱️ TAT: vehicles that came in before 8 AM are left out too (with those after 5 PM)",
   "📥 WhatsApp auto sync: in the Strip Mill group, a report of yesterday or earlier that comes after 11:00 is not synced (a mistake / resend) - each one is listed in the bell 🔔; 📥 Fetch by hand is not stopped",

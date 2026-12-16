@@ -2,7 +2,8 @@
    Turn-around time of the sponge iron Lumps / Fines vehicles: weighbridge In → Out ("Time Diff" of the weighbridge
    Excel the user uploads - one sheet per material, e.g. "Lumps." and "Fines."). Target 7 hours.
    Left out of the TAT:
-   - a vehicle in after 5 PM or before 8 AM (its testing is done in the day shift / the next day),
+   - (16-Dec-2026) a vehicle in after 5 PM or before 8 AM is NOT left out: its TAT is counted from 8 AM (the next
+     morning / the same morning), so it should be tested by 3 PM unless it has a proper reason (debit note, yard full),
    - a vehicle with a debit note (SI Debit Note file - late because of the complaint): same invoice (Challan No = Invoice No),
      or the same truck no. with the invoice date = the challan date / 0-5 days before it came in,
    - a 2nd slip of a truck (In → Out under 30 minutes, e.g. 5.5 MT + 35.14 MT of one load).
@@ -82,7 +83,7 @@
       const name = sh.value[0].name;
       const data = await graphFetch(`${wb}/worksheets('${encodeURIComponent(String(name).replace(/'/g, "''"))}')/range(address='A1:Q5000')?$select=values`, token);
       S.dn = (data.values || []).slice(1).filter(r => r && (r[4] || r[5]))
-        .map((r, i) => ({ row: i + 2, party: String(r[1] || ""), truckRaw: String(r[4] || ""), invRaw: String(r[5] || ""), truck: norm(r[4]),
+        .map((r, i) => ({ row: i + 2, party: String(r[1] || ""), truckRaw: String(r[4] || ""), invRaw: String((typeof r[5] === "number" && !Number.isInteger(r[5]) && r[6] ? r[6] : r[5]) || ""), truck: norm(r[4]),
           invs: [r[5], typeof r[6] === "string" && !dnDates(r[6]).length ? r[6] : ""].map(norm).filter(Boolean),   // F (a row typed one column out has it in G)
           dates: [r[6], r[7]].flatMap(dnDates), mail: isoOf(r[16]) }));
       S.dnErr = "";
@@ -183,11 +184,14 @@
       let why = "";
       const dnl = A.hit.get(r);
       if (dnl) why = "Debit note";
-      else if (r.tat != null && r.tat < SLIP_MIN_H) why = "2nd slip";
-      else if (r.inH != null && (r.inH >= LATE_IN_HOUR || r.inH < EARLY_IN_HOUR)) why = "In 5 PM - 8 AM";
-      else if (r.tat == null) why = "No time";
-      else if (r.tat > YARD_H) why = YB;
-      return Object.assign({}, r, { why, dnInv: dnl ? dnl.invRaw : "", mk: r.inIso.slice(0, 7) });
+      // came in 5 PM - 8 AM: the clock starts at 8 AM (weighbridge time minus the night wait)
+      const night = r.inH != null && (r.inH >= LATE_IN_HOUR || r.inH < EARLY_IN_HOUR);
+      const wait = !night ? 0 : r.inH >= LATE_IN_HOUR ? 24 - r.inH + EARLY_IN_HOUR : EARLY_IN_HOUR - r.inH;
+      const wb = r.tat, tat = wb == null ? null : Math.max(0, wb - wait);
+      if (!dnl && wb != null && wb < SLIP_MIN_H) why = "2nd slip";
+      else if (!dnl && tat == null) why = "No time";
+      else if (!dnl && tat > YARD_H) why = YB;
+      return Object.assign({}, r, { why, night, wb, tat, dnInv: dnl ? dnl.invRaw : "", mk: r.inIso.slice(0, 7) });
     }).sort((a, b) => a.inIso.localeCompare(b.inIso) || (a.inH || 0) - (b.inH || 0));
   }
   const pc = v => v == null ? "-" : (Math.round(v * 10) / 10) + "%";
@@ -196,7 +200,7 @@
     const c = list.filter(r => !r.why), late = c.filter(r => r.tat > TARGET);
     const ex = k => list.filter(r => r.why === k).length;
     return { n: list.length, c: c.length, avg: c.length ? c.reduce((s, r) => s + r.tat, 0) / c.length : null, late: late.length,
-      pct: c.length ? (c.length - late.length) / c.length * 100 : null, x5: ex("In 5 PM - 8 AM"), xdn: ex("Debit note"), xs: ex("2nd slip") + ex("No time"), xy: ex(YB) };
+      pct: c.length ? (c.length - late.length) / c.length * 100 : null, x5: c.filter(r => r.night).length, xdn: ex("Debit note"), xs: ex("2nd slip") + ex("No time"), xy: ex(YB) };
   }
   function render(all) {
     S.all = all;
@@ -206,7 +210,7 @@
     $("tatSum").innerHTML = `<div class="aovSum cvpSum">` + (BOTH ? [BOTH] : []).concat(mats).map(m => { const s = stats(m === BOTH ? all : all.filter(r => r.mat === m));
       return `<div><small>${esc(m)} · ${s.c} of ${s.n} vehicles counted</small><b>${hm(s.avg)} h</b><small>avg TAT</small>` +
         `<small style="color:#15803d;font-weight:700">✅ Within ${TARGET} h: ${pc(s.pct)} (${s.c - s.late})</small><small style="color:#b91c1c;font-weight:700">⏰ Over ${TARGET} h: ${pc(s.pct == null ? null : 100 - s.pct)} (${s.late})</small></div>`; }).join("") +
-      (() => { const s = stats(all); return `<div><small>Left out</small><b>${s.x5 + s.xdn + s.xs + s.xy}</b><small>in 5 PM - 8 AM ${s.x5} · debit note ${s.xdn} · 2nd slip ${s.xs}${s.xy ? " · yard full / breakdown " + s.xy : ""}</small><small>Yard full / vehicle breakdown = every vehicle over ${YARD_H} h</small></div>`; })() + `</div>`;
+      (() => { const s = stats(all); return `<div><small>Left out</small><b>${s.xdn + s.xs + s.xy}</b><small>debit note ${s.xdn} · 2nd slip ${s.xs}${s.xy ? " · yard full / breakdown " + s.xy : ""}</small><small>Yard full / vehicle breakdown = every vehicle over ${YARD_H} h (TAT time)</small><small>🌙 ${s.x5} night vehicle(s) (in 5 PM - 8 AM) counted from 8 AM</small></div>`; })() + `</div>`;
     const td = v => `<td style="text-align:right">${v}</td>`;
     const row = (label, mat, s, bold) => `<tr${bold ? ' style="font-weight:700"' : ""}><th>${label}</th><td>${esc(mat)}</td>${td(s.c + " / " + s.n)}${td(s.x5)}${td(s.xdn)}${td(s.xs)}${td(s.xy)}${td(`<b>${hm(s.avg)}</b>`)}${td(s.c - s.late)}${td(`<b style="color:#15803d">${pc(s.pct)}</b>`)}${td(s.late)}${td(`<b style="color:#b91c1c">${pc(s.pct == null ? null : 100 - s.pct)}</b>`)}</tr>`;
     let body = "";
@@ -215,7 +219,7 @@
       if (BOTH) body += both("", all.filter(r => r.mk === mk)); });
     mats.forEach((m, i) => { body += row(i ? "" : "Total", m, stats(all.filter(r => r.mat === m)), true); });
     if (BOTH) body += both("", all);
-    $("tatTable").innerHTML = `<table class="matrixTable"><thead><tr><th>Month</th><th>Material</th><th>Counted / all</th><th>In 5 PM - 8 AM</th><th>Debit note</th><th>2nd slip</th><th>Yard full / breakdown</th><th>Avg TAT (h:mm)</th><th>Within ${TARGET} h</th><th>% within</th><th>Over ${TARGET} h</th><th>% over</th></tr></thead><tbody>${body}</tbody></table>`;
+    $("tatTable").innerHTML = `<table class="matrixTable"><thead><tr><th>Month</th><th>Material</th><th>Counted / all</th><th>🌙 Night in (from 8 AM)</th><th>Debit note</th><th>2nd slip</th><th>Yard full / breakdown</th><th>Avg TAT (h:mm)</th><th>Within ${TARGET} h</th><th>% within</th><th>Over ${TARGET} h</th><th>% over</th></tr></thead><tbody>${body}</tbody></table>`;
     const ms = $("tatMonth"), mt = $("tatMat"), keepM = ms.value, keepT = mt.value;
     ms.innerHTML = `<option value="">All months</option>` + months.map(mk => `<option value="${mk}">${mLabel(mk)}</option>`).join("");
     mt.innerHTML = `<option value="">Lumps + Fines</option>` + mats.map(m => `<option>${esc(m)}</option>`).join("");
@@ -226,7 +230,7 @@
     const all = S.all || [], m = $("tatMonth").value, t = $("tatMat").value;
     const pick = all.filter(r => (!m || r.mk === m) && (!t || r.mat === t));
     const dt = r => r.inIso.slice(8, 10) + "-" + r.inIso.slice(5, 7) + "-" + r.inIso.slice(2, 4);
-    const line = (r, last) => `<tr><td>${dt(r)}</td><td>${esc(r.mat)}</td><td>${esc(r.truck)}</td><td title="${esc(r.party)}">${esc(r.party.length > 24 ? r.party.slice(0, 22) + "…" : r.party)}</td><td>${hm(r.inH)}</td><td>${r.outIso ? r.outIso.slice(8, 10) + "-" + r.outIso.slice(5, 7) + " " + hm(r.outH) : "-"}</td><td style="text-align:right"><b>${hm(r.tat)}</b></td>${last}</tr>`;
+    const line = (r, last) => `<tr><td>${dt(r)}</td><td>${esc(r.mat)}</td><td>${esc(r.truck)}</td><td title="${esc(r.party)}">${esc(r.party.length > 24 ? r.party.slice(0, 22) + "…" : r.party)}</td><td>${r.night ? "🌙 " : ""}${hm(r.inH)}</td><td>${r.outIso ? r.outIso.slice(8, 10) + "-" + r.outIso.slice(5, 7) + " " + hm(r.outH) : "-"}</td><td style="text-align:right"><b>${hm(r.tat)}</b></td>${last}</tr>`;
     const late = pick.filter(r => !r.why && r.tat > TARGET).sort((a, b) => b.tat - a.tat);
     $("tatLate").innerHTML = late.length ? `<div class="aovNote">${late.length} vehicle(s) over ${TARGET} h</div><table class="matrixTable tatList"><thead><tr><th>In date</th><th>Material</th><th>Truck</th><th>Party</th><th>In</th><th>Out</th><th>TAT</th></tr></thead><tbody>` +
       late.map(r => line(r, "")).join("") + `</tbody></table>` : `<div class="aovNote">No vehicle over ${TARGET} h.</div>`;
@@ -237,7 +241,6 @@
 
   /* ---------- ⬇️ the whole report: Excel / PDF, every vehicle with its remark ---------- */
   const REMARK = {
-    "In 5 PM - 8 AM": "Out of TAT - came in after 5 PM / before 8 AM",
     "Debit note": "Out of TAT - debit note (complaint)",
     "2nd slip": "Out of TAT - 2nd slip of the same load",
     "No time": "Out of TAT - no out time",
@@ -245,7 +248,7 @@
   REMARK[YB] = "Out of TAT - yard full / vehicle breakdown";
   function remarkOf(r) {
     if (r.why) return REMARK[r.why] + (r.why === "Debit note" && r.dnInv ? ` (Inv ${r.dnInv})` : "");
-    return r.tat > TARGET ? `Late - over ${TARGET} h` : `Within ${TARGET} h`;
+    return (r.tat > TARGET ? `Late - over ${TARGET} h` : `Within ${TARGET} h`) + (r.night ? " (from 8 AM)" : "");
   }
   const tod = h => { const t = hm(h); return /^\d:/.test(t) ? "0" + t : t; };   // time of day as 07:33
   const dmy = iso => iso ? iso.slice(8, 10) + "-" + iso.slice(5, 7) + "-" + iso.slice(0, 4) : "";
@@ -259,13 +262,13 @@
       if (BOTH) sum.push(line("", BOTH, stats(all.filter(r => r.mk === mk)))); });
     mats.forEach((m, i) => sum.push(line(i ? "" : "Total", m, stats(all.filter(r => r.mat === m)))));
     if (BOTH) sum.push(line("", BOTH, stats(all)));
-    const head = ["Month", "Material", "All vehicles", "In 5 PM - 8 AM", "Debit note", "2nd slip", "Yard full / breakdown", "Counted", "Avg TAT (h:mm)", `Within ${TARGET} h`, "% within", `Over ${TARGET} h`, "% over"];
-    const vhead = ["S.No", "In date", "In time", "Out date", "Out time", "Material", "Wslip No", "Truck No", "Party", "Challan No", "TAT (h:mm)", "In TAT", "Remarks"];
-    const veh = all.map((r, i) => [i + 1, dmy(r.inIso), tod(r.inH), dmy(r.outIso), tod(r.outH), r.mat, r.slip, r.truck, r.party, r.chal, hm(r.tat), r.why ? "No" : "Yes", remarkOf(r)]);
+    const head = ["Month", "Material", "All vehicles", "Night in (TAT from 8 AM)", "Debit note", "2nd slip", "Yard full / breakdown", "Counted", "Avg TAT (h:mm)", `Within ${TARGET} h`, "% within", `Over ${TARGET} h`, "% over"];
+    const vhead = ["S.No", "In date", "In time", "Out date", "Out time", "Material", "Wslip No", "Truck No", "Party", "Challan No", "WB time", "TAT (h:mm)", "In TAT", "Remarks"];
+    const veh = all.map((r, i) => [i + 1, dmy(r.inIso), tod(r.inH), dmy(r.outIso), tod(r.outH), r.mat, r.slip, r.truck, r.party, r.chal, hm(r.wb), hm(r.tat), r.why ? "No" : "Yes", remarkOf(r)]);
     const range = mLabel(months[0]) + (months.length > 1 ? " to " + mLabel(months[months.length - 1]) : "");
-    const notes = [`Target ${TARGET} h (weighbridge In to Out).`,
-      "Out of TAT: vehicles in after 5 PM or before 8 AM, debit note vehicles (late because of the complaint), 2nd slip of a load (under 30 min),",
-      `and yard full / vehicle breakdown: every vehicle over ${YARD_H} h` + ".",
+    const notes = [`Target ${TARGET} h (weighbridge In to Out). A vehicle in after 5 PM or before 8 AM: TAT counted from 8 AM ("from 8 AM" in the remarks); WB time = weighbridge In to Out.`,
+      "Out of TAT: debit note vehicles (late because of the complaint), 2nd slip of a load (under 30 min),",
+      `and yard full / vehicle breakdown: every vehicle over ${YARD_H} h of TAT.`,
       "% within / % over are of the counted vehicles only."];
     return { head, sum, vhead, veh, range, notes, file: `TAT_Report_${range.replace(/\s+/g, "_")}` };
   }
@@ -276,8 +279,8 @@
       s1["!cols"] = [10, 16, 12, 13, 11, 9, 20, 10, 14, 11, 10, 11, 10].map(w => ({ wch: w }));
       s1["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 12 } }];
       const s2 = XLSX.utils.aoa_to_sheet([D.vhead].concat(D.veh));
-      s2["!cols"] = [6, 11, 8, 11, 8, 8, 13, 13, 36, 18, 10, 7, 52].map(w => ({ wch: w }));
-      s2["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: D.veh.length, c: 12 } }) };
+      s2["!cols"] = [6, 11, 8, 11, 8, 8, 13, 13, 36, 18, 11, 10, 7, 52].map(w => ({ wch: w }));
+      s2["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: D.veh.length, c: 13 } }) };
       XLSX.utils.book_append_sheet(wb, s1, "Summary");
       XLSX.utils.book_append_sheet(wb, s2, "Vehicles");
       XLSX.writeFile(wb, D.file + ".xlsx");
@@ -313,8 +316,8 @@
         styles: { fontSize: 7.4, cellPadding: 2.4, lineColor: [154, 165, 184], lineWidth: 0.3, valign: "middle", overflow: "linebreak" },
         headStyles: { fillColor: NAVY, textColor: 255, fontStyle: "bold" }, alternateRowStyles: { fillColor: [238, 242, 248] },
         columnStyles: { 0: { cellWidth: 26, halign: "right" }, 1: { cellWidth: 52 }, 2: { cellWidth: 34 }, 3: { cellWidth: 52 }, 4: { cellWidth: 34 }, 5: { cellWidth: 36 },
-          6: { cellWidth: 58 }, 7: { cellWidth: 60 }, 8: { cellWidth: 140 }, 9: { cellWidth: 72 }, 10: { cellWidth: 38, halign: "right" }, 11: { cellWidth: 30, halign: "center" } },
-        didParseCell: c => { if (c.section !== "body" || c.column.index !== 12) return; const v = String(c.cell.raw);
+          6: { cellWidth: 56 }, 7: { cellWidth: 58 }, 8: { cellWidth: 112 }, 9: { cellWidth: 66 }, 10: { cellWidth: 44, halign: "right" }, 11: { cellWidth: 38, halign: "right" }, 12: { cellWidth: 28, halign: "center" } },
+        didParseCell: c => { if (c.section !== "body" || c.column.index !== 13) return; const v = String(c.cell.raw);
           c.cell.styles.textColor = /^Within/.test(v) ? [21, 128, 61] : /^Late/.test(v) ? [185, 28, 28] : [105, 112, 125]; if (!/^Out/.test(v)) c.cell.styles.fontStyle = "bold"; } });
       showPdfPreview(doc, D.file + ".pdf", "TAT Report");
     } catch (e) { st("err", "PDF: " + (e && e.message || e)); }
