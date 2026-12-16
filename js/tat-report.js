@@ -173,10 +173,11 @@
     } catch (e) { st("err", "TAT: " + (e && e.message || e)); }
   }
   function classify(rows, dn) {
-    // 16-Dec-2026: In → Out under 3 h is not possible for a Lumps / Fines vehicle (Scrap: under 30 min) - the same truck comes in
-    // again after unloading (empty weight done) to load a finished product for dispatch. Such slips, and slips with no Out time,
+    // 16-Dec-2026: In → Out under 3 h is not possible for a Lumps / Fines vehicle (Scrap: under 30 min) - the same truck is
+    // weighed again: 2 bills of the same material in one truck (weighed twice), or it comes in again after unloading
+    // (empty weight done) to load a finished product for dispatch. Such slips, and slips with no Out time,
     // are left out of the TAT; they are listed only in the Excel's "Excluded" sheet (S.excl), with the reason.
-    const EXR = { short: r => `Not a raw material TAT - In to Out ${hm(r.tat)} (under ${isScrap(r.mat) ? "30 min" : MIN_WB_H + " h"}): the same truck came in again after unloading (empty weight) for finished product dispatch`,
+    const EXR = { short: r => `Not a raw material TAT - In to Out ${hm(r.tat)} (under ${isScrap(r.mat) ? "30 min" : MIN_WB_H + " h"}): the same truck weighed again - 2 bills of the same material in one truck, or in again after unloading (empty weight) for finished product dispatch`,
       noOut: () => "No Out time on the weighbridge - TAT cannot be worked out" };
     S.excl = rows.filter(r => r.tat != null && r.tat < MINWB(r.mat)).map(r => Object.assign({}, r, { wb: r.tat, ex: EXR.short(r) }));
     rows = rows.filter(r => !(r.tat != null && r.tat < MINWB(r.mat)));
@@ -308,7 +309,7 @@
     const notes = [`Target: Lumps / Fines ${TARGET} h, Scrap ${TGT("Scrap")} h (weighbridge In to Out). Slips under 3 h (Scrap: under 30 min) are left out. Lumps / Fines vehicle in after 5 PM or before 8 AM: TAT counted from 8 AM ("from 8 AM" in the remarks), or its real weighbridge time if it was tested at night (out before 8 AM, "tested at night"); WB time = weighbridge In to Out.`,
       `Every % is of all the vehicles: within TAT + over TAT = 100%. Avg TAT is of the vehicles with a TAT time (complaint not included).`,
       "Over TAT by reason: came at night (in 5 PM - 8 AM, TAT from 8 AM) + vehicle breakdown / halted at weighbridge / no space in yard + complaint (debit note) = Over TAT. Slips with no Out time are left out.",
-      `Left out of the TAT: ${xcl.length} slip(s) - see the "Excluded" sheet (same truck in again for finished product dispatch after unloading, or no Out time).` +
+      `Left out of the TAT: ${xcl.length} slip(s) - see the "Excluded" sheet (same truck weighed again - 2 bills of the same material in one truck, or in again for finished product dispatch after unloading - or no Out time).` +
       (dnBad ? ` ⚠️ ${dnBad} complaint (debit note) vehicle(s) within the target - check the debit note match (remark in the Vehicles sheet).` : "")];
     return { head, sum, vhead, veh, xhead, xcl, range, notes, mats: mats.join(" / "), file: `TAT_Report_${range.replace(/\s+/g, "_")}` };
   }
