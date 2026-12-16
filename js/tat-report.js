@@ -173,10 +173,15 @@
     } catch (e) { st("err", "TAT: " + (e && e.message || e)); }
   }
   function classify(rows, dn) {
-    // 16-Dec-2026: In → Out under 3 h is not possible for a Lumps / Fines vehicle (Scrap: under 30 min = 2nd slip) - such slips are left out of everything
+    // 16-Dec-2026: In → Out under 3 h is not possible for a Lumps / Fines vehicle (Scrap: under 30 min) - the same truck comes in
+    // again after unloading (empty weight done) to load a finished product for dispatch. Such slips, and slips with no Out time,
+    // are left out of the TAT; they are listed only in the Excel's "Excluded" sheet (S.excl), with the reason.
+    const EXR = { short: r => `Not a raw material TAT - In to Out ${hm(r.tat)} (under ${isScrap(r.mat) ? "30 min" : MIN_WB_H + " h"}): the same truck came in again after unloading (empty weight) for finished product dispatch`,
+      noOut: () => "No Out time on the weighbridge - TAT cannot be worked out" };
+    S.excl = rows.filter(r => r.tat != null && r.tat < MINWB(r.mat)).map(r => Object.assign({}, r, { wb: r.tat, ex: EXR.short(r) }));
     rows = rows.filter(r => !(r.tat != null && r.tat < MINWB(r.mat)));
     const A = dnAssign(rows.filter(r => !isScrap(r.mat)), dn); S.dnMiss = A.miss; S.dnHit = A.hit.size;   // the SI debit notes: Lumps / Fines only
-    return rows.map(r => {
+    const mapped = rows.map(r => {
       let why = "";
       const dnl = A.hit.get(r);
       if (dnl) why = "Debit note";
@@ -187,7 +192,10 @@
       const wb = r.tat, nt = nightIn && wb != null && wb < wait, night = nightIn && !nt;
       const tat = wb == null ? null : nt ? wb : Math.max(0, wb - wait);
       return Object.assign({}, r, { why, night, nt, wb, tat, dnInv: dnl ? dnl.invRaw : "", mk: r.inIso.slice(0, 7) });
-    }).filter(r => r.why || r.tat != null)   // 16-Dec-2026: a slip with no Out time (no TAT, no complaint) is not counted or shown
+    });
+    mapped.filter(r => !(r.why || r.tat != null)).forEach(r => S.excl.push(Object.assign({}, r, { ex: EXR.noOut() })));
+    S.excl.sort((a, b) => a.inIso.localeCompare(b.inIso) || (a.inH || 0) - (b.inH || 0));
+    return mapped.filter(r => r.why || r.tat != null)   // 16-Dec-2026: a slip with no Out time (no TAT, no complaint) is not counted or shown
       .sort((a, b) => a.inIso.localeCompare(b.inIso) || (a.inH || 0) - (b.inH || 0)).map((r, i, all) => {
       // 16-Dec-2026: the app's own reason for a vehicle over the target (from its dates / times only), and how many
       // vehicles (Lumps + Fines) were already in the yard when it came in - for every vehicle
@@ -273,7 +281,9 @@
   };
   function remarkOf(r) {
     if (r.lr === "quality") return "Quality issue";   // 16-Dec-2026: Scrap over 6 h - this remark only
-    if (r.why) return REMARK[r.why] + (r.why === "Debit note" && r.dnInv ? ` (Inv ${r.dnInv})` : "") + (r.yard ? `, ${r.yard} vehicle(s) in the yard when it came` : "");
+    // 16-Dec-2026: a complaint vehicle always takes over the target - one within it means the debit note found the wrong slip
+    const dnChk = r.why === "Debit note" && r.tat != null && r.tat <= TGT(r.mat) ? ` ⚠️ check the debit note match (TAT only ${hm(r.tat)})` : "";
+    if (r.why) return REMARK[r.why] + (r.why === "Debit note" && r.dnInv ? ` (Inv ${r.dnInv})` : "") + dnChk + (r.yard ? `, ${r.yard} vehicle(s) in the yard when it came` : "");
     return (r.tat > TGT(r.mat) ? `Over ${TGT(r.mat)} h - ${LR[r.lr]}` + (r.yard ? `, ${r.yard} vehicle(s) in the yard when it came` : "") : `Within ${TGT(r.mat)} h`) + (r.night ? " (from 8 AM)" : r.nt ? " (tested at night)" : "");
   }
   const tod = h => { const t = hm(h); return /^\d:/.test(t) ? "0" + t : t; };   // time of day as 07:33
@@ -291,11 +301,16 @@
     const head = ["Month", "Material", "All vehicles"].concat(...PARTS().map(p => [p[1], "% " + p[1]]), ...REASONS().map(p => ["Over TAT - " + p[1], "%"]), ["Avg TAT (h:mm)"]);
     const vhead = ["S.No", "In date", "In time", "Out date", "Out time", "Material", "Wslip No", "Truck No", "Party", "Challan No", "WB time", "TAT (h:mm)", "Remarks"];
     const veh = all.map((r, i) => [i + 1, dmy(r.inIso), tod(r.inH), dmy(r.outIso), tod(r.outH), r.mat, r.slip, r.truck, r.party, r.chal, hm(r.wb), hm(r.tat), remarkOf(r)]);
+    const xhead = ["S.No", "In date", "In time", "Out date", "Out time", "Material", "Wslip No", "Truck No", "Party", "Challan No", "WB time", "Why left out"];
+    const xcl = (S.excl || []).map((r, i) => [i + 1, dmy(r.inIso), tod(r.inH), dmy(r.outIso), tod(r.outH), r.mat, r.slip, r.truck, r.party, r.chal, hm(r.wb), r.ex]);
+    const dnBad = all.filter(r => r.why === "Debit note" && r.tat != null && r.tat <= TGT(r.mat)).length;
     const range = mLabel(months[0]) + (months.length > 1 ? " to " + mLabel(months[months.length - 1]) : "");
     const notes = [`Target: Lumps / Fines ${TARGET} h, Scrap ${TGT("Scrap")} h (weighbridge In to Out). Slips under 3 h (Scrap: under 30 min) are left out. Lumps / Fines vehicle in after 5 PM or before 8 AM: TAT counted from 8 AM ("from 8 AM" in the remarks), or its real weighbridge time if it was tested at night (out before 8 AM, "tested at night"); WB time = weighbridge In to Out.`,
       `Every % is of all the vehicles: within TAT + over TAT = 100%. Avg TAT is of the vehicles with a TAT time (complaint not included).`,
-      "Over TAT by reason: came at night (in 5 PM - 8 AM, TAT from 8 AM) + vehicle breakdown / halted at weighbridge / no space in yard + complaint (debit note) = Over TAT. Slips with no Out time are left out."];
-    return { head, sum, vhead, veh, range, notes, mats: mats.join(" / "), file: `TAT_Report_${range.replace(/\s+/g, "_")}` };
+      "Over TAT by reason: came at night (in 5 PM - 8 AM, TAT from 8 AM) + vehicle breakdown / halted at weighbridge / no space in yard + complaint (debit note) = Over TAT. Slips with no Out time are left out.",
+      `Left out of the TAT: ${xcl.length} slip(s) - see the "Excluded" sheet (same truck in again for finished product dispatch after unloading, or no Out time).` +
+      (dnBad ? ` ⚠️ ${dnBad} complaint (debit note) vehicle(s) within the target - check the debit note match (remark in the Vehicles sheet).` : "")];
+    return { head, sum, vhead, veh, xhead, xcl, range, notes, mats: mats.join(" / "), file: `TAT_Report_${range.replace(/\s+/g, "_")}` };
   }
   function xls() {
     try {
@@ -308,6 +323,10 @@
       s2["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: D.veh.length, c: 12 } }) };
       XLSX.utils.book_append_sheet(wb, s1, "Summary");
       XLSX.utils.book_append_sheet(wb, s2, "Vehicles");
+      // 16-Dec-2026: the slips left out of the TAT, with the reason - only in the Excel (audit trail)
+      const s3 = XLSX.utils.aoa_to_sheet([D.xhead].concat(D.xcl.length ? D.xcl : [["", "", "", "", "", "", "", "", "", "", "", "No slip left out"]]));
+      s3["!cols"] = [6, 11, 8, 11, 8, 8, 13, 13, 36, 18, 9, 90].map(w => ({ wch: w }));
+      XLSX.utils.book_append_sheet(wb, s3, "Excluded");
       XLSX.writeFile(wb, D.file + ".xlsx");
     } catch (e) { st("err", "Excel: " + (e && e.message || e)); }
   }
