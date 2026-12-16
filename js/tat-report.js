@@ -194,14 +194,16 @@
   }
   const pc = v => v == null ? "-" : (Math.round(v * 10) / 10) + "%";
   const mLabel = mk => MONN[+mk.slice(5, 7) - 1] + "-" + mk.slice(2, 4);
-  // 16-Dec-2026: every % is of ALL the vehicles: within + over + debit note + no out time = 100%
+  // 16-Dec-2026: every % is of ALL the vehicles: within 8 h + over 8 h = 100%; over 8 h = came at night + breakdown / yard +
+  // complaint (debit note) + no out time
   function stats(list) {
     const c = list.filter(r => !r.why), late = c.filter(r => r.tat > TARGET);
     const ex = k => list.filter(r => r.why === k).length, n = list.length, P = k => n ? k / n * 100 : null;
     const o = { n, c: c.length, avg: c.length ? c.reduce((s, r) => s + r.tat, 0) / c.length : null, late: late.length, within: c.length - late.length,
       x5: c.filter(r => r.night || r.nt).length, xdn: ex("Debit note"), xnt: ex("No time"),
     };
-    Object.assign(o, { pWithin: P(o.within), pLate: P(o.late), pDn: P(o.xdn), pNt: P(o.xnt) });
+    o.over = n - o.within;
+    Object.assign(o, { pWithin: P(o.within), pOver: P(o.over), pLate: P(o.late), pDn: P(o.xdn), pNt: P(o.xnt) });
     LATE().forEach(([, , k, pk, , code]) => { o[k] = late.filter(r => r.lr === code).length; o[pk] = P(o[k]); });   // the over-8 h vehicles by reason
     return o;
   }
@@ -209,31 +211,32 @@
   // why a vehicle took over 8 h (the app works it out from the in / out dates and times) - together = Over 8 h
   const LATE = () => [["🌙", "Came at night (5 PM - 8 AM)", "lNight", "plNight", "#b91c1c", "night"], ["🚧", "Vehicle breakdown / halted at weighbridge / no space in yard", "lYard", "plYard", "#b91c1c", "yard"]];
   const LR = { night: "came at night (5 PM - 8 AM)", yard: "vehicle breakdown / halted at weighbridge / no space in yard" };
-  const PARTS = () => [["✅", `Within ${TARGET} h`, "within", "pWithin", "#15803d"], ["⏰", `Over ${TARGET} h`, "late", "pLate", "#b91c1c"],
-    ["📝", "Complaint (debit note)", "xdn", "pDn", ""], ["❔", "No out time", "xnt", "pNt", ""]];
+  const PARTS = () => [["✅", `Within ${TARGET} h`, "within", "pWithin", "#15803d"], ["⏰", `Over ${TARGET} h`, "over", "pOver", "#b91c1c"]];
+  // the reasons inside Over 8 h (together = Over 8 h)
+  const REASONS = () => LATE().concat([["📝", "Complaint (debit note)", "xdn", "pDn", "#b91c1c"], ["❔", "No out time", "xnt", "pNt", "#b91c1c"]]);
   function render(all) {
     S.all = all;
     if (!all) { $("tatSum").innerHTML = $("tatTable").innerHTML = $("tatLate").innerHTML = $("tatEx").innerHTML = ""; return; }
     const mats = [...new Set(all.map(r => r.mat))].sort((a, b) => (a === "Lumps" ? 0 : a === "Fines" ? 1 : 2) - (b === "Lumps" ? 0 : b === "Fines" ? 1 : 2)), months = [...new Set(all.map(r => r.mk))].sort();
     const BOTH = mats.length > 1 ? mats.join(" + ") : "";
-    const pcLine = s => PARTS().filter(p => p[2] === "within" || p[2] === "late" || s[p[2]]).map(([ic, label, k, pk, col]) =>
-      `<small${col ? ` style="color:${col};font-weight:700"` : ""}>${ic} ${label}: ${pc(s[pk])} (${s[k]})</small>` +
-      (k === "late" ? LATE().filter(l => s[l[2]]).map(([ic2, l2, k2, pk2]) => `<small style="color:#b91c1c;padding-left:14px">↳ ${ic2} ${l2}: ${pc(s[pk2])} (${s[k2]})</small>`).join("") : "")).join("");
+    // 16-Dec-2026: only Within / Over on the card; tap Over to see its reasons
     $("tatSum").innerHTML = `<div class="aovSum cvpSum">` + (BOTH ? [BOTH] : []).concat(mats).map(m => { const s = stats(m === BOTH ? all : all.filter(r => r.mat === m));
-      return `<div><small>${esc(m)} · ${s.n} vehicles</small><b style="color:#15803d">${pc(s.pWithin)}</b><small>within ${TARGET} h · avg TAT ${hm(s.avg)} h</small>` + pcLine(s) + `</div>`; }).join("") +
-      `<div><small>Reasons</small><small>📝 Complaint (debit note) = late because of the complaint (SI Debit Note file)</small><small>❔ No out time = no Out time on the weighbridge</small>` +
-      `<small>⏰ Over ${TARGET} h, by reason: 🌙 came in 5 PM - 8 AM (TAT from 8 AM) · 🚧 every other vehicle over ${TARGET} h = vehicle breakdown / halted at weighbridge / no space in yard</small></div>` + `</div>`;
+      return `<div><small>${esc(m)} · ${s.n} vehicles</small>` +
+        `<b style="color:#15803d">✅ ${pc(s.pWithin)}</b><small style="color:#15803d;font-weight:700">Within ${TARGET} h (${s.within})</small>` +
+        `<details class="tatOver"><summary style="cursor:pointer;list-style:none"><b style="color:#b91c1c">⏰ ${pc(s.pOver)}</b><small style="color:#b91c1c;font-weight:700;display:block">Over ${TARGET} h (${s.over}) ▾</small></summary>` +
+        REASONS().filter(r => s[r[2]]).map(([ic, label, k, pk]) => `<small style="color:#b91c1c;display:block;padding-left:6px">↳ ${ic} ${label}: ${pc(s[pk])} (${s[k]})</small>`).join("") +
+        `</details></div>`; }).join("") + `</div>`;
     const td = v => `<td style="text-align:right">${v}</td>`;
     const cnt = (s, k, pk, col) => td(`${s[k]} <b${col ? ` style="color:${col}"` : ""}>(${pc(s[pk])})</b>`);
     const row = (label, mat, s, bold) => `<tr${bold ? ' style="font-weight:700"' : ""}><th>${label}</th><td>${esc(mat)}</td>${td(s.n)}` +
-      PARTS().concat(LATE()).map(p => cnt(s, p[2], p[3], p[4])).join("") + `${td(`<b>${hm(s.avg)}</b>`)}</tr>`;
+      PARTS().concat(REASONS()).map(p => cnt(s, p[2], p[3], p[4])).join("") + `${td(`<b>${hm(s.avg)}</b>`)}</tr>`;
     let body = "";
     const both = (label, list, bold) => row(label, BOTH, stats(list)).replace("<tr>", '<tr style="background:rgba(234,88,12,.08);font-weight:700">');
     months.forEach(mk => { mats.forEach((m, i) => { body += row(i ? "" : mLabel(mk), m, stats(all.filter(r => r.mk === mk && r.mat === m))); });
       if (BOTH) body += both("", all.filter(r => r.mk === mk)); });
     mats.forEach((m, i) => { body += row(i ? "" : "Total", m, stats(all.filter(r => r.mat === m)), true); });
     if (BOTH) body += both("", all);
-    $("tatTable").innerHTML = `<table class="matrixTable"><thead><tr><th>Month</th><th>Material</th><th>All vehicles</th>${PARTS().map(p => `<th>${p[0]} ${p[1]} (%)</th>`).join("")}${LATE().map(p => `<th>⏰ ${p[0]} ${p[1]} (%)</th>`).join("")}<th>Avg TAT (h:mm)</th></tr></thead><tbody>${body}</tbody></table>`;
+    $("tatTable").innerHTML = `<table class="matrixTable"><thead><tr><th>Month</th><th>Material</th><th>All vehicles</th>${PARTS().map(p => `<th>${p[0]} ${p[1]} (%)</th>`).join("")}${REASONS().map(p => `<th>⏰ ${p[0]} ${p[1]} (%)</th>`).join("")}<th>Avg TAT (h:mm)</th></tr></thead><tbody>${body}</tbody></table>`;
     const ms = $("tatMonth"), mt = $("tatMat"), keepM = ms.value, keepT = mt.value;
     ms.innerHTML = `<option value="">All months</option>` + months.map(mk => `<option value="${mk}">${mLabel(mk)}</option>`).join("");
     mt.innerHTML = `<option value="">Lumps + Fines</option>` + mats.map(m => `<option>${esc(m)}</option>`).join("");
@@ -268,27 +271,27 @@
     const all = S.all; if (!all || !all.length) throw new Error("open the TAT file first");
     const mats = [...new Set(all.map(r => r.mat))].sort((a, b) => (a === "Lumps" ? 0 : a === "Fines" ? 1 : 2) - (b === "Lumps" ? 0 : b === "Fines" ? 1 : 2));
     const BOTH = mats.length > 1 ? mats.join(" + ") : "", months = [...new Set(all.map(r => r.mk))].sort();
-    const line = (label, mat, s) => [label, mat, s.n].concat(...PARTS().concat(LATE()).map(p => [s[p[2]], pc(s[p[3]])]), [hm(s.avg)]);
+    const line = (label, mat, s) => [label, mat, s.n].concat(...PARTS().concat(REASONS()).map(p => [s[p[2]], pc(s[p[3]])]), [hm(s.avg)]);
     const sum = [];
     months.forEach(mk => { mats.forEach((m, i) => sum.push(line(i ? "" : mLabel(mk), m, stats(all.filter(r => r.mk === mk && r.mat === m)))));
       if (BOTH) sum.push(line("", BOTH, stats(all.filter(r => r.mk === mk)))); });
     mats.forEach((m, i) => sum.push(line(i ? "" : "Total", m, stats(all.filter(r => r.mat === m)))));
     if (BOTH) sum.push(line("", BOTH, stats(all)));
-    const head = ["Month", "Material", "All vehicles"].concat(...PARTS().map(p => [p[1], "% " + p[1]]), ...LATE().map(p => ["Over " + TARGET + " h - " + p[1], "%"]), ["Avg TAT (h:mm)"]);
+    const head = ["Month", "Material", "All vehicles"].concat(...PARTS().map(p => [p[1], "% " + p[1]]), ...REASONS().map(p => ["Over " + TARGET + " h - " + p[1], "%"]), ["Avg TAT (h:mm)"]);
     const vhead = ["S.No", "In date", "In time", "Out date", "Out time", "Material", "Wslip No", "Truck No", "Party", "Challan No", "WB time", "TAT (h:mm)", "In TAT", "Remarks"];
     const veh = all.map((r, i) => [i + 1, dmy(r.inIso), tod(r.inH), dmy(r.outIso), tod(r.outH), r.mat, r.slip, r.truck, r.party, r.chal, hm(r.wb), hm(r.tat), r.why ? "No" : "Yes", remarkOf(r)]);
     const range = mLabel(months[0]) + (months.length > 1 ? " to " + mLabel(months[months.length - 1]) : "");
     const notes = [`Target ${TARGET} h (weighbridge In to Out). A vehicle in after 5 PM or before 8 AM: TAT counted from 8 AM ("from 8 AM" in the remarks), or its real weighbridge time if it was tested at night (out before 8 AM, "tested at night"); WB time = weighbridge In to Out.`,
       "Out of TAT: debit note vehicles (late because of the complaint), no out time.",
-      `Every % is of all the vehicles: within ${TARGET} h + over ${TARGET} h + complaint (debit note) + no out time = 100%. Avg TAT is of the counted vehicles (within + over).`,
-      `Over ${TARGET} h by reason: came at night (in 5 PM - 8 AM, TAT from 8 AM); every other vehicle over ${TARGET} h = vehicle breakdown / halted at weighbridge / no space in yard - together = Over ${TARGET} h.`];
+      `Every % is of all the vehicles: within ${TARGET} h + over ${TARGET} h = 100%. Avg TAT is of the vehicles with a TAT time (complaint / no out time not included).`,
+      `Over ${TARGET} h by reason: came at night (in 5 PM - 8 AM, TAT from 8 AM) + vehicle breakdown / halted at weighbridge / no space in yard + complaint (debit note) + no out time = Over ${TARGET} h.`];
     return { head, sum, vhead, veh, range, notes, file: `TAT_Report_${range.replace(/\s+/g, "_")}` };
   }
   function xls() {
     try {
       const D = reportData(), wb = XLSX.utils.book_new();
       const s1 = XLSX.utils.aoa_to_sheet([[`TAT Report - Sponge Iron Lumps / Fines (${D.range})`], [`From ${S.name}`], [], D.head].concat(D.sum, [[]], D.notes.map(n => [n])));
-      s1["!cols"] = [10, 16, 12, 10, 10, 10, 10, 13, 12, 11, 13, 22, 7, 44, 7, 14].map(w => ({ wch: w }));
+      s1["!cols"] = [10, 16, 12, 10, 10, 10, 10, 22, 7, 44, 7, 22, 7, 18, 7, 14].map(w => ({ wch: w }));
       s1["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: D.head.length - 1 } }];
       const s2 = XLSX.utils.aoa_to_sheet([D.vhead].concat(D.veh));
       s2["!cols"] = [6, 11, 8, 11, 8, 8, 13, 13, 36, 18, 11, 10, 7, 52].map(w => ({ wch: w }));
@@ -319,7 +322,7 @@
           if (both[c.row.index]) { c.cell.styles.fillColor = [253, 236, 222]; c.cell.styles.fontStyle = "bold"; }
           if (String(D.sum[c.row.index][0]) === "Total" || (c.row.index > 0 && D.sum.slice(0, c.row.index + 1).some(r => r[0] === "Total"))) c.cell.styles.fontStyle = "bold";
           if (c.column.index === 3 || c.column.index === 4) c.cell.styles.textColor = [21, 128, 61]; if (c.column.index === 5 || c.column.index === 6) c.cell.styles.textColor = [185, 28, 28];
-          if (c.column.index >= 11 && c.column.index <= 14) c.cell.styles.textColor = [185, 28, 28]; } });
+          if (c.column.index >= 7 && c.column.index <= 14) c.cell.styles.textColor = [185, 28, 28]; } });
       y = doc.lastAutoTable.finalY + 14;
       doc.setFontSize(8.6); doc.setTextColor(...MUTED); doc.setFont("helvetica", "normal");
       D.notes.forEach(n => { doc.text(L1(n), M, y); y += 11; });

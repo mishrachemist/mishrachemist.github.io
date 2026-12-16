@@ -320,6 +320,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "⏱️ TAT: card shows only Within / Over 8 h - tap Over for the reasons",
   "⏱️ TAT: 2nd slips of the same load are no longer counted or shown",
   "⏱️ TAT: reason renamed - vehicle breakdown / halted at weighbridge / no space in yard",
   "⏱️ TAT: reason for every vehicle over 8 h - came at night, or vehicle breakdown / no space in yard",
