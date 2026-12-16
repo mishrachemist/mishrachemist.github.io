@@ -202,7 +202,7 @@ function uiHiDict() {
     // Next-day block
     "🗑️ Delete Block (made by mistake)": "🗑️ ब्लॉक हटाएँ (गलती से बना)", "Block date": "ब्लॉक तारीख", "🗑️ Delete this block": "🗑️ यह ब्लॉक हटाएँ",
     // Reports
-    "Billet Cum Report": "बिलेट क्यूम रिपोर्ट", "SPECTRO": "स्पेक्ट्रो", "Late vehicles (over 7 h)": "देर वाली गाड़ियाँ (7 घंटे से ज़्यादा)", "Cons. vs Prod.": "खपत बनाम उत्पादन", "PMS Target": "PMS लक्ष्य", "📄 Make report": "📄 रिपोर्ट बनाएँ", "Saved reports": "सेव की गई रिपोर्ट", "📋 Fill from pasted text": "📋 पेस्ट से भरें", "Sparks (burns)": "स्पार्क (बर्न)", "📷 Fill from spectro photo": "📷 स्पेक्ट्रो फ़ोटो से भरें", "📷 Observed from CRM photo": "📷 CRM फ़ोटो से Observed", "SI, Mn Reports": "Si, Mn रिपोर्ट", "📄 Preview PDF": "📄 PDF देखें", "🖼️ Download JPG": "🖼️ JPG डाउनलोड करें",
+    "Billet Cum Report": "बिलेट क्यूम रिपोर्ट", "SPECTRO": "स्पेक्ट्रो", "Late vehicles (over 8 h)": "देर वाली गाड़ियाँ (8 घंटे से ज़्यादा)", "Cons. vs Prod.": "खपत बनाम उत्पादन", "PMS Target": "PMS लक्ष्य", "📄 Make report": "📄 रिपोर्ट बनाएँ", "Saved reports": "सेव की गई रिपोर्ट", "📋 Fill from pasted text": "📋 पेस्ट से भरें", "Sparks (burns)": "स्पार्क (बर्न)", "📷 Fill from spectro photo": "📷 स्पेक्ट्रो फ़ोटो से भरें", "📷 Observed from CRM photo": "📷 CRM फ़ोटो से Observed", "SI, Mn Reports": "Si, Mn रिपोर्ट", "📄 Preview PDF": "📄 PDF देखें", "🖼️ Download JPG": "🖼️ JPG डाउनलोड करें",
     "📤 Share JPG on WhatsApp": "📤 JPG WhatsApp पर शेयर करें", "🔄 Read again": "🔄 फिर से पढ़ें", "📄 Excel style": "📄 Excel जैसा",
     "🎨 Colour": "🎨 रंगीन", "PO vs Actual & Raw Data": "PO बनाम वास्तविक और रॉ डेटा", "Monthly Weight & Average": "मासिक वज़न और औसत",
     // ISO 9001 / NABL
@@ -320,6 +320,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "⏱️ TAT: target 8 h, yard full rule removed, everything shown in % (within / over / each reason)",
   "⏱️ TAT: a night vehicle tested before 8 AM is counted with its real weighbridge time (was 0 h)",
   "⏱️ TAT: vehicles in 5 PM - 8 AM are counted again - their TAT starts at 8 AM",
   "⏱️ TAT: yard full / vehicle breakdown back - vehicles over 15 h left out (− / + to change the hours)",
