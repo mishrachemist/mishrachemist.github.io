@@ -320,6 +320,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "⏱️ TAT: a Scrap vehicle over 6 h is marked Quality issue",
   "⏱️ TAT: Scrap sheet added (target 6 h); summary is now Lumps + Fines + Scrap",
   "⏱️ TAT: slips under 3 h left out; complaint vehicles in the over-8 h list (no separate list)",
   "⏱️ TAT: card shows only Within / Over 8 h - tap Over for the reasons",

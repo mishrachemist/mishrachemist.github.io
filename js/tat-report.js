@@ -193,6 +193,7 @@
       // vehicles (Lumps + Fines, no-out-time slips not counted) were already in the yard when it came in - for every vehicle
       // over 8 h, complaint / no out time included
       if (!r.why && (r.tat == null || r.tat <= TGT(r.mat))) return r;
+      if (isScrap(r.mat) && !r.why) { r.lr = "quality"; return r; }   // 16-Dec-2026: a Scrap vehicle over 6 h = Quality issue (nothing else)
       const at = x => dayNo(x.inIso) * 24 + (x.inH || 0), out = x => x.outIso && x.outH != null ? dayNo(x.outIso) * 24 + x.outH : Infinity, t0 = at(r);
       r.yard = all.filter(x => x !== r && isScrap(x.mat) === isScrap(r.mat) && x.why !== "No time" && at(x) < t0 && out(x) > t0).length;   // Scrap counted with Scrap, Lumps with Fines
       if (r.why) return r;
@@ -218,8 +219,9 @@
   }
   // the reasons, in order, for the % lines / columns
   // why a vehicle took over 8 h (the app works it out from the in / out dates and times) - together = Over 8 h
-  const LATE = () => [["🌙", "Came at night (5 PM - 8 AM)", "lNight", "plNight", "#b91c1c", "night"], ["🚧", "Vehicle breakdown / halted at weighbridge / no space in yard", "lYard", "plYard", "#b91c1c", "yard"]];
-  const LR = { night: "came at night (5 PM - 8 AM)", yard: "vehicle breakdown / halted at weighbridge / no space in yard" };
+  const LATE = () => [["🌙", "Came at night (5 PM - 8 AM)", "lNight", "plNight", "#b91c1c", "night"], ["🚧", "Vehicle breakdown / halted at weighbridge / no space in yard", "lYard", "plYard", "#b91c1c", "yard"],
+    ["🔍", "Quality issue (Scrap)", "lQual", "plQual", "#b91c1c", "quality"]];
+  const LR = { night: "came at night (5 PM - 8 AM)", yard: "vehicle breakdown / halted at weighbridge / no space in yard", quality: "Quality issue" };
   const PARTS = () => [["✅", "Within TAT", "within", "pWithin", "#15803d"], ["⏰", "Over TAT", "over", "pOver", "#b91c1c"]];
   // the reasons inside Over 8 h (together = Over 8 h)
   const REASONS = () => LATE().concat([["📝", "Complaint (debit note)", "xdn", "pDn", "#b91c1c"], ["❔", "No out time", "xnt", "pNt", "#b91c1c"]]);
@@ -271,6 +273,7 @@
     "No time": "Over TAT - no out time",
   };
   function remarkOf(r) {
+    if (r.lr === "quality") return "Quality issue";   // 16-Dec-2026: Scrap over 6 h - this remark only
     if (r.why) return REMARK[r.why] + (r.why === "Debit note" && r.dnInv ? ` (Inv ${r.dnInv})` : "") + (r.yard ? `, ${r.yard} vehicle(s) in the yard when it came` : "");
     return (r.tat > TGT(r.mat) ? `Over ${TGT(r.mat)} h - ${LR[r.lr]}` + (r.yard ? `, ${r.yard} vehicle(s) in the yard when it came` : "") : `Within ${TGT(r.mat)} h`) + (r.night ? " (from 8 AM)" : r.nt ? " (tested at night)" : "");
   }
@@ -299,7 +302,7 @@
     try {
       const D = reportData(), wb = XLSX.utils.book_new();
       const s1 = XLSX.utils.aoa_to_sheet([[`TAT Report - ${D.mats} (${D.range})`], [`From ${S.name}`], [], D.head].concat(D.sum, [[]], D.notes.map(n => [n])));
-      s1["!cols"] = [10, 16, 12, 10, 10, 10, 10, 22, 7, 44, 7, 22, 7, 18, 7, 14].map(w => ({ wch: w }));
+      s1["!cols"] = [10, 16, 12, 10, 10, 10, 10, 22, 7, 44, 7, 20, 7, 22, 7, 18, 7, 14].map(w => ({ wch: w }));
       s1["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: D.head.length - 1 } }];
       const s2 = XLSX.utils.aoa_to_sheet([D.vhead].concat(D.veh));
       s2["!cols"] = [6, 11, 8, 11, 8, 8, 13, 13, 36, 18, 11, 10, 60].map(w => ({ wch: w }));
@@ -330,7 +333,7 @@
           if (both[c.row.index]) { c.cell.styles.fillColor = [253, 236, 222]; c.cell.styles.fontStyle = "bold"; }
           if (String(D.sum[c.row.index][0]) === "Total" || (c.row.index > 0 && D.sum.slice(0, c.row.index + 1).some(r => r[0] === "Total"))) c.cell.styles.fontStyle = "bold";
           if (c.column.index === 3 || c.column.index === 4) c.cell.styles.textColor = [21, 128, 61]; if (c.column.index === 5 || c.column.index === 6) c.cell.styles.textColor = [185, 28, 28];
-          if (c.column.index >= 7 && c.column.index <= 14) c.cell.styles.textColor = [185, 28, 28]; } });
+          if (c.column.index >= 7 && c.column.index <= 16) c.cell.styles.textColor = [185, 28, 28]; } });
       y = doc.lastAutoTable.finalY + 14;
       doc.setFontSize(8.6); doc.setTextColor(...MUTED); doc.setFont("helvetica", "normal");
       D.notes.forEach(n => { doc.text(L1(n), M, y); y += 11; });
