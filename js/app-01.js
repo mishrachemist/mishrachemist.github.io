@@ -320,6 +320,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "⏱️ TAT: reason for every vehicle over 8 h (Sunday / night / next day / same day) and vehicles in the yard",
   "⏱️ TAT: % of vehicles in after 5 PM / before 8 AM shown in the summary",
   "⏱️ TAT: target 8 h, yard full rule removed, everything shown in % (within / over / each reason)",
   "⏱️ TAT: a night vehicle tested before 8 AM is counted with its real weighbridge time (was 0 h)",
