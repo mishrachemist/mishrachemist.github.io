@@ -185,8 +185,8 @@
       if (r.why || r.tat == null || r.tat <= TARGET) return r;
       const at = x => dayNo(x.inIso) * 24 + (x.inH || 0), out = x => x.outIso && x.outH != null ? dayNo(x.outIso) * 24 + x.outH : Infinity, t0 = at(r);
       r.yard = all.filter(x => x !== r && x.why !== "2nd slip" && x.why !== "No time" && at(x) < t0 && out(x) > t0).length;
-      let sun = false; for (let d = dayNo(r.inIso), e = r.outIso ? dayNo(r.outIso) : d; d <= e; d++) if (new Date(d * 86400000).getUTCDay() === 0) sun = true;
-      r.lr = sun ? "sun" : (r.night || r.nt) ? "night" : r.outIso && r.outIso > r.inIso ? "nextday" : "sameday";
+      // 16-Dec-2026: only two reasons (the plant works on Sundays too): came in at night, otherwise vehicle breakdown / no space in yard
+      r.lr = (r.night || r.nt) ? "night" : "yard";
       return r;
     });
   }
@@ -205,9 +205,8 @@
   }
   // the reasons, in order, for the % lines / columns
   // why a vehicle took over 8 h (the app works it out from the in / out dates and times) - together = Over 8 h
-  const LATE = () => [["🗓️", "Sunday in between", "lSun", "plSun", "#b91c1c", "sun"], ["🌙", "Came at night (5 PM - 8 AM)", "lNight", "plNight", "#b91c1c", "night"],
-    ["🌆", "Out the next day", "lNext", "plNext", "#b91c1c", "nextday"], ["⏳", "Same-day delay", "lSame", "plSame", "#b91c1c", "sameday"]];
-  const LR = { sun: "Sunday in between", night: "came at night (5 PM - 8 AM)", nextday: "out the next day", sameday: "same-day delay" };
+  const LATE = () => [["🌙", "Came at night (5 PM - 8 AM)", "lNight", "plNight", "#b91c1c", "night"], ["🚧", "Vehicle breakdown / no space in yard", "lYard", "plYard", "#b91c1c", "yard"]];
+  const LR = { night: "came at night (5 PM - 8 AM)", yard: "vehicle breakdown / no space in yard" };
   const PARTS = () => [["✅", `Within ${TARGET} h`, "within", "pWithin", "#15803d"], ["⏰", `Over ${TARGET} h`, "late", "pLate", "#b91c1c"],
     ["📝", "Complaint (debit note)", "xdn", "pDn", ""], ["🧾", "2nd slip", "xs", "pS", ""], ["❔", "No out time", "xnt", "pNt", ""]];
   function render(all) {
@@ -221,7 +220,7 @@
     $("tatSum").innerHTML = `<div class="aovSum cvpSum">` + (BOTH ? [BOTH] : []).concat(mats).map(m => { const s = stats(m === BOTH ? all : all.filter(r => r.mat === m));
       return `<div><small>${esc(m)} · ${s.n} vehicles</small><b style="color:#15803d">${pc(s.pWithin)}</b><small>within ${TARGET} h · avg TAT ${hm(s.avg)} h</small>` + pcLine(s) + `</div>`; }).join("") +
       `<div><small>Reasons</small><small>📝 Complaint (debit note) = late because of the complaint (SI Debit Note file)</small><small>🧾 2nd slip = 2nd weighing of the same load (under 30 min)</small><small>❔ No out time = no Out time on the weighbridge</small>` +
-      `<small>⏰ Over ${TARGET} h, by reason: 🗓️ a Sunday between In and Out · 🌙 came in 5 PM - 8 AM and still over ${TARGET} h from 8 AM · 🌆 came in the day, out the next day · ⏳ in and out the same day</small></div>` + `</div>`;
+      `<small>⏰ Over ${TARGET} h, by reason: 🌙 came in 5 PM - 8 AM (TAT from 8 AM) · 🚧 every other vehicle over ${TARGET} h = vehicle breakdown / no space in yard</small></div>` + `</div>`;
     const td = v => `<td style="text-align:right">${v}</td>`;
     const cnt = (s, k, pk, col) => td(`${s[k]} <b${col ? ` style="color:${col}"` : ""}>(${pc(s[pk])})</b>`);
     const row = (label, mat, s, bold) => `<tr${bold ? ' style="font-weight:700"' : ""}><th>${label}</th><td>${esc(mat)}</td>${td(s.n)}` +
@@ -281,14 +280,14 @@
     const notes = [`Target ${TARGET} h (weighbridge In to Out). A vehicle in after 5 PM or before 8 AM: TAT counted from 8 AM ("from 8 AM" in the remarks), or its real weighbridge time if it was tested at night (out before 8 AM, "tested at night"); WB time = weighbridge In to Out.`,
       "Out of TAT: debit note vehicles (late because of the complaint), 2nd slip of a load (under 30 min), no out time.",
       `Every % is of all the vehicles: within ${TARGET} h + over ${TARGET} h + complaint (debit note) + 2nd slip + no out time = 100%. Avg TAT is of the counted vehicles (within + over).`,
-      `Over ${TARGET} h by reason (worked out from the In / Out dates and times): Sunday in between / came at night (5 PM - 8 AM, still over ${TARGET} h from 8 AM) / out the next day / same-day delay - together = Over ${TARGET} h.`];
+      `Over ${TARGET} h by reason: came at night (in 5 PM - 8 AM, TAT from 8 AM); every other vehicle over ${TARGET} h = vehicle breakdown / no space in yard - together = Over ${TARGET} h.`];
     return { head, sum, vhead, veh, range, notes, file: `TAT_Report_${range.replace(/\s+/g, "_")}` };
   }
   function xls() {
     try {
       const D = reportData(), wb = XLSX.utils.book_new();
       const s1 = XLSX.utils.aoa_to_sheet([[`TAT Report - Sponge Iron Lumps / Fines (${D.range})`], [`From ${S.name}`], [], D.head].concat(D.sum, [[]], D.notes.map(n => [n])));
-      s1["!cols"] = [10, 16, 12, 10, 10, 10, 10, 13, 12, 9, 11, 11, 13, 16, 7, 20, 7, 16, 7, 15, 7, 14].map(w => ({ wch: w }));
+      s1["!cols"] = [10, 16, 12, 10, 10, 10, 10, 13, 12, 9, 11, 11, 13, 22, 7, 30, 7, 14].map(w => ({ wch: w }));
       s1["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: D.head.length - 1 } }];
       const s2 = XLSX.utils.aoa_to_sheet([D.vhead].concat(D.veh));
       s2["!cols"] = [6, 11, 8, 11, 8, 8, 13, 13, 36, 18, 11, 10, 7, 52].map(w => ({ wch: w }));
@@ -313,13 +312,13 @@
       y += 36;
       const both = D.sum.map(r => /\+/.test(r[1]));
       doc.autoTable({ startY: y, head: [D.head], body: D.sum.map(r => r.map(L1)), theme: "grid", margin: { left: M, right: M, bottom: 30 },
-        styles: { fontSize: 6.2, cellPadding: 1.8, lineColor: [154, 165, 184], lineWidth: 0.4, halign: "right", valign: "middle" },
+        styles: { fontSize: 6.8, cellPadding: 2.2, lineColor: [154, 165, 184], lineWidth: 0.4, halign: "right", valign: "middle" },
         headStyles: { fillColor: NAVY, textColor: 255, fontStyle: "bold", halign: "center" }, columnStyles: { 0: { halign: "left", fontStyle: "bold" }, 1: { halign: "left" } },
         didParseCell: c => { if (c.section !== "body") return;
           if (both[c.row.index]) { c.cell.styles.fillColor = [253, 236, 222]; c.cell.styles.fontStyle = "bold"; }
           if (String(D.sum[c.row.index][0]) === "Total" || (c.row.index > 0 && D.sum.slice(0, c.row.index + 1).some(r => r[0] === "Total"))) c.cell.styles.fontStyle = "bold";
           if (c.column.index === 3 || c.column.index === 4) c.cell.styles.textColor = [21, 128, 61]; if (c.column.index === 5 || c.column.index === 6) c.cell.styles.textColor = [185, 28, 28];
-          if (c.column.index >= 13 && c.column.index <= 20) c.cell.styles.textColor = [185, 28, 28]; } });
+          if (c.column.index >= 13 && c.column.index <= 16) c.cell.styles.textColor = [185, 28, 28]; } });
       y = doc.lastAutoTable.finalY + 14;
       doc.setFontSize(8.6); doc.setTextColor(...MUTED); doc.setFont("helvetica", "normal");
       D.notes.forEach(n => { doc.text(L1(n), M, y); y += 11; });
