@@ -121,13 +121,16 @@
   // No upload (15-Dec-2026): the file stays on the laptop (OneDrive Desktop) - the newest Excel whose name starts with "TAT"
   // (e.g. TAT_APR-NOV26.xlsx) is read from there; looked for on the Desktop first, then anywhere in OneDrive.
   const G = "https://graph.microsoft.com/v1.0/me/drive";
-  const isTat = x => x && x.file && /^tat(?![a-z])/i.test(x.name) && /\.xls[xm]?$/i.test(x.name) && !/\/Apps\//i.test((x.parentReference && x.parentReference.path) || "");
+  // 16-Dec-2026: a report downloaded from this tile (TAT_Report_….xlsx) is never read as the weighbridge file
+  const isTat = x => x && x.file && /^tat(?![a-z])/i.test(x.name) && !/^tat[\s_-]*report/i.test(x.name) && /\.xls[xm]?$/i.test(x.name) && !/\/Apps\//i.test((x.parentReference && x.parentReference.path) || "");
   async function list() {
     const token = await getToken(); if (!token) throw new Error("sign in first");
     const sel = "$select=id,name,lastModifiedDateTime,file,parentReference&$top=200";
     const get = async url => { const r = await fetch(url, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
       if (r.status === 404) return []; if (!r.ok) throw new Error("OneDrive " + r.status); return ((await r.json()).value || []).filter(isTat); };
-    let f = await get(`${G}/root:/Desktop:/search(q='TAT')?${sel}`);
+    // 16-Dec-2026: the Desktop's own file list first - OneDrive search can still show a renamed / deleted file for hours
+    let f = await get(`${G}/root:/Desktop:/children?${sel.replace("$top=200", "$top=999")}`);
+    if (!f.length) f = await get(`${G}/root:/Desktop:/search(q='TAT')?${sel}`);
     if (!f.length) f = await get(`${G}/root/search(q='TAT')?${sel}`);
     return f.sort((a, b) => String(b.lastModifiedDateTime).localeCompare(String(a.lastModifiedDateTime)));
   }
