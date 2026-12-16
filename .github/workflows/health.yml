@@ -1,6 +1,8 @@
 # 03-Dec-2026 - uptime / health check every 3 hours (and by hand): the website's main files, the Apps Script
 # services (access list, Kashvi brain) and the hourly WhatsApp → Excel cloud sync. Anything wrong → an issue
 # "⚠️ Moltrix health check" is opened (GitHub e-mails the owner); it is closed again by itself once all is fine.
+# 16-Dec-2026: GitHub skips most of the cron runs below, so the WhatsApp sync (every hour) also starts this one
+# when the last check is 3 hours old (step "Start the health check when due" in moltrix-wa-sync.yml).
 name: Moltrix health check
 
 on:

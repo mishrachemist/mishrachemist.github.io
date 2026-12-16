@@ -47,7 +47,7 @@ jobs:
             tools/bot-report.mjs
           sparse-checkout-cone-mode: false
           fetch-depth: 1
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5   # 16-Dec-2026: v4 ran on Node 20, which GitHub is retiring
         with:
           path: /tmp/mx
           key: moltrix-bot-playwright-core-1
