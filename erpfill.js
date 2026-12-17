@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.17.2";
+  const VERSION = "2026.12.17.3";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -2124,6 +2124,9 @@
   async function backToGrnListing() {
     for (let i = 0; i < 4 && !onGrnListing(); i++) {
       const a = alertBox(); if (a) await closeAlert(a); if (lov()) await closeLov();
+      // this form's Back is the ← arrow (ion-button title "Back Page"); the one on top of the page (Ionic keeps older pages behind)
+      const bp = [...document.querySelectorAll('ion-button[title="Back Page"]')].filter(vis).find(x => { const r = x.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e && (x === e || x.contains(e)); });
+      if (bp && formOpen()) { click(bp); await sleep(2500); continue; }
       const b = btn(/^Back$/);
       if (!b && formOpen()) { try { await doAction(/^Back$/, "Back"); } catch (e) {} await sleep(2500); continue; }
       if (/\[GP:GRNI\]/.test(screenTitle()) && !formOpen()) { await sleep(1500); continue; }
@@ -2219,7 +2222,7 @@
     if (bad.length) throw new Error("check before saving failed - " + bad.join("; "));
     const tot = r3(rows.reduce((x, r) => x + num(r["Accepted Quantity"]), 0));
     log(`   ${rows.length} raw material slip(s) ticked and re-checked ✓ · godown ${GRN.godown} · accepted = reached · total ${tot.toFixed(3)} MT${all.length > rows.length ? ` · ${all.length - rows.length} other slip(s) left alone` : ""}`, "ok");
-    if (window.MZF_DRY) { log("   (trial - not saved; press Back in the ERP to throw it away)", "h"); return { vr: "DRY RUN", n: rows.length, mt: tot }; }
+    if (window.MZF_DRY) { log("   (trial - not saved; press ← (Back) in the ERP to throw it away)", "h"); return { vr: "DRY RUN", n: rows.length, mt: tot }; }
     await doAction(/^Save$/, "Save");
     const a = await waitFor(alertBox, 180000, "the ERP to answer Save");
     const text = a.text.replace(/Know More.*$/i, "").trim(); await closeAlert(a);
@@ -2240,7 +2243,7 @@
       log(`Finished: ${r.nothing || r.vr === "DRY RUN" ? 0 : saved} of ${r.n || 0} slip(s) saved in ${Math.round((Date.now() - t0) / 1000)} s.`, "h");
     } catch (e) {
       log(`   ✗ ${e.message}${whereOf(e)} - NOT saved`, "err");
-      log("   The half-filled GRN is still open - press Back in the ERP to throw it away, then try again.", "err");
+      log("   The half-filled GRN is still open - press ← (Back) in the ERP to throw it away, then try again.", "err");
       log(`Finished: 0 of 0 slip(s) saved in ${Math.round((Date.now() - t0) / 1000)} s.`, "h");
     }
     window.MZF_DRY = dry0; keepAwake(false); MZF.busy = false; STOP = false; renderData();
