@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.17.14";
+  const VERSION = "2026.12.17.15";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -2043,6 +2043,7 @@
     const st = +m2mVal(tr, "STOCK").replace(/,/g, "");
     const bad = [];
     if (m2mVal(tr, "GODOWN_CODE") !== M2M.from) bad.push(`godown ${m2mVal(tr, "GODOWN_CODE")}`);
+    if (!m2mVal(tr, "GODOWN_NAME")) bad.push("Godown Name (empty)");
     if (m2mVal(tr, "DEPT_CODE") !== M2M.dept) bad.push(`department ${m2mVal(tr, "DEPT_CODE")}`);
     if (m2mVal(tr, "COST_CODE") !== M2M.cost) bad.push(`cost ${m2mVal(tr, "COST_CODE")}`);
     if (withQty && (!near(m2mVal(tr, "AQTYISSUED"), l.mt, 0.0005) || !near(m2mVal(tr, "QTYISSUED"), l.mt, 0.0005))) bad.push(`qty ${m2mVal(tr, "AQTYISSUED")} / ${m2mVal(tr, "QTYISSUED")} (expected ${l.mt.toFixed(3)})`);
@@ -2056,6 +2057,8 @@
     await cellLov(tr, "ITEM_NAME", "Item Code", l.rcode); await sleep(800); await m2mSettle();
     if (colTxt(fr, tr, "Item Code").toUpperCase() !== l.rcode) throw new Error(`received item shows "${colTxt(fr, tr, "Item Code")}" instead of ${l.rcode}`);
     if (!(await godownTyped(tr, M2M.to))) await cellLov(tr, "GODOWN_NAME", "Godown Code", M2M.to); await m2mSettle();
+    // 17-Dec-2026: BLRM typed + Enter showed the code but left Godown Name empty -> the ERP refused Save ("Please enter valid ,Godown Name*")
+    if (!m2mVal(tr, "GODOWN_NAME")) { dbg("BLRM name empty - from the list"); await cellLov(tr, "GODOWN_NAME", "Godown Code", M2M.to); await m2mSettle(); }
     if (!m2mVal(tr, "DIV_CODE")) { await cellLov(tr, "DIV_NAME", "Division Code", "SM"); await m2mSettle(); }   // BLRM leaves it empty; the list has only SM
     await cellLov(tr, "DEPT_NAME", "Department Code", M2M.dept); await m2mSettle();
     await cellLov(tr, "COST_NAME", "Cost Code", M2M.cost); await m2mSettle();
@@ -2064,6 +2067,7 @@
     await editCell(cell(tr, "DEFAULT_REF_SLNO"), l.ref); await m2mSettle();
     const bad = [];
     if (m2mVal(tr, "GODOWN_CODE") !== M2M.to) bad.push(`godown ${m2mVal(tr, "GODOWN_CODE")}`);
+    if (!m2mVal(tr, "GODOWN_NAME")) bad.push("Godown Name (empty)");
     if (m2mVal(tr, "DEPT_CODE") !== M2M.dept) bad.push(`department ${m2mVal(tr, "DEPT_CODE")}`);
     if (m2mVal(tr, "COST_CODE") !== M2M.cost) bad.push(`cost ${m2mVal(tr, "COST_CODE")}`);
     if (m2mVal(tr, "DEFAULT_BATCHNO") !== l.ref) bad.push(`batch ${m2mVal(tr, "DEFAULT_BATCHNO")}`);
