@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.17.12";
+  const VERSION = "2026.12.17.13";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -585,9 +585,16 @@
     { const q = cell(tr, "QTYRECD");
       if (!near(q.value, l.mt, 0.0005) && !q.readOnly && !q.disabled) { dbg("MT typed"); await editCell(q, String(l.mt)); await answerOptions(); await sleep(1500); typedMt = true; } }
     dbg("cf");
+    // 17-Dec-2026: "billet F03010023 16/12/2B: batch did not take" twice in a row - type Batch / Ref No once more, and say what the box showed
+    for (const [id, want] of [["BATCHNO", l.batch], ["REF_SLNO", l.ref]]) {
+      for (let k = 0; k < 2 && cell(tr, id).value !== want; k++) {
+        dbg(`${id} shows "${cell(tr, id).value}" - typing ${want} again`);
+        await editCell(cell(tr, id), want); await answerOptions(); await sleep(900);
+      }
+    }
     const got = { um: cell(tr, "AUM").value.trim(), batch: cell(tr, "BATCHNO").value, ref: cell(tr, "REF_SLNO").value, pcs: cell(tr, "AQTYRECD").value, cf: cell(tr, "AUMTOUM").value, mt: cell(tr, "QTYRECD").value, st: (tr.querySelector("ion-select") || {}).value, godown: cell(tr, "GODOWN_CODE").value };
     const bad = [];
-    if (got.godown !== "SMS2") bad.push("godown"); if (got.um !== "PCS") bad.push(`UOM "${got.um}"`); if (got.batch !== l.batch) bad.push("batch"); if (got.ref !== l.ref) bad.push("Ref No");
+    if (got.godown !== "SMS2") bad.push("godown"); if (got.um !== "PCS") bad.push(`UOM "${got.um}"`); if (got.batch !== l.batch) bad.push(`batch (box shows "${got.batch}", not ${l.batch})`); if (got.ref !== l.ref) bad.push(`Ref No (box shows "${got.ref}", not ${l.ref})`);
     if (!near(got.pcs, l.pcs, 1e-9)) bad.push("pcs"); if (!near(got.cf, l.cf, typedMt ? 1e-4 : 1e-6)) bad.push("C/F " + got.cf);   // MT typed: the ERP may work C/F back out of the 3-decimal MT
     if (!near(got.mt, l.mt, 0.0005)) bad.push(`MT ${got.mt} (expected ${l.mt})`); if (got.st !== "R") bad.push("stock type");
     if (bad.length) throw new Error(`billet ${l.code} ${l.ref}: ${bad.join(", ")} did not take`);
