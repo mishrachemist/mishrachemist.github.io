@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.17.13";
+  const VERSION = "2026.12.17.14";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -2750,6 +2750,16 @@
   // 27-Nov-2026: while an entry runs the panel fades to 20% so the ERP behind it stays visible; mouse over it (PC) or
   // tap it (phone) to see it fully for a few seconds - the Stop button stays where it is
   let busy0 = false, peekT = 0, over = false;
+  // 17-Dec-2026: the ERP's own browser box "Q#null" (it couldn't work out a line's quantity) stops the page until someone presses
+  // OK. While an entry runs, note it in the log and go on - the line's MT is checked (and the pcs typed again) anyway.
+  if (!window.__mzfAlertWrap) {
+    window.__mzfAlertWrap = true;
+    const alert0 = window.alert.bind(window);
+    window.alert = function (msg) {
+      if (busy0 && /^\s*Q#null\s*$/i.test(String(msg))) { try { log("   (the ERP's \"Q#null\" box - closed by itself; the line is checked)", "h"); } catch (e) {} return; }
+      return alert0(msg);
+    };
+  }
   const dim = () => { const p = document.getElementById("mzfPanel"); if (!p) return;
     p.style.opacity = busy0 && !over && Date.now() > peekT ? "0.2" : "1"; };
   window.MZF = { VERSION, events: MZF_EVENTS, get canFix() { return CAN_FIX; }, get busy() { return busy0; }, set busy(v) { busy0 = !!v; dim(); }, show() { panel(); renderData(); }, _t: { pickFromCalendar, setErpDate, wbRows, newVoucher, listingRows, dateVoucherHeats, prodHiddenRows, waitFor, hasWorker: () => !!TW, rafPatch, lineRow, realRows, addConsumption, fillRm, backToListing, log, setData(d) { data = d; renderData(); }, debug(on) { DEBUG = on; dbgT = Date.now(); },
