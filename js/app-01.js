@@ -320,6 +320,7 @@ document.getElementById("clearFixedPathBtn").addEventListener("click", () => {
 // APP_VERSION: in index.html (head), so the service worker can read it from the page
 // Newest change FIRST - the What's New popup shows only that one line.
 const CHANGELOG_ITEMS = [   // only the first one is shown ("What's new"); the newest few are kept
+  "⏱️ TAT: normal counting for night vehicles too - over 8 h shows the reason came at night (5 PM - 8 AM)",
   "⏱️ TAT: Excel has an Excluded sheet (slips left out, with the reason); complaint vehicles within the target are flagged",
   "⏱️ TAT: No out time column removed - slips without an Out time are left out",
   "⏱️ TAT: a Scrap vehicle over 6 h is marked Quality issue",

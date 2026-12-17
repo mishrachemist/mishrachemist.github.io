@@ -4,9 +4,8 @@
    Excel the user uploads - one sheet per material, e.g. "Lumps." and "Fines."). Target 8 hours (16-Dec-2026, was 7).
    Shown in % of ALL vehicles: within 8 h + over 8 h + each out-of-TAT reason = 100% (16-Dec-2026).
    Rules:
-   - (16-Dec-2026) a vehicle in after 5 PM or before 8 AM is NOT left out: its TAT is counted from 8 AM (the next
-     morning / the same morning), so it should be tested by 3 PM unless it has a proper reason (debit note);
-     one that was tested at night (out before that 8 AM) is counted with its real weighbridge time ("tested at night"),
+   - (17-Dec-2026) every vehicle's TAT is its real weighbridge In → Out time (the 8 AM start for night vehicles was dropped);
+     a Lumps / Fines vehicle in after 5 PM or before 8 AM that goes over 8 h has the reason "came at night (5 PM - 8 AM)",
    - a vehicle with a debit note (SI Debit Note file - late because of the complaint): same invoice (Challan No = Invoice No),
      or the same truck no. with the invoice date = the challan date / 0-5 days before it came in,
    - (16-Dec-2026) a slip with weighbridge In → Out under 3 hours is dropped completely (not counted, not shown): a Lumps /
@@ -186,12 +185,10 @@
       let why = "";
       const dnl = A.hit.get(r);
       if (dnl) why = "Debit note";
-      // came in 5 PM - 8 AM: the clock starts at 8 AM (weighbridge time minus the night wait);
-      // 16-Dec-2026: out before that 8 AM = tested at night → its real weighbridge time is the TAT (was 0 h before)
-      const nightIn = !isScrap(r.mat) && r.inH != null && (r.inH >= LATE_IN_HOUR || r.inH < EARLY_IN_HOUR);
-      const wait = !nightIn ? 0 : r.inH >= LATE_IN_HOUR ? 24 - r.inH + EARLY_IN_HOUR : EARLY_IN_HOUR - r.inH;
-      const wb = r.tat, nt = nightIn && wb != null && wb < wait, night = nightIn && !nt;
-      const tat = wb == null ? null : nt ? wb : Math.max(0, wb - wait);
+      // 17-Dec-2026: normal counting for everyone (real In → Out); a Lumps / Fines vehicle in 5 PM - 8 AM is only marked
+      // (night) so that, if it goes over 8 h, its reason is "came at night (5 PM - 8 AM)"
+      const night = !isScrap(r.mat) && r.inH != null && (r.inH >= LATE_IN_HOUR || r.inH < EARLY_IN_HOUR);
+      const wb = r.tat, nt = false, tat = wb;
       return Object.assign({}, r, { why, night, nt, wb, tat, dnInv: dnl ? dnl.invRaw : "", mk: r.inIso.slice(0, 7) });
     });
     mapped.filter(r => !(r.why || r.tat != null)).forEach(r => S.excl.push(Object.assign({}, r, { ex: EXR.noOut() })));
@@ -285,7 +282,7 @@
     // 16-Dec-2026: a complaint vehicle always takes over the target - one within it means the debit note found the wrong slip
     const dnChk = r.why === "Debit note" && r.tat != null && r.tat <= TGT(r.mat) ? ` ⚠️ check the debit note match (TAT only ${hm(r.tat)})` : "";
     if (r.why) return REMARK[r.why] + (r.why === "Debit note" && r.dnInv ? ` (Inv ${r.dnInv})` : "") + dnChk + (r.yard ? `, ${r.yard} vehicle(s) in the yard when it came` : "");
-    return (r.tat > TGT(r.mat) ? `Over ${TGT(r.mat)} h - ${LR[r.lr]}` + (r.yard ? `, ${r.yard} vehicle(s) in the yard when it came` : "") : `Within ${TGT(r.mat)} h`) + (r.night ? " (from 8 AM)" : r.nt ? " (tested at night)" : "");
+    return (r.tat > TGT(r.mat) ? `Over ${TGT(r.mat)} h - ${LR[r.lr]}` + (r.yard ? `, ${r.yard} vehicle(s) in the yard when it came` : "") : `Within ${TGT(r.mat)} h`);
   }
   const tod = h => { const t = hm(h); return /^\d:/.test(t) ? "0" + t : t; };   // time of day as 07:33
   const dmy = iso => iso ? iso.slice(8, 10) + "-" + iso.slice(5, 7) + "-" + iso.slice(0, 4) : "";
@@ -306,9 +303,9 @@
     const xcl = (S.excl || []).map((r, i) => [i + 1, dmy(r.inIso), tod(r.inH), dmy(r.outIso), tod(r.outH), r.mat, r.slip, r.truck, r.party, r.chal, hm(r.wb), r.ex]);
     const dnBad = all.filter(r => r.why === "Debit note" && r.tat != null && r.tat <= TGT(r.mat)).length;
     const range = mLabel(months[0]) + (months.length > 1 ? " to " + mLabel(months[months.length - 1]) : "");
-    const notes = [`Target: Lumps / Fines ${TARGET} h, Scrap ${TGT("Scrap")} h (weighbridge In to Out). Slips under 3 h (Scrap: under 30 min) are left out. Lumps / Fines vehicle in after 5 PM or before 8 AM: TAT counted from 8 AM ("from 8 AM" in the remarks), or its real weighbridge time if it was tested at night (out before 8 AM, "tested at night"); WB time = weighbridge In to Out.`,
+    const notes = [`Target: Lumps / Fines ${TARGET} h, Scrap ${TGT("Scrap")} h (weighbridge In to Out). Slips under 3 h (Scrap: under 30 min) are left out. TAT = weighbridge In to Out (normal counting for every vehicle).`,
       `Every % is of all the vehicles: within TAT + over TAT = 100%. Avg TAT is of the vehicles with a TAT time (complaint not included).`,
-      "Over TAT by reason: came at night (in 5 PM - 8 AM, TAT from 8 AM) + vehicle breakdown / halted at weighbridge / no space in yard + complaint (debit note) = Over TAT. Slips with no Out time are left out.",
+      "Over TAT by reason: came at night (in after 5 PM or before 8 AM) + vehicle breakdown / halted at weighbridge / no space in yard + complaint (debit note) = Over TAT. Slips with no Out time are left out.",
       `Left out of the TAT: ${xcl.length} slip(s) - see the "Excluded" sheet (same truck weighed again - 2 bills of the same material in one truck, or in again for finished product dispatch after unloading - or no Out time).` +
       (dnBad ? ` ⚠️ ${dnBad} complaint (debit note) vehicle(s) within the target - check the debit note match (remark in the Vehicles sheet).` : "")];
     return { head, sum, vhead, veh, xhead, xcl, range, notes, mats: mats.join(" / "), file: `TAT_Report_${range.replace(/\s+/g, "_")}` };
