@@ -25,6 +25,9 @@ const MS_CLIENT = "0602bf34-628d-4364-97a9-ae6f0f2327ce";             // Moltrix
 const MS_SCOPE = "offline_access https://graph.microsoft.com/Files.ReadWrite https://graph.microsoft.com/User.Read";
 const MS_AUTH = "https://login.microsoftonline.com/common/oauth2/v2.0/";
 const RELAY_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/scr_relay.json:/content";
+// instant replies (17-Dec-2026): Telegram -> Cloudflare Worker "moltrix-calls" -> this script's web app (doPost).
+// The Worker keeps no token; it passes on Telegram's secret header, which doPost checks against HOOK_SECRET.
+const HOOK_BASE = "https://moltrix-calls.mishrachemist.workers.dev/";
 const FOOT = "\n<i>Educational only · not investment advice</i>";
 
 // ---------- disclaimer (17-Dec-2026): shown on /start and /disclaimer; a new user must tap "I agree" before the request goes to the owner
@@ -141,6 +144,42 @@ function tick() {
   } finally { lock.releaseLock(); }
 }
 
+// ================= instant replies: webhook (run hookOn once after the web app is deployed) =================
+function hookOn() {
+  let sec = String(pGet("HOOK_SECRET", ""));
+  if (!sec) { sec = Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, ""); pSet("HOOK_SECRET", sec); }
+  const out = [];
+  Object.keys(BOTS).forEach(b => {
+    if (!tok(b)) return;
+    const r = tg(b, "setWebhook", { url: HOOK_BASE + b, secret_token: sec, allowed_updates: ["message", "callback_query"], max_connections: 5 });
+    out.push(BOTS[b].name + ": " + (r.ok ? "webhook ON" : "FAILED - " + r.description));
+  });
+  if (out.every(x => /webhook ON/.test(x))) P.setProperty("HOOK_ON", "1");
+  Logger.log(out.join("\n")); return out.join("\n");
+}
+function hookOff() {   // back to checking every 5 minutes
+  Object.keys(BOTS).forEach(b => { if (tok(b)) tg(b, "deleteWebhook", { drop_pending_updates: false }); });
+  pDel("HOOK_ON"); Logger.log("webhook OFF - bots are checked every 5 minutes again");
+}
+function doPost(e) {
+  const out = t => ContentService.createTextOutput(t);
+  try {
+    const q = (e && e.parameter) || {}, b = q.b, sec = String(pGet("HOOK_SECRET", ""));
+    if (!BOTS[b] || !sec || q.s !== sec || !e.postData) return out("no");
+    const u = JSON.parse(e.postData.contents || "{}");
+    if (u.update_id == null) return out("no");
+    const c = CacheService.getScriptCache(), k = "u" + b + u.update_id;
+    if (c.get(k)) return out("ok");                    // Telegram sent it again
+    c.put(k, "1", 21600);
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(25000)) return out("busy");
+    try { if (u.callback_query) onButton(b, u.callback_query); else if (u.message) onMessage(b, u.message); }
+    finally { lock.releaseLock(); }
+    if (P.getProperty("MS_DEV")) { try { msPollLogin(); } catch (x) {} }
+    return out("ok");
+  } catch (x) { Logger.log("doPost: " + x); return out("err"); }
+}
+
 // one message to the owner per problem per day
 function problem(msg) {
   Logger.log(msg);
@@ -153,6 +192,7 @@ function problem(msg) {
 
 // ================= updates of one bot: join requests, approvals, owner commands =================
 function pollBot(b) {
+  if (P.getProperty("HOOK_ON") === "1") return;      // webhook mode: updates come to doPost at once
   const off = Number(pGet("OFF_" + b, 0)) || 0;
   const r = tg(b, "getUpdates", { offset: off, timeout: 0, allowed_updates: ["message", "callback_query"] });
   if (!r.ok || !r.result || !r.result.length) return;
