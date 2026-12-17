@@ -18,12 +18,16 @@
                   Length, Width, Freedom From Defects, Grade if asked), QC Time = heat date
                   10:00 (shift A), every test Pass. Needs the production voucher approved (only
                   approved vouchers are in the ERP's Batch No. list). Start on Production QC.
+           grnmulti – (17-Dec-2026) GRN - Multi Against WB Slip (03.03.03.05): series GA, Transaction Type PD (Domestic
+                  Purchase), From - To date, Show (the ERP lists the pending weighbridge slips of all raw materials), Assign
+                  Default Values: Godown BC SHED (SMS1), Cost RAW MATERIAL (CD002), Copy Reached Qty to Acc.Qty, Select All,
+                  Default, every slip re-checked (godown, accepted = reached qty), Save. Trial box = fill, don't save.
            m2m  – Material to Material Transfer (series BL), one voucher per heat and length for the hot charging (R)
                   billets: SMS2 (F03..) -> BLRM (R06.., division RM), Dept QAD03, Cost INDF1, qty MT, Batch / Ref
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.15.4";
+  const VERSION = "2026.12.17.1";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -778,7 +782,8 @@
     qc: { search: "production qc", code: "07.01.02.01", name: "Production QC" },
     m2m: { search: "material transfer", code: "03.03.04.06", name: "Material to Material Transfer" },
     req: { search: "store requisition", code: "03.04.02.01", name: "Store Issue Requisition" },
-    indent: { search: "purchase requisition", code: "", name: "Purchase Requisition Entry" }
+    indent: { search: "purchase requisition", code: "", name: "Purchase Requisition Entry" },
+    grnmulti: { search: "03.03.03.05", code: "03.03.03.05", name: "GRN - Multi Against WB Slip" }
   };
   let LAST_QUICK_OPEN = 0;
   async function quickOpen(key, onIt) {
@@ -2112,6 +2117,127 @@
     return await save(/^Save$/);
   }
 
+  /* ================= GRN - Multi Against WB Slip (17-Dec-2026) ================= */
+  const GRN = { series: "GA", tran: "PD", godown: "SMS1", godownName: "BC SHED", cost: "CD002", costName: "RAW MATERIAL" };
+  const GRN_DONE_KEY = "moltrixErpGrnDone";   // run time -> what was saved
+  const onGrnListing = () => /^GRN - Against Multi WB Slip \[GP:GRNI\]/i.test(screenTitle()) && !formOpen() && !lov();
+  async function backToGrnListing() {
+    for (let i = 0; i < 4 && !onGrnListing(); i++) {
+      const a = alertBox(); if (a) await closeAlert(a); if (lov()) await closeLov();
+      const b = btn(/^Back$/);
+      if (!b && formOpen()) { try { await doAction(/^Back$/, "Back"); } catch (e) {} await sleep(2500); continue; }
+      if (/\[GP:GRNI\]/.test(screenTitle()) && !formOpen()) { await sleep(1500); continue; }
+      if (b) click(b);
+      else { const t = [...document.querySelectorAll("*")].filter(vis).find(e => e.children.length === 0 && /^GRN - Against Multi WB Slip$/i.test(txt(e)) && e.getBoundingClientRect().top < 80); if (t) click(t); }
+      await sleep(2500);
+    }
+    try { await waitFor(onGrnListing, 15000, "GRN - Against Multi WB Slip listing"); }
+    catch (e) {
+      if (e.message === "Stopped by user") throw e;
+      if (await quickOpen("grnmulti", onGrnListing)) return;
+      throw new Error(`the ERP is not on the GRN - Against Multi WB Slip screen (it shows "${screenTitle() || "(no screen title found)"}"). Open it (Quick Search → 03.03.03.05), wait for the list, then press Start again. [seen: ${seen()}]`);
+    }
+  }
+  // a lookup whose column names are not known for sure: the first [column, value] pair whose column exists
+  async function lovTry(label, pairs, expect) {
+    const { inp, wrap } = field(label);
+    if (lov()) await closeLov();
+    click(wrap.querySelector("ion-icon[name=search]") || wrap.querySelector("ion-icon"));
+    let last;
+    for (const [col, val] of pairs) {
+      try { await pickLov(col, val); last = null; break; }
+      catch (e) { last = e; if (!/^Lookup column/.test(e.message)) throw e; }
+    }
+    if (last) { await closeLov(); throw new Error(`${label}: ${last.message}`); }
+    if (expect && !new RegExp(expect, "i").test(inp.value)) throw new Error(`${label} shows "${inp.value}"`);
+  }
+  // the ion-checkbox that goes with a text ("Copy Reached Qty to Acc.Qty", "Select All")
+  function checkOf(text, root = document) {
+    const lab = [...root.querySelectorAll("*")].filter(e => vis(e) && e.children.length === 0 && !e.closest("#mzfPanel") && txt(e) === text)[0];
+    if (!lab) throw new Error(`"${text}" not found`);
+    for (let w = lab, i = 0; w && i < 6; i++, w = w.parentElement) { const c = w.querySelector("ion-checkbox, input[type=checkbox]"); if (c) return c; }
+    throw new Error(`checkbox of "${text}" not found`);
+  }
+  const isChecked = c => c.checked === true || c.getAttribute("aria-checked") === "true" || c.classList.contains("checkbox-checked");
+  async function tick(text, root) { const c = checkOf(text, root); if (!isChecked(c)) { click(c); await sleep(500); } if (!isChecked(c)) { c.click(); await sleep(500); } if (!isChecked(c)) throw new Error(`"${text}" could not be ticked`); }
+  // the Weighbridge Details grid: one object per slip, by column heading
+  function wbRows() {
+    let fr; try { fr = grid("Weighbridge Details"); } catch (e) { return []; }
+    const t = fr.querySelector("table"); if (!t) return [];
+    const hr = [...t.querySelectorAll("thead tr")].find(tr => [...tr.children].some(c => txt(c)));
+    const names = hr ? [...hr.children].map(c => txt(c).replace(/\*$/, "")) : [];
+    const val = td => { const i = td && td.querySelector("input, textarea"); return ((i ? i.value : txt(td)) || "").trim(); };
+    return [...t.querySelectorAll("tbody tr")].map(tr => { const o = { tr }; names.forEach((n, k) => { o[n] = val(tr.children[k]); }); return o; }).filter(o => o["Weight Slip No."]);
+  }
+  const num = v => +String(v || "").replace(/,/g, "") || 0;
+  async function newGrn(d, log) {
+    await backToGrnListing();
+    await newWithSeries(GRN.series, backToGrnListing); await seriesSet();
+    await headerLov("Transaction Type", "Tran-Type", GRN.tran, "DOMESTIC PURCHASE");
+    log(`   series ${GRN.series} · Domestic Purchase`, "h");
+    await openTab("Filters");
+    for (const [label, dmy] of [["From Date", d.from], ["To Date", d.to]]) {
+      if (!dmy) continue;
+      const inp = field(label).inp; if (!dateOk(inp, dmy)) await setErpDate(inp, dmy, label);
+      if (!dateOk(inp, dmy)) throw new Error(`${label} shows "${inp.value}", not ${dmy}`);
+    }
+    log(`   pending weighbridge slips ${monDate(d.from)} to ${monDate(d.to)} - Show`, "h");
+    await doAction(/^Show$/, "Show");
+    let empty = false;
+    await waitFor(() => { if (wbRows().length) return true; const a = alertBox(); if (a) { if (/no (data|record)|not found/i.test(a.text)) { empty = true; return true; } throw new Error("ERP said: " + a.text.replace(/Know More.*$/i, "").slice(0, 200)); } return false; }, 90000, "the weighbridge slips");
+    if (empty) { const a = alertBox(); if (a) await closeAlert(a); }
+    await sleep(1500);
+    const rows0 = wbRows();
+    if (!rows0.length) { log("   no weighbridge slip pending for a GRN in these dates", "h"); return { vr: "", nothing: true, n: 0 }; }
+    rows0.forEach(r => log(`   ${r["Weight Slip No."]} · ${r["Vehicle No."]} · ${r["Item Code"]} · net ${r["Netwt"]} · reached ${r["Reached Quantity"]}`));
+    await openTab("Assign Default Values");
+    await lovTry("Godown Name", [["Godown Code", GRN.godown], ["Code", GRN.godown], ["Godown Name", GRN.godownName]], GRN.godownName);
+    await lovTry("Cost Name", [["Cost Code", GRN.cost], ["Code", GRN.cost], ["Cost Name", GRN.costName], ["Name", GRN.costName]], GRN.costName);
+    await tick("Copy Reached Qty to Acc.Qty");
+    log(`   defaults: Godown ${GRN.godownName} (${GRN.godown}) · Cost ${GRN.costName} (${GRN.cost}) · Copy Reached Qty to Acc.Qty`, "h");
+    await tick("Select All", grid("Weighbridge Details"));
+    await doAction(/^Default$/, "Default"); await sleep(2500);
+    { const a = alertBox(); if (a) { if (a.kind === "err") throw new Error("ERP said: " + a.text.replace(/Know More.*$/i, "").slice(0, 200)); await closeAlert(a); } }
+    // every slip re-checked before Save
+    const rows = wbRows(), bad = [];
+    if (rows.length !== rows0.length) bad.push(`${rows0.length} slips shown, ${rows.length} now`);
+    rows.forEach(r => {
+      const cb = r.tr.querySelector("ion-checkbox, input[type=checkbox]");
+      if (cb && !isChecked(cb)) bad.push(`${r["Weight Slip No."]} not ticked`);
+      if (r["Godown Code"] && r["Godown Code"] !== GRN.godown) bad.push(`${r["Weight Slip No."]} godown ${r["Godown Code"]}`);
+      if (!near(num(r["Accepted Quantity"]), num(r["Reached Quantity"]), 0.0005)) bad.push(`${r["Weight Slip No."]} accepted ${r["Accepted Quantity"]} ≠ reached ${r["Reached Quantity"]}`);
+      if (!(num(r["Accepted Quantity"]) > 0)) bad.push(`${r["Weight Slip No."]} accepted qty empty`);
+    });
+    if (bad.length) throw new Error("check before saving failed - " + bad.join("; "));
+    const tot = r3(rows.reduce((x, r) => x + num(r["Accepted Quantity"]), 0));
+    log(`   ${rows.length} slip(s) re-checked ✓ · godown ${GRN.godown} · accepted = reached · total ${tot.toFixed(3)} MT`, "ok");
+    if (window.MZF_DRY) { log("   (trial - not saved; press Back in the ERP to throw it away)", "h"); return { vr: "DRY RUN", n: rows.length, mt: tot }; }
+    await doAction(/^Save$/, "Save");
+    const a = await waitFor(alertBox, 180000, "the ERP to answer Save");
+    const text = a.text.replace(/Know More.*$/i, "").trim(); await closeAlert(a);
+    for (let i = 0; i < 3; i++) { const b = alertBox(); if (b && b.kind === "ok") await closeAlert(b); else break; }
+    if (a.kind !== "ok") throw new Error("ERP said: " + text.slice(0, 300));
+    const vrs = [...new Set((text.match(/[A-Z]{2}\d{2}[A-Z]\d{2}-\d{3,5}/g) || []))];
+    return { vr: vrs.join(", ") || "(number not shown)", text, n: rows.length, mt: tot };
+  }
+  async function startGrn() {
+    const trialBox = panel().querySelector("#mzfTrial"), trial = !!(trialBox && trialBox.checked), dry0 = window.MZF_DRY;
+    if (trial) window.MZF_DRY = true;
+    keepAwake(true); MZF.busy = true; STOP = false; const t0 = Date.now(); let saved = 0;
+    log(`Starting GRN - Multi Against WB Slip: pending slips ${data.from} to ${data.to}${trial ? " (trial)" : ""}`, "h");
+    try {
+      const r = await newGrn(data, log);
+      if (r.nothing) log("   nothing to enter", "ok");
+      else if (r.vr !== "DRY RUN") { saved = r.n; remember(new Date().toISOString(), `${r.vr} · ${r.n} slip(s) · ${r.mt.toFixed(3)} MT`, GRN_DONE_KEY); mzfEvent("grnmulti", data.to, "", r.vr); log(`   saved ${r.vr} - ${r.n} slip(s), ${r.mt.toFixed(3)} MT`, "ok"); if (r.text) log(`   ERP: ${r.text.slice(0, 200)}`, "h"); }
+      log(`Finished: ${r.nothing || r.vr === "DRY RUN" ? 0 : saved} of ${r.n || 0} slip(s) saved in ${Math.round((Date.now() - t0) / 1000)} s.`, "h");
+    } catch (e) {
+      log(`   ✗ ${e.message}${whereOf(e)} - NOT saved`, "err");
+      log("   The half-filled GRN is still open - press Back in the ERP to throw it away, then try again.", "err");
+      log(`Finished: 0 of 0 slip(s) saved in ${Math.round((Date.now() - t0) / 1000)} s.`, "h");
+    }
+    window.MZF_DRY = dry0; keepAwake(false); MZF.busy = false; STOP = false; renderData();
+  }
+
   /* ================= panel ================= */
   const store =(key = DONE_KEY) => { try { return JSON.parse(localStorage.getItem(key) || "{}"); } catch (e) { return {}; } };
   const remember = (k, v, key = DONE_KEY) => { try { const s = store(key); s[k] = v; localStorage.setItem(key, JSON.stringify(s)); } catch (e) {} };
@@ -2248,7 +2374,7 @@
   }
   function log(m, cls) { const L = panel().querySelector("#mzfLog"); const d = document.createElement("div"); d.textContent = m; d.style.color = cls === "err" ? "#ff8a80" : cls === "ok" ? "#9be7a0" : cls === "h" ? "#f2c94c" : "#e8eef8"; L.appendChild(d); L.scrollTop = L.scrollHeight;
     try { if (appWin) appWin.postMessage({ type: "moltrix-erp-log", text: m, cls }, APP_ORIGIN); } catch (e) {} }
-  function openApp() { const st = screenTitle(), sub = /\[IP:INDI\]/.test(st) ? "&erpsub=indent" : /\[NI:REQI\]/.test(st) ? "&erpsub=req" : /\[QM:M2M\]/.test(st) ? "&erpsub=m2m" : "";
+  function openApp() { const st = screenTitle(), sub = /\[IP:INDI\]/.test(st) ? "&erpsub=indent" : /\[NI:REQI\]/.test(st) ? "&erpsub=req" : /\[QM:M2M\]/.test(st) ? "&erpsub=m2m" : /\[GP:GRNI\]/.test(st) ? "&erpsub=grnmulti" : "";
     appWin = window.open(APP_URL + sub, "moltrixErpBridge", "width=520,height=760"); if (!appWin) log("Pop-up blocked - allow pop-ups for this ERP site, then press Open Moltrix again.", "err"); }
   function renderData() {
     if (!data) { panel().querySelector("#mzfBody").innerHTML = `<div>Press <b>Open Moltrix</b>, pick the date there and press <b>Send to ERP</b>.<br><span style="color:#8ea3c4;font-size:12px">On the phone: Moltrix app → <b>Copy for ERP</b> → here press <b>Paste</b>.</span></div>`; return; }
@@ -2263,6 +2389,16 @@
         `<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="mzfTrial" ${Object.keys(store(IRQ_DONE_KEY)).length ? "" : "checked"}> Trial - fill everything but don't Save (look at it, then press Back in the ERP)</label>` +
         `<div style="margin-top:8px"><button data-a="start" style="background:#d4a017;color:#10213a;border:0;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer">Start</button>
          <span style="color:#8ea3c4;font-size:11px"> Start on the ${irqCfg(mode).tab} screen. Keep this tab in front.</span></div>`;
+      return;
+    }
+    if (mode === "grnmulti") {
+      const sg = store(GRN_DONE_KEY), lastK = Object.keys(sg).sort().pop();
+      b.innerHTML = `<div style="margin-bottom:6px"><b>GRN - Multi Against WB Slip</b> · every weighbridge slip pending for a GRN, ${data.from} to ${data.to}` +
+        `<br><span style="color:#8ea3c4;font-size:11px">Series GA (GRN FOR RAW MATERIAL) · Domestic Purchase · Godown BC SHED (SMS1) · Cost RAW MATERIAL (CD002) · Accepted Qty = Reached Qty · all slips ticked</span>` +
+        (lastK ? `<br><span style="color:#9be7a0;font-size:11px">Last saved here: ${sg[lastK]}</span>` : "") + `</div>` +
+        `<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="mzfTrial" ${lastK ? "" : "checked"}> Trial - fill everything but don't Save (look at it, then press Back in the ERP)</label>` +
+        `<div style="margin-top:8px"><button data-a="start" style="background:#d4a017;color:#10213a;border:0;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer">Start</button>
+         <span style="color:#8ea3c4;font-size:11px"> Start on the GRN - Against Multi WB Slip screen. Keep this tab in front.</span></div>`;
       return;
     }
     if (mode === "m2m") {
@@ -2352,6 +2488,7 @@
     if (MZF.busy || !data) return;
     if (data.mode === "indent" || data.mode === "req") return startIrq();
     if (data.mode === "verify" || data.mode === "fix") return startVerify(data.mode === "fix");
+    if (data.mode === "grnmulti") return startGrn();
     const m2m = data.mode === "m2m", trialBox = panel().querySelector("#mzfTrial"), trial = (m2m || data.mode === "qc") && !!(trialBox && trialBox.checked), dry0 = window.MZF_DRY;
     let picked = [...panel().querySelectorAll("#mzfBody input[type=checkbox][data-i]")].filter(c => c.checked).map(c => data.heats[+c.dataset.i]);
     if (!picked.length) { log("No heat selected.", "err"); return; }
@@ -2506,7 +2643,8 @@
   function takeData(d, how) {
     if (MZF.busy) { log("Still busy - wait for the current run to finish.", "err"); return false; }
     data = d;
-    if (data.items) log(`Received ${data.items.length} item(s) for ${irqCfg(data.mode).name} from Moltrix${how}.`, "h");
+    if (data.mode === "grnmulti") log(`Received GRN Multi (pending weighbridge slips ${data.from} to ${data.to}) from Moltrix${how}.`, "h");
+    else if (data.items) log(`Received ${data.items.length} item(s) for ${irqCfg(data.mode).name} from Moltrix${how}.`, "h");
     else log(`Received ${data.heats.length} ${data.mode === "m2m" ? "voucher(s)" : "heat(s)"} for ${data.date} from Moltrix${how}.`, "h");
     renderData(); return true;
   }
@@ -2515,7 +2653,7 @@
     appWin = ev.source || appWin; takeData(ev.data.payload, "");
   });
   // phone: Moltrix "Copy for ERP" puts  MOLTRIX-ERP1 {json}  on the clipboard; it is pasted into the panel
-  const MODES = ["full", "prod", "cons", "approve", "qc", "m2m", "indent", "req", "verify", "fix"];
+  const MODES = ["full", "prod", "cons", "approve", "qc", "m2m", "indent", "req", "verify", "fix", "grnmulti"];
   function loadPasted(t) {
     t = String(t || "").trim();
     const m = t.match(/^MOLTRIX-ERP1\s+([\s\S]+)$/);
@@ -2536,5 +2674,5 @@
   // phone: the ERP shows Create New Record / Save only on a wide (PC) screen, so the page is laid out 1366 px wide
   if (isPhone() && (() => { try { return localStorage.getItem("mzfPcView") !== "0"; } catch (e) { return true; } })()) pcView(true, true); else fitPanel();
   if (!document.querySelector("ion-app") || !/Lighthouse/i.test(document.title + " " + (document.body.innerText || "").slice(0, 3000))) log("This doesn't look like the Lighthouse ERP page.", "err");
-  else log(`ERP screen now: ${screenTitle() || "(unknown)"}`, onListing() || onQcListing() || onIrqListing("indent") || onIrqListing("req") || onM2mListing() ? "ok" : "");
+  else log(`ERP screen now: ${screenTitle() || "(unknown)"}`, onListing() || onQcListing() || onIrqListing("indent") || onIrqListing("req") || onM2mListing() || onGrnListing() ? "ok" : "");
 })();

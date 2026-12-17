@@ -19,6 +19,8 @@
     qc: { search: "production qc", code: "07.01.02.01", name: "Production QC", title: /^Production QC \[NQ:QCPRO\]/i, loose: /^Production QC( Listing)?\b/i },
     m2m: { search: "material transfer", code: "03.03.04.06", name: "Material to Material Transfer", title: /^Material to Material Transfer \[QM:M2M\]/i, loose: /^Material to Material Transfer\b/i },
     req: { search: "store requisition", code: "03.04.02.01", name: "Store Issue Requisition", title: /^Requisition - Store Issue \[NI:REQI\]/i, loose: /^Requisition - Store Issue\b/i },
+    // 17-Dec-2026: GRN - Multi Against WB Slip (entry, erpfill mode "grnmulti")
+    grnmulti: { search: "03.03.03.05", code: "03.03.03.05", name: "GRN - Multi Against WB Slip", title: /^GRN - Against Multi WB Slip \[GP:GRNI\]/i, loose: /^GRN - Against Multi WB Slip\b/i },
     indent: { search: "purchase requisition", code: "", name: "Purchase Requisition Entry", title: /^Purchase Requisition Listing \[IP:INDI\]/i, loose: /^Purchase Requisition Listing\b/i },
     // 04-Dec-2026: ERP Stock (read only) - the stock report for a From-To period, read from the ERP's own reply
     stock: { search: "stock sheet matrix", code: "03.03.09.11", name: "Stock Sheet Engine (Matrix)", title: /^Stock Sheet Engine Matrix\b/i, loose: /^Stock Sheet Engine Matrix\b/i },

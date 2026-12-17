@@ -1258,6 +1258,7 @@ function erpQcPayload(d, bis) {
 function erpSendLog(m, cls) { const L = document.getElementById("erpSendLog"); if (!L) return; const d = document.createElement("div"); d.textContent = m;
   d.style.color = cls === "err" ? "#c0392b" : cls === "ok" ? "#2e9d5b" : cls === "h" ? "#b7860b" : ""; L.appendChild(d); L.scrollTop = L.scrollHeight; }
 const ERP_MODE_NOTE = {
+  grnmulti: "GRN - Multi Against WB Slip: every weighbridge slip pending for a GRN (last 30 days) - Domestic Purchase, Godown BC SHED, Cost RAW MATERIAL, Accepted Qty = Reached Qty. No entry sheet needed.",
   full: "ONE production voucher per date: the heats' billet lines (+ one RM line of 0.001 MT in a new voucher) - later heats of the date go into the same voucher; the consumption later with Add RM.",
   cons: "The TOTAL RM consumption of all heats of the date into the date's voucher (only what is missing is added).",
   qc: "BIS Doc Final row - only after the voucher is approved. The tests the ERP has get entered and saved; run it again later and the tests still empty are added to the same QC (needs Edit rights on Production QC in the ERP).",
@@ -1267,18 +1268,25 @@ const ERP_MODE_NOTE = {
 };
 function erpModeNote() { const m = document.getElementById("erpSendMode"), n = document.getElementById("erpSendModeNote"); if (m && n) n.textContent = ERP_MODE_NOTE[m.value] || "";
 }
-document.getElementById("erpSendMode").addEventListener("change", erpModeNote);
+document.getElementById("erpSendMode").addEventListener("change", () => { erpModeNote(); erpSendRefresh(); });
 function erpSendRefresh() {
   const b = document.getElementById("erpSendBtn"), h = document.getElementById("erpSendHint");
   if (!b) return;
-  b.disabled = !(erpBridge && erpEntryData);
-  const cb = document.getElementById("erpCopyBtn"); if (cb) cb.disabled = !erpEntryData;
+  const grn = (document.getElementById("erpSendMode") || {}).value === "grnmulti";   // GRN Multi needs no entry sheet
+  b.disabled = !(erpBridge && (erpEntryData || grn));
+  const cb = document.getElementById("erpCopyBtn"); if (cb) cb.disabled = !(erpEntryData || grn);
   h.textContent = erpBridge ? (erpEntryData ? "Opened from the ERP - press Send to ERP, then Start in the ERP window." : "Opened from the ERP - load the date first.")
     : "PC: open this from the ERP with the Moltrix ERP bookmark (set-up below), then Send to ERP. Phone: load the date, press Copy for ERP, then paste it in the ERP panel (set-up below).";
 }
 // the payload for the ERP filler (null if it can't be sent); used by Send (PC) and Copy for ERP (phone)
+// 17-Dec-2026: GRN - Multi Against WB Slip - no entry sheet needed; the ERP lists the pending weighbridge slips itself
+function erpGrnPayload() {
+  const d = n => { const x = new Date(Date.now() - n * 86400000); return `${String(x.getDate()).padStart(2, "0")}-${String(x.getMonth() + 1).padStart(2, "0")}-${x.getFullYear()}`; };
+  return { mode: "grnmulti", date: d(0), from: d(30), to: d(0), heats: [] };
+}
 async function erpBuildPayload() {
   await erpConfigLoad();
+  if (document.getElementById("erpSendMode").value === "grnmulti") { if (!ERP_ORIGIN) { await erpConfigLoad(true); if (!ERP_ORIGIN) throw new Error("ERP settings not loaded - sign in and try again."); } return erpGrnPayload(); }
   if (!ERP_ORIGIN || !Object.keys(ERP_BILLET_CODES).length) { await erpConfigLoad(true); if (!ERP_ORIGIN) throw new Error("ERP settings (OneDrive → Apps → erp_config.json) not loaded - sign in, check the internet and try again."); }
   if (!erpEntryData) { alert("Load the ERP entry sheet first."); return null; }
   const mode = document.getElementById("erpSendMode").value;
@@ -1322,7 +1330,8 @@ async function erpAppOpen(payload, logEl) {
   const url = erpAppUrl(payload), n = payload.heats ? payload.heats.length : (payload.items || []).length;
   if (logEl) {
     const d = document.createElement("div");
-    d.append(`${n} ${payload.heats ? (payload.mode === "m2m" ? "voucher(s)" : "heat(s)") + " · " + payload.date : "item(s)"} → Moltrix ERP app. Didn't open? `);
+    d.append(payload.mode === "grnmulti" ? `GRN Multi (pending weighbridge slips ${payload.from} to ${payload.to}) → Moltrix ERP app. Didn't open? `
+      : `${n} ${payload.heats ? (payload.mode === "m2m" ? "voucher(s)" : "heat(s)") + " · " + payload.date : "item(s)"} → Moltrix ERP app. Didn't open? `);
     const a = document.createElement("a"); a.href = url; a.textContent = "📲 Open the ERP app"; a.style.fontWeight = "700";
     d.append(a, " · ");
     const g = document.createElement("a"); g.href = ERP_APP_APK; g.textContent = "install / update the app";
@@ -1335,14 +1344,15 @@ document.querySelectorAll("[data-erpapp]").forEach(b => b.addEventListener("clic
   const sel = document.getElementById("erpSendMode");
   sel.value = b.dataset.erpapp; erpModeNote();
   const payload = await erpBuildPayload(); if (!payload) return;
-  erpAppOpen(payload, document.getElementById("erpSendLog"));
+  erpAppOpen(payload, document.getElementById(b.dataset.erpapp === "grnmulti" ? "erpGrnLog" : "erpSendLog"));
 }));
 document.getElementById("erpSendBtn").addEventListener("click", async () => {
   if (!erpBridge || !window.opener) { alert("Open Moltrix from the ERP bookmark to send - or use \"Copy for ERP\" and paste it in the ERP panel (phone)."); return; }
   const payload = await erpBuildPayload(); if (!payload) return;
   try { window.opener.postMessage({ type: "moltrix-erp-data", payload }, ERP_ORIGIN); }
   catch (e) { alert("Couldn't reach the ERP window: " + e.message); return; }
-  erpSendLog(`Sent ${payload.heats.length} ${payload.mode === "m2m" ? "voucher(s)" : "heat(s)"} for ${payload.date} - now press Start in the ERP window.`, "h");
+  erpSendLog(payload.mode === "grnmulti" ? `Sent GRN Multi (pending weighbridge slips ${payload.from} to ${payload.to}) - now press Start in the ERP window.`
+    : `Sent ${payload.heats.length} ${payload.mode === "m2m" ? "voucher(s)" : "heat(s)"} for ${payload.date} - now press Start in the ERP window.`, "h");
 });
 document.getElementById("erpCopyBtn").addEventListener("click", async () => {
   const payload = await erpBuildPayload(); if (!payload) return;
@@ -1368,7 +1378,8 @@ window.addEventListener("message", ev => {
       if (nav && app && !app.classList.contains("hidden") && typeof account !== "undefined" && account) {
         clearInterval(iv); nav.click();
         setTimeout(() => { openErpSub("entry"); const c = document.getElementById("erpSendBox"); if (c) c.scrollIntoView({ block: "start" });
-          if (/[?&]erpsub=m2m\b/.test(location.search)) { const m = document.getElementById("erpSendMode"); if (m) { m.value = "m2m"; erpModeNote(); } } }, 400);
+          const sub = (location.search.match(/[?&]erpsub=(m2m|grnmulti)\b/) || [])[1];
+          if (sub) { const m = document.getElementById("erpSendMode"); if (m) { m.value = sub; erpModeNote(); erpSendRefresh(); } } }, 400);
       } else if (Date.now() - t0 > 120000) clearInterval(iv);
     }, 500);
   }

@@ -197,7 +197,8 @@ public class MainActivity extends Activity {
             {"full", "Production + RM"}, {"cons", "RM add (saved vouchers)"}, {"approve", "Approve production"}, {"qc", "Production QC"},
             {"m2m", "M2M SMS2 → BLRM"}, {"indent", "Indent"}, {"req", "Requisition (store issue)"},
             {"verify", "Check production (logsheet)"}, {"fix", "Correct production"}, {"stock", "ERP Stock"}, {"m2mrep", "M2M report"},
-            {"prodeng", "ERP Production"}, {"rmcons", "RM Consumption"}, {"grn", "GRN"}, {"issue", "Store Issue"}};
+            {"prodeng", "ERP Production"}, {"rmcons", "RM Consumption"}, {"grn", "GRN"}, {"issue", "Store Issue"},
+            {"grnmulti", "GRN Multi (against WB slip)"}};
 
     /** Shows what will go in and asks once (a link on any website could open this app, so nothing starts unseen). */
     private void offer(String raw, String from) {
@@ -230,7 +231,9 @@ public class MainActivity extends Activity {
             return;
         }
         JSONArray heats = d.optJSONArray("heats"), items = d.optJSONArray("items");
-        String what = heats != null ? heats.length() + (mode.equals("m2m") ? " voucher" : " heat") + " · " + d.optString("date", "")
+        String what = mode.equals("grnmulti") ? "Every weighbridge slip pending for a GRN, " + d.optString("from", "") + " to " + d.optString("to", "")
+                + "\nGodown BC SHED · Cost RAW MATERIAL · Accepted Qty = Reached Qty"
+                : heats != null ? heats.length() + (mode.equals("m2m") ? " voucher" : " heat") + " · " + d.optString("date", "")
                 : items != null ? items.length() + " item" : "";
         final String fj = json, fm = mode, fl = label;
         new AlertDialog.Builder(this)
