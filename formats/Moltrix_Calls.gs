@@ -1,0 +1,376 @@
+/*
+ * Moltrix Calls — 3 Telegram bots: Moltrix Pulse (Intraday), Moltrix Orbit (Swing), Moltrix Edge (F&O)  (17-Dec-2026)
+ *
+ *  Moltrix Pulse (Intraday) : A-grade Intraday (India) calls of the Moltrix screener + Entry / T1 / T2 / SL / Square-off updates
+ *  Moltrix Edge (F&O)       : A-grade F&O Screener option calls (BUY CE / PE) + T1 / T2 / SL / close updates
+ *  Moltrix Orbit (Swing)    : stocks newly in the V5 PRO "V&T breakout screen" list with CAR Rating "Buy…" (alert only, no SL / target)
+ *
+ *  Calls come from the phone: after every Moltrix scan the phone saves scr_relay.json in OneDrive (Moltrix app folder).
+ *  This script reads it every 5 minutes (weekdays 09:10–16:30 IST). Nothing is written to OneDrive.
+ *  Anyone can ask to join a bot (/start); the owner gets Approve / Reject buttons in that bot. Each bot is approved separately.
+ *  Approved users cannot forward or save the calls (protect_content).
+ *
+ *  Script properties (Project Settings → Script properties):
+ *    TG_INTRA, TG_SWING, TG_FNO  = the three BotFather tokens
+ *  Everything else (owner, Microsoft sign-in, users) is saved by the script itself.
+ *
+ *  Setup: 1) paste this file, Save   2) add the 3 tokens   3) run setup once (allow permissions)
+ *         4) send  /link CODE  (code from the setup log) to each of the 3 bots
+ *         5) send  /login  to any one bot and sign in with the Moltrix Microsoft account
+ */
+
+const V5_ID = "1yZdTAuMLV0zgOc6hfrQnxGPY7cv54h_AsFzhQ8G1XGk";          // Swing_Market_Health_Dashboard_V5_PRO
+const V5_SHEET = "VT_JSON";
+const MS_CLIENT = "0602bf34-628d-4364-97a9-ae6f0f2327ce";             // Moltrix's own Microsoft app
+const MS_SCOPE = "offline_access https://graph.microsoft.com/Files.ReadWrite https://graph.microsoft.com/User.Read";
+const MS_AUTH = "https://login.microsoftonline.com/common/oauth2/v2.0/";
+const RELAY_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/scr_relay.json:/content";
+const FOOT = "\n<i>Educational only · not investment advice</i>";
+
+// ---------- disclaimer (17-Dec-2026): shown on /start and /disclaimer; a new user must tap "I agree" before the request goes to the owner
+const DISC_EN = "⚠️ <b>Disclaimer</b>\n" +
+  "Moltrix Pulse, Moltrix Orbit and Moltrix Edge are for educational and study purposes only.\n" +
+  "• The owner of these bots is not registered with SEBI as an Investment Adviser or Research Analyst.\n" +
+  "• Calls are made automatically by a screener (software). They are not investment advice and not a recommendation to buy or sell any share or option.\n" +
+  "• Trading in shares, futures and options is risky. You can lose part or all of your money, and F&amp;O losses can be bigger than the amount invested.\n" +
+  "• Past results of any call do not guarantee future results.\n" +
+  "• No fee is charged and there is no paid or VIP service. Anyone asking for money in the name of these bots is not from us.\n" +
+  "• Do your own research and consult a SEBI-registered adviser before any trade.\n" +
+  "• The owner is not responsible for any profit or loss from the use of these calls.\n" +
+  "By using this bot, you accept these terms.";
+const DISC_HI = "⚠️ <b>अस्वीकरण (Disclaimer)</b>\n" +
+  "Moltrix Pulse, Moltrix Orbit और Moltrix Edge केवल शैक्षिक और अध्ययन के उद्देश्य से हैं।\n" +
+  "• इन बॉट्स के मालिक SEBI में Investment Adviser या Research Analyst के रूप में पंजीकृत नहीं हैं।\n" +
+  "• कॉल एक स्क्रीनर (सॉफ़्टवेयर) द्वारा अपने-आप बनते हैं। ये निवेश सलाह नहीं हैं और किसी शेयर या ऑप्शन को खरीदने या बेचने की सिफ़ारिश नहीं हैं।\n" +
+  "• शेयर, फ़्यूचर्स और ऑप्शंस में ट्रेडिंग जोखिम भरी है। आपका कुछ या पूरा पैसा डूब सकता है। F&amp;O में नुकसान लगाई गई रक़म से भी ज़्यादा हो सकता है।\n" +
+  "• किसी कॉल के पिछले नतीजे आगे के नतीजों की गारंटी नहीं हैं।\n" +
+  "• कोई फ़ीस नहीं ली जाती और कोई पेड या VIP सेवा नहीं है। इन बॉट्स के नाम पर पैसे माँगने वाला व्यक्ति हमारा नहीं है।\n" +
+  "• कोई भी ट्रेड करने से पहले खुद रिसर्च करें और SEBI-पंजीकृत सलाहकार से राय लें।\n" +
+  "• इन कॉल्स के इस्तेमाल से हुए किसी भी लाभ या हानि के लिए मालिक ज़िम्मेदार नहीं है।\n" +
+  "इस बॉट का उपयोग करके आप इन शर्तों को स्वीकार करते हैं।";
+const ABOUT_SHORT = "Educational screener alerts only. Not SEBI registered. Not investment advice. Trade at your own risk.";
+const descOf = b => BOTS[b].name + " - " + BOTS[b].about + "\n\n⚠️ For educational purposes only. The owner is not SEBI registered. Calls are made by a screener and are not investment advice. Trading is risky - you can lose money. No fee, no paid service.\n\nAccess only after the owner approves. Press Start.";
+
+const BOTS = {
+  intra: { prop: "TG_INTRA", name: "Moltrix Pulse", about: "Intraday: A-grade calls on NSE shares with live updates." },
+  swing: { prop: "TG_SWING", name: "Moltrix Orbit", about: "Swing: new CAR Rating 'Buy' stocks of the V&T breakout screen." },
+  fno:   { prop: "TG_FNO",   name: "Moltrix Edge", about: "F&O: A-grade option calls (BUY CE / PE) with live updates." }
+};
+
+const P = PropertiesService.getScriptProperties();
+const pGet = (k, d) => { const v = P.getProperty(k); if (v === null || v === "") return d; try { return JSON.parse(v); } catch (e) { return v; } };
+const pSet = (k, v) => P.setProperty(k, typeof v === "string" ? v : JSON.stringify(v));
+const pDel = k => P.deleteProperty(k);
+
+// ================= time (IST) =================
+function ist(d) {
+  const p = Utilities.formatDate(d || new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm u").split(" ");
+  return { date: p[0], hm: p[1], dow: Number(p[2]) };   // dow 1 = Monday … 7 = Sunday
+}
+const hmOfUnix = t => t ? ist(new Date(t * 1000)).hm : "";
+const marketWindow = () => { const n = ist(); return n.dow <= 5 && n.hm >= "09:10" && n.hm <= "16:30"; };
+
+// ================= Telegram =================
+function tok(b) { return String(P.getProperty(BOTS[b].prop) || "").trim(); }
+function tg(b, method, payload) {
+  const r = UrlFetchApp.fetch("https://api.telegram.org/bot" + tok(b) + "/" + method,
+    { method: "post", contentType: "application/json", payload: JSON.stringify(payload || {}), muteHttpExceptions: true });
+  try { return JSON.parse(r.getContentText()); } catch (e) { return { ok: false, description: "HTTP " + r.getResponseCode() }; }
+}
+const esc = s => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const owner = () => String(pGet("OWNER_ID", ""));
+const users = b => pGet("U_" + b, {});
+const saveUsers = (b, U) => pSet("U_" + b, U);
+function say(b, chat, text, extra) {
+  return tg(b, "sendMessage", Object.assign({ chat_id: chat, text, parse_mode: "HTML", disable_web_page_preview: true }, extra || {}));
+}
+
+// to the owner + every approved user of bot b (users: forward / save blocked)
+function broadcast(b, text) {
+  if (!tok(b)) return 0;
+  const U = users(b), own = owner();
+  const ids = Object.keys(U).filter(id => U[id].s === "a" && id !== own);
+  if (own && U[own] && U[own].s === "a") ids.unshift(own);
+  if (!ids.length) return 0;
+  const url = "https://api.telegram.org/bot" + tok(b) + "/sendMessage";
+  const reqs = ids.map(id => ({ url, method: "post", contentType: "application/json", muteHttpExceptions: true,
+    payload: JSON.stringify({ chat_id: id, text, parse_mode: "HTML", disable_web_page_preview: true, protect_content: id !== own }) }));
+  const res = UrlFetchApp.fetchAll(reqs);
+  let sent = 0, gone = false;
+  res.forEach((r, i) => {
+    if (r.getResponseCode() === 200) { sent++; return; }
+    if (r.getResponseCode() === 403 && ids[i] !== own) { delete U[ids[i]]; gone = true; }   // user blocked / deleted the bot
+  });
+  if (gone) saveUsers(b, U);
+  return sent;
+}
+
+// ================= setup (run once from the editor) =================
+function setup() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === "tick").forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger("tick").timeBased().everyMinutes(5).create();
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  pSet("LINK_CODE", code);
+  const out = [];
+  Object.keys(BOTS).forEach(b => {
+    if (!tok(b)) { out.push(BOTS[b].name + ": token missing (" + BOTS[b].prop + ")"); return; }
+    const me = tg(b, "getMe");
+    if (!me.ok) { out.push(BOTS[b].name + ": token not accepted - " + me.description); return; }
+    tg(b, "deleteWebhook", { drop_pending_updates: false });
+    tg(b, "setMyCommands", { commands: [{ command: "start", description: "Join (needs approval)" }, { command: "stop", description: "Stop getting calls" }, { command: "help", description: "Help" }, { command: "disclaimer", description: "Disclaimer" }] });
+    tg(b, "setMyDescription", { description: descOf(b) });          // shown before Start (max 512)
+    tg(b, "setMyShortDescription", { short_description: ABOUT_SHORT });   // the bot's About (max 120)
+    out.push(BOTS[b].name + ": OK  @" + me.result.username);
+  });
+  // so the first read posts nothing old
+  pDel("SENT_intra"); pDel("SENT_fno"); pDel("RELAY_T"); pDel("SWING_LAST"); pDel("SWING_AT");
+  out.push("", "Now send this to EACH of the 3 bots:   /link " + code, "Then send  /login  to any one bot.");
+  Logger.log(out.join("\n"));
+  return out.join("\n");
+}
+
+// ================= every 5 minutes =================
+function tick() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(2000)) return;
+  try {
+    Object.keys(BOTS).forEach(b => { if (tok(b)) { try { pollBot(b); } catch (e) { Logger.log(b + ": " + e); } } });
+    try { msPollLogin(); } catch (e) { Logger.log("login: " + e); }
+    if (marketWindow()) { try { relayCalls(); } catch (e) { problem("Calls from the phone could not be read: " + e.message); } }
+    try { swingCheck(); } catch (e) { problem("Swing list could not be read: " + e.message); }
+  } finally { lock.releaseLock(); }
+}
+
+// one message to the owner per problem per day
+function problem(msg) {
+  Logger.log(msg);
+  const k = ist().date + "|" + msg.slice(0, 60), last = pGet("PROBLEM", "");
+  if (last === k || !owner()) return;
+  pSet("PROBLEM", k);
+  const b = Object.keys(BOTS).find(x => tok(x));
+  if (b) say(b, owner(), "⚠️ " + esc(msg));
+}
+
+// ================= updates of one bot: join requests, approvals, owner commands =================
+function pollBot(b) {
+  const off = Number(pGet("OFF_" + b, 0)) || 0;
+  const r = tg(b, "getUpdates", { offset: off, timeout: 0, allowed_updates: ["message", "callback_query"] });
+  if (!r.ok || !r.result || !r.result.length) return;
+  let next = off;
+  r.result.forEach(u => {
+    next = Math.max(next, u.update_id + 1);
+    try { if (u.callback_query) onButton(b, u.callback_query); else if (u.message) onMessage(b, u.message); } catch (e) { Logger.log(b + " update: " + e); }
+  });
+  pSet("OFF_" + b, String(next));
+}
+
+const whoText = f => esc(((f.first_name || "") + " " + (f.last_name || "")).trim() || "—") + (f.username ? " @" + esc(f.username) : "") + " (id " + f.id + ")";
+
+function onMessage(b, m) {
+  if (!m.chat || m.chat.type !== "private" || !m.from) return;
+  const id = String(m.from.id), text = String(m.text || "").trim(), cmd = text.split(/\s+/)[0].toLowerCase().replace(/@.*$/, "");
+  const U = users(b), isOwner = id === owner();
+
+  if (cmd === "/link") {
+    const code = String(pGet("LINK_CODE", ""));
+    if (code && text.split(/\s+/)[1] === code && (!owner() || isOwner)) {
+      pSet("OWNER_ID", id);
+      U[id] = { n: whoText(m.from), s: "a", at: Date.now() }; saveUsers(b, U);
+      say(b, id, "✅ You are the owner of " + esc(BOTS[b].name) + ".\nOwner commands: /users  /status  /login");
+    } else say(b, id, "Not accepted.");
+    return;
+  }
+  if (isOwner) {
+    if (cmd === "/users") return ownerUsers(b, id);
+    if (cmd === "/status") return say(b, id, statusText());
+    if (cmd === "/login") return msStartLogin(b, id);
+  }
+  if (cmd === "/stop") {
+    if (U[id] && !isOwner) { delete U[id]; saveUsers(b, U); }
+    return say(b, id, "You will not get calls from " + esc(BOTS[b].name) + " now. Send /start to ask again.");
+  }
+  if (cmd === "/help") return say(b, id, esc(BOTS[b].about) + "\n/start – join (owner approval needed)\n/stop – stop getting calls\n/disclaimer – disclaimer");
+  if (cmd === "/disclaimer") return say(b, id, DISC_EN + "\n\n" + DISC_HI);
+  if (cmd === "/start" || !U[id]) {
+    if (isOwner) return say(b, id, "You are the owner. Owner commands: /users  /status  /login");
+    const u = U[id];
+    if (u && u.s === "a") return say(b, id, "✅ You are already approved. Calls will come here.");
+    if (u && u.s === "p") return say(b, id, "⏳ Your request is waiting for the owner's approval.");
+    if (u && u.s === "r") return say(b, id, "Your request was not approved.");
+    // the disclaimer first: the request goes to the owner only after "I agree"
+    return say(b, id, DISC_EN + "\n\n" + DISC_HI, { reply_markup: { inline_keyboard: [[{ text: "✅ I agree / मैं सहमत हूँ", callback_data: "ok" }]] } });
+  }
+  const u = U[id];
+  say(b, id, u.s === "a" ? "✅ Approved. Calls will come here." : u.s === "p" ? "⏳ Waiting for the owner's approval." : "Your request was not approved.");
+}
+
+function onButton(b, q) {
+  const from = String(q.from.id);
+  if (q.data === "ok") return onAgree(b, q);
+  if (from !== owner()) { tg(b, "answerCallbackQuery", { callback_query_id: q.id, text: "Only the owner can do this." }); return; }
+  const [act, id] = String(q.data || "").split(":");
+  const U = users(b), u = U[id];
+  let note = "";
+  if (!u) note = "This user is not in the list.";
+  else if (act === "ap") { u.s = "a"; u.at = Date.now(); note = "✅ Approved"; say(b, id, "✅ You are approved for <b>" + esc(BOTS[b].name) + "</b>. Calls will come here."); }
+  else if (act === "rj") { u.s = "r"; u.at = Date.now(); note = "❌ Rejected"; say(b, id, "Your request was not approved."); }
+  else if (act === "rm") { delete U[id]; note = "🗑 Removed"; say(b, id, "Your access to " + esc(BOTS[b].name) + " has been removed."); }
+  saveUsers(b, U);
+  tg(b, "answerCallbackQuery", { callback_query_id: q.id, text: note.replace(/<[^>]+>/g, "") });
+  if (q.message) tg(b, "editMessageText", { chat_id: q.message.chat.id, message_id: q.message.message_id, parse_mode: "HTML",
+    text: (q.message.text ? esc(q.message.text) + "\n\n" : "") + note });
+}
+
+// a new user tapped "I agree" under the disclaimer -> request to the owner
+function onAgree(b, q) {
+  const id = String(q.from.id), U = users(b);
+  tg(b, "answerCallbackQuery", { callback_query_id: q.id, text: "✅" });
+  if (q.message) tg(b, "editMessageReplyMarkup", { chat_id: q.message.chat.id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } });
+  if (id === owner()) return;
+  if (U[id]) return say(b, id, U[id].s === "a" ? "✅ You are already approved." : U[id].s === "p" ? "⏳ Your request is waiting for the owner's approval." : "Your request was not approved.");
+  U[id] = { n: whoText(q.from), s: "p", at: Date.now(), ok: Date.now() }; saveUsers(b, U);
+  say(b, id, "✅ Disclaimer accepted.\n⏳ Request sent. You will get calls after the owner approves.");
+  if (owner()) say(b, owner(), "🙋 New request for <b>" + esc(BOTS[b].name) + "</b> (disclaimer accepted):\n" + U[id].n,
+    { reply_markup: { inline_keyboard: [[{ text: "✅ Approve", callback_data: "ap:" + id }, { text: "❌ Reject", callback_data: "rj:" + id }]] } });
+}
+
+function ownerUsers(b, chat) {
+  const U = users(b), own = owner(), ids = Object.keys(U).filter(id => id !== own);
+  if (!ids.length) return say(b, chat, "No users yet in " + esc(BOTS[b].name) + ".");
+  const lab = { a: "✅", p: "⏳", r: "❌" };
+  ids.slice(0, 40).forEach(id => {
+    const u = U[id], btn = u.s === "p" ? [{ text: "✅ Approve", callback_data: "ap:" + id }, { text: "❌ Reject", callback_data: "rj:" + id }] : [{ text: "🗑 Remove", callback_data: "rm:" + id }];
+    say(b, chat, lab[u.s] + " " + u.n, { reply_markup: { inline_keyboard: [btn] } });
+  });
+  if (ids.length > 40) say(b, chat, "…and " + (ids.length - 40) + " more.");
+}
+
+function statusText() {
+  const n = b => { const U = users(b); const a = Object.keys(U).filter(id => U[id].s === "a" && id !== owner()).length, p = Object.keys(U).filter(id => U[id].s === "p").length; return BOTS[b].name + ": " + a + " approved, " + p + " waiting"; };
+  const rt = Number(pGet("RELAY_T", 0)), sw = pGet("SWING_LAST", null);
+  return ["<b>Moltrix Calls</b>", ...Object.keys(BOTS).filter(tok).map(n),
+    "Microsoft sign-in: " + (P.getProperty("MS_RT") ? "linked" : "NOT linked (send /login)"),
+    "Phone scan file: " + (rt ? Utilities.formatDate(new Date(rt), "Asia/Kolkata", "dd-MMM HH:mm") + " IST" : "not read yet"),
+    "Swing list: " + (sw && sw.date ? sw.date + " (" + sw.codes.length + " Buy stocks)" : "not read yet")].map(s => s.startsWith("<b>") ? s : esc(s)).join("\n");
+}
+
+// ================= Microsoft sign-in (device code, started by /login) =================
+function msStartLogin(b, chat) {
+  const r = JSON.parse(UrlFetchApp.fetch(MS_AUTH + "devicecode", { method: "post", payload: { client_id: MS_CLIENT, scope: MS_SCOPE }, muteHttpExceptions: true }).getContentText());
+  if (!r.device_code) return say(b, chat, "⚠️ Microsoft did not give a code: " + esc(r.error_description || r.error || "no reply"));
+  pSet("MS_DEV", { dc: r.device_code, exp: Date.now() + (Number(r.expires_in) || 900) * 1000, b, chat });
+  say(b, chat, "1) Open " + esc(r.verification_uri) + "\n2) Enter code: <code>" + esc(r.user_code) + "</code>\n3) Sign in with the Moltrix account (the one signed in on the Moltrix phone app).\nThe bot confirms here within 5 minutes.");
+}
+function msPollLogin() {
+  const d = pGet("MS_DEV", null); if (!d) return;
+  if (Date.now() > d.exp) { pDel("MS_DEV"); say(d.b, d.chat, "⌛ The Microsoft code expired. Send /login again."); return; }
+  const r = JSON.parse(UrlFetchApp.fetch(MS_AUTH + "token", { method: "post", muteHttpExceptions: true,
+    payload: { client_id: MS_CLIENT, grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: d.dc } }).getContentText());
+  if (r.access_token) {
+    pSet("MS_RT", r.refresh_token || ""); CacheService.getScriptCache().put("MS_AT", r.access_token, 3000); pDel("MS_DEV");
+    say(d.b, d.chat, "✅ Microsoft linked. Calls from the phone scans will now be posted.");
+  } else if (r.error && r.error !== "authorization_pending" && r.error !== "slow_down") {
+    pDel("MS_DEV"); say(d.b, d.chat, "⚠️ Sign-in failed: " + esc(r.error_description || r.error));
+  }
+}
+function msToken() {
+  const c = CacheService.getScriptCache(), at = c.get("MS_AT"); if (at) return at;
+  const rt = P.getProperty("MS_RT"); if (!rt) throw new Error("Microsoft not linked - send /login to a bot");
+  const r = JSON.parse(UrlFetchApp.fetch(MS_AUTH + "token", { method: "post", muteHttpExceptions: true,
+    payload: { client_id: MS_CLIENT, grant_type: "refresh_token", refresh_token: rt, scope: MS_SCOPE } }).getContentText());
+  if (!r.access_token) throw new Error("Microsoft sign-in expired - send /login to a bot");
+  if (r.refresh_token) P.setProperty("MS_RT", r.refresh_token);
+  c.put("MS_AT", r.access_token, Math.min(3000, (Number(r.expires_in) || 3600) - 300));
+  return r.access_token;
+}
+
+// ================= Intraday + F&O calls from the phone's scan file =================
+function n2(v) {   // 2 decimals with Indian commas (no Intl - not sure in every Apps Script runtime)
+  if (v == null || v === "" || isNaN(v)) return "NOT FOUND";
+  const neg = Number(v) < 0, s = Math.abs(Number(v)).toFixed(2), i = s.split(".")[0], d = s.split(".")[1];
+  const last3 = i.slice(-3), rest = i.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
+  return (neg ? "-" : "") + (rest ? rest + "," : "") + last3 + "." + d;
+}
+const isOpt = e => e.kind === "opt";
+function callTitle(e) {
+  return isOpt(e) ? "BUY " + e.sym + " " + e.strike + " " + e.type : (e.side === -1 ? "SELL " : "BUY ") + e.sym;
+}
+function newCallText(e) {
+  if (isOpt(e)) return "📋 <b>" + esc(callTitle(e)) + "</b>" + (e.exp ? " · exp " + esc(e.exp) : "") +
+    "\nPremium: " + n2(e.entry) + "\nSL: " + n2(e.sl) + "\nT1: " + n2(e.t1) + " · T2: " + n2(e.t2) +
+    "\n🕒 " + hmOfUnix(e.t) + " IST" + FOOT;
+  return (e.side === -1 ? "🔻" : "⚡") + " <b>" + esc(callTitle(e)) + "</b> · Intraday" +
+    "\nEntry: " + n2(e.entry) + "\nSL: " + n2(e.sl) + "\nT1: " + n2(e.t1) + " · T2: " + n2(e.t2) +
+    "\n🕒 " + hmOfUnix(e.t) + " IST · square-off 15:15" + FOOT;
+}
+// what each new status means; null = no message
+function updateText(e, prev) {
+  const st = e.status, at = e.endAt ? " · " + esc(e.endAt) : "", r = e.r != null ? " (" + (e.r >= 0 ? "+" : "") + e.r + "R)" : "";
+  const head = "<b>" + esc(callTitle(e)) + "</b>";
+  if (st === "ACTIVE" && prev === "PENDING") return "▶️ " + head + " · entry " + n2(e.entry) + " reached";
+  if (st === "ACTIVE · T1") return "🎯 " + head + " · T1 " + n2(e.t1) + " hit";
+  if (st === "T2") return "🎯🎯 " + head + " · T2 " + n2(e.t2) + " hit" + at + r;
+  if (st === "T1") return "✅ " + head + " · closed after T1" + at + r;
+  if (st === "SL") return "❌ " + head + " · SL " + n2(e.sl) + " hit" + at + r;
+  if (st === "SQ OFF") return "⏹ " + head + " · squared off" + (isOpt(e) && e.lastP != null ? " at " + n2(e.lastP) : "") + r;
+  if (st === "EXPIRED") return "⌛ " + head + " · entry not reached - call cancelled";
+  if (st === "NOT WATCHED") return "ℹ️ " + head + " · premium not tracked after the call - closed without result";
+  return null;
+}
+
+function relayCalls() {
+  if (!P.getProperty("MS_RT")) return;
+  const r = UrlFetchApp.fetch(RELAY_URL, { headers: { Authorization: "Bearer " + msToken() }, muteHttpExceptions: true });
+  if (r.getResponseCode() === 404) return;
+  if (r.getResponseCode() !== 200) throw new Error("OneDrive HTTP " + r.getResponseCode());
+  const j = JSON.parse(r.getContentText());
+  if (!j || !j.logs || Number(pGet("RELAY_T", 0)) === j.t) return;
+  const today = ist().date;
+  [["intra", "intra"], ["fno", "fno"]].forEach(([w, b]) => {
+    const L = (j.logs[w] || []).filter(e => e && e.key && e.ag === true && (w === "fno" ? isOpt(e) : !isOpt(e) && e.mkt !== "us"));
+    const first = P.getProperty("SENT_" + w) === null, S = pGet("SENT_" + w, {});
+    L.forEach(e => {
+      const k = e.key, prev = S[k];
+      if (prev === undefined) {
+        S[k] = e.status;
+        if (!first && e.day === today && tok(b)) broadcast(b, newCallText(e));
+        return;
+      }
+      if (prev === e.status) return;
+      S[k] = e.status;
+      const t = updateText(e, prev);
+      if (t && tok(b)) broadcast(b, t);
+    });
+    const keep = Utilities.formatDate(new Date(Date.now() - 4 * 86400000), "Asia/Kolkata", "yyyy-MM-dd");
+    Object.keys(S).forEach(k => { if (k.slice(0, 10) < keep) delete S[k]; });
+    pSet("SENT_" + w, S);
+  });
+  pSet("RELAY_T", String(j.t));
+}
+
+// ================= Swing: V5 PRO V&T breakout screen, CAR Rating "Buy…" =================
+function swingCheck() {
+  if (!tok("swing")) return;
+  const n = ist(); if (n.hm < "06:00" || n.hm > "22:00") return;
+  if (Date.now() - Number(pGet("SWING_AT", 0)) < 25 * 60000) return;      // the list changes once a day: read every 30 min
+  pSet("SWING_AT", String(Date.now()));
+  const sh = SpreadsheetApp.openById(V5_ID).getSheetByName(V5_SHEET);
+  if (!sh) throw new Error("sheet " + V5_SHEET + " not found");
+  const j = JSON.parse(String(sh.getRange("A1").getValue() || "{}"));
+  if (!j.date || !Array.isArray(j.final)) return;
+  const buy = j.final.filter(x => x && x.code && /^buy/i.test(String(x.car || "").trim()));
+  const last = pGet("SWING_LAST", null);
+  if (last && last.date === j.date) return;
+  const before = last ? last.codes : null;
+  pSet("SWING_LAST", { date: j.date, codes: buy.map(x => x.code) });
+  if (!before) return;                                                       // first read: nothing old is posted
+  const fresh = buy.filter(x => before.indexOf(x.code) < 0);
+  const dd = esc(String(j.dataDate || j.date).replace(/\s*\|.*$/, "").replace(/^Data Date:\s*/i, ""));
+  const one = x => "📈 <b>" + esc(x.code) + "</b> · Swing watch" + (x.fo === "F&O" ? " · F&O" : "") +
+    "\nCMP: " + n2(x.cmp) + "\nCAR Rating: " + esc(x.car) + "\nDiff from 200 DMA: " + (x.diff == null ? "NOT FOUND" : Number(x.diff).toFixed(2)) +
+    "\nRSI D / W / M: " + [x.d, x.w, x.m].map(v => v == null ? "NOT FOUND" : Number(v).toFixed(1)).join(" / ");
+  if (!fresh.length) return;
+  if (fresh.length <= 8) fresh.forEach(x => broadcast("swing", one(x) + "\n📅 Data: " + dd + FOOT));
+  else broadcast("swing", "📈 <b>" + fresh.length + " new Swing watch stocks</b> (CAR Rating Buy)\n📅 Data: " + dd + "\n\n" +
+    fresh.map(x => "• <b>" + esc(x.code) + "</b> " + n2(x.cmp) + " · " + esc(x.car) + (x.fo === "F&O" ? " · F&O" : "")).join("\n") + FOOT);
+}
