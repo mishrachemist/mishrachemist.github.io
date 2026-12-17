@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.17.7";
+  const VERSION = "2026.12.17.8";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -2165,7 +2165,7 @@
     }
   }
   // a lookup whose column names are not known for sure: the first [column, value] pair whose column exists
-  async function lovTry(label, pairs, expect) {
+  async function lovTry(label, pairs, expect, again = true) {
     const { inp, wrap } = field(label);
     if (lov()) await closeLov();
     click(wrap.querySelector("ion-icon[name=search]") || wrap.querySelector("ion-icon"));
@@ -2175,6 +2175,9 @@
       catch (e) { last = e; if (!/^Lookup column/.test(e.message)) throw e; }
     }
     if (last) { await closeLov(); throw new Error(`${label}: ${last.message}`); }
+    // 17-Dec-2026: with the page slowed down (screen off / in the background) the picked value can show a moment later
+    if (expect) for (let k = 0; k < 20 && !new RegExp(expect, "i").test(inp.value); k++) await sleep(200);
+    if (expect && !new RegExp(expect, "i").test(inp.value) && again) { log(`   ${label} came up empty - picking it once more`, "h"); await sleep(800); return lovTry(label, pairs, expect, false); }
     if (expect && !new RegExp(expect, "i").test(inp.value)) throw new Error(`${label} shows "${inp.value}"`);
   }
   // the ion-checkbox that goes with a text ("Copy Reached Qty to Acc.Qty", "Select All")
