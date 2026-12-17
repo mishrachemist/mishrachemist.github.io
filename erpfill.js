@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.17.8";
+  const VERSION = "2026.12.17.9";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -2199,7 +2199,7 @@
     return [...t.querySelectorAll("tbody tr")].map(tr => { const o = { tr }; names.forEach((n, k) => { o[n] = val(tr.children[k]); }); return o; }).filter(o => o["Weight Slip No."]);
   }
   const num = v => +String(v || "").replace(/,/g, "") || 0;
-  async function newGrn(d, log) {
+  async function newGrn(d, log, only = null, listOnly = false) {
     await backToGrnListing();
     await newWithSeries(GRN.series, backToGrnListing); await seriesSet();
     await headerLov("Transaction Type", "Tran-Type", GRN.tran, "DOMESTIC PURCHASE");
@@ -2234,8 +2234,14 @@
     const rows0 = wbRows();
     if (!rows0.length) { log("   no weighbridge slip pending for a GRN in these dates", "h"); return { vr: "", nothing: true, n: 0 }; }
     // 17-Dec-2026: only raw material slips (item code R...) - the list also has store (S...) / F... slips of other departments
-    const isRm = r => /^R/i.test(r["Item Code"] || "");
-    rows0.forEach(r => log(`   ${isRm(r) ? "✔" : "–"} ${r["Weight Slip No."]} · ${r["Vehicle No."]} · ${r["Item Code"]} · net ${r["Netwt"]} · reached ${r["Reached Quantity"]}${isRm(r) ? "" : " (not raw material - left alone)"}`));
+    const rmCode = r => /^R/i.test(r["Item Code"] || "");
+    // 17-Dec-2026: one slip per GRN - all 5 together gave the ERP's "unique constraint ITEMTRAN_HEAD_PKEY violated" on Save
+    const isRm = r => rmCode(r) && (!only || r["Weight Slip No."] === only);
+    if (listOnly) {
+      rows0.forEach(r => log(`   ${rmCode(r) ? "✔" : "–"} ${r["Weight Slip No."]} · ${r["Vehicle No."]} · ${r["Item Code"]} · net ${r["Netwt"]} · reached ${r["Reached Quantity"]}${rmCode(r) ? "" : " (not raw material - left alone)"}`));
+      return { slips: rows0.filter(rmCode).map(r => r["Weight Slip No."]), others: rows0.length - rows0.filter(rmCode).length };
+    }
+    if (only && !rows0.some(isRm)) throw new Error(`slip ${only} is no longer in the list (already GRN'd?)`);
     if (!rows0.some(isRm)) { log("   no raw material slip pending for a GRN in these dates", "h"); return { vr: "", nothing: true, n: 0 }; }
     await openTab("Assign Default Values");
     await lovTry("Godown Name", [["Godown Code", GRN.godown], ["Code", GRN.godown], ["Godown Name", GRN.godownName]], GRN.godownName);
@@ -2263,7 +2269,7 @@
     if (bad.length) throw new Error("check before saving failed - " + bad.join("; "));
     const tot = r3(rows.reduce((x, r) => x + num(r["Accepted Quantity"]), 0));
     log(`   ${rows.length} raw material slip(s) ticked and re-checked ✓ · godown ${GRN.godown} · accepted = reached · total ${tot.toFixed(3)} MT${all.length > rows.length ? ` · ${all.length - rows.length} other slip(s) left alone` : ""}`, "ok");
-    if (window.MZF_DRY) { log("   (trial - not saved; press ← (Back) in the ERP to throw it away)", "h"); return { vr: "DRY RUN", n: rows.length, mt: tot }; }
+    if (window.MZF_DRY) { log("   (trial - not saved)", "h"); return { vr: "DRY RUN", n: rows.length, mt: tot }; }
     await doAction(/^Save$/, "Save");
     const a = await waitFor(alertBox, 180000, "the ERP to answer Save");
     const text = a.text.replace(/Know More.*$/i, "").trim(); await closeAlert(a);
@@ -2277,15 +2283,30 @@
     if (trial) window.MZF_DRY = true;
     keepAwake(true); MZF.busy = true; STOP = false; const t0 = Date.now(); let saved = 0;
     log(`Starting GRN - Multi Against WB Slip: pending slips ${data.from} to ${data.to}${trial ? " (trial)" : ""}`, "h");
+    let total = 0;
     try {
-      const r = await newGrn(data, log);
-      if (r.nothing) log("   nothing to enter", "ok");
-      else if (r.vr !== "DRY RUN") { saved = r.n; remember(new Date().toISOString(), `${r.vr} · ${r.n} slip(s) · ${r.mt.toFixed(3)} MT`, GRN_DONE_KEY); mzfEvent("grnmulti", data.to, "", r.vr); log(`   saved ${r.vr} - ${r.n} slip(s), ${r.mt.toFixed(3)} MT`, "ok"); if (r.text) log(`   ERP: ${r.text.slice(0, 200)}`, "h"); }
-      log(`Finished: ${r.nothing || r.vr === "DRY RUN" ? 0 : saved} of ${r.n || 0} slip(s) saved in ${Math.round((Date.now() - t0) / 1000)} s.`, "h");
+      // the list first, then ONE GRN per raw material slip (17-Dec-2026: all slips in one Save -> ITEMTRAN_HEAD_PKEY error)
+      const L = await newGrn(data, log, null, true);
+      total = L.slips.length;
+      if (!total) { log("   no raw material slip pending for a GRN in these dates - nothing to enter", "ok"); }
+      else {
+        log(`   ${total} raw material slip(s) - one GRN each${L.others ? ` · ${L.others} other slip(s) left alone` : ""}${trial ? " · trial: only the first one is filled" : ""}`, "h");
+        for (const [i, slip] of (trial ? L.slips.slice(0, 1) : L.slips).entries()) {
+          chk();
+          log(`GRN ${i + 1} of ${total}: slip ${slip}`, "h");
+          const r = await newGrn(data, log, slip);
+          if (r.vr === "DRY RUN") { log(`   trial OK - press ← (Back) in the ERP to throw it away`, "h"); break; }
+          saved++; remember(new Date().toISOString(), `${r.vr} · ${slip} · ${r.mt.toFixed(3)} MT`, GRN_DONE_KEY); mzfEvent("grnmulti", data.to, slip, r.vr);
+          log(`   saved ${r.vr} - slip ${slip}, ${r.mt.toFixed(3)} MT`, "ok"); if (r.text) log(`   ERP: ${r.text.slice(0, 200)}`, "h");
+          await sleep(1500);
+        }
+      }
+      log(`Finished: ${saved} of ${total} slip(s) saved in ${Math.round((Date.now() - t0) / 1000)} s.`, "h");
     } catch (e) {
       log(`   ✗ ${e.message}${whereOf(e)} - NOT saved`, "err");
+      if (/ITEMTRAN_HEAD_PKEY/i.test(e.message)) log("   The ERP gave this GRN a number it already has - this is inside the ERP (its GRN numbering), not the slip. Tell the ERP team; nothing was saved for this slip.", "err");
       log("   The half-filled GRN is still open - press ← (Back) in the ERP to throw it away, then try again.", "err");
-      log(`Finished: 0 of 0 slip(s) saved in ${Math.round((Date.now() - t0) / 1000)} s.`, "h");
+      log(`Finished: ${saved} of ${total} slip(s) saved in ${Math.round((Date.now() - t0) / 1000)} s.`, "h");
     }
     window.MZF_DRY = dry0; keepAwake(false); MZF.busy = false; STOP = false; renderData();
   }
