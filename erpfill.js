@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.17.10";
+  const VERSION = "2026.12.17.11";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -2302,6 +2302,8 @@
     try {
       // the list first, then ONE GRN per raw material slip (17-Dec-2026: all slips in one Save -> ITEMTRAN_HEAD_PKEY error)
       const L = await newGrn(data, log, null, true);
+      // data.slips: only these weighbridge slips (a test of one GRN)
+      if (Array.isArray(data.slips) && data.slips.length) { L.slips = L.slips.filter(x => data.slips.includes(x)); log(`   only slip(s) ${data.slips.join(", ")} this time`, "h"); }
       total = L.slips.length;
       if (!total) { log("   no raw material slip pending for a GRN in these dates - nothing to enter", "ok"); }
       else {
