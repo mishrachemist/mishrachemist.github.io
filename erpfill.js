@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.17.4";
+  const VERSION = "2026.12.17.5";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -173,6 +173,20 @@
       if (fresh.length) break;
     }
     if (!fresh.length) return `the calendar didn't open - tapped <${icon.tagName.toLowerCase()} ${(icon.getAttribute("name") || icon.getAttribute("class") || "").slice(0, 40)}>`;
+    // 17-Dec-2026: the GRN filters open an ng-bootstrap calendar (month / year drop-downs, days labelled "Wednesday, November 18, 2026")
+    const ngb = fresh.find(e => e.tagName === "NGB-DATEPICKER") || fresh.map(e => e.closest && e.closest("ngb-datepicker")).find(Boolean);
+    if (ngb) {
+      const LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+      const pick = (sel, v) => { if (sel && String(sel.value) !== String(v)) { sel.value = String(v); sel.dispatchEvent(new Event("change", { bubbles: true })); } };
+      pick(ngb.querySelector('select[title="Select year"]'), y); await sleep(400);
+      pick(ngb.querySelector('select[title="Select month"]'), m); await sleep(600);
+      const want = `${LONG[m - 1]} ${d}, ${y}`;
+      const day = [...ngb.querySelectorAll(".ngb-dp-day")].find(e => (e.getAttribute("aria-label") || "").endsWith(want) && !/disabled|hidden/.test(e.className));
+      if (!day) { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return `day "${want}" not found in the calendar`; }
+      click(day.firstElementChild || day); await sleep(900);
+      if (vis(ngb)) { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await sleep(300); }
+      return "";
+    }
     const pop = fresh.reduce((a, b) => (b.querySelectorAll("*").length > a.querySelectorAll("*").length ? b : a));
     const head = () => { const t = dTxt(pop).toLowerCase(), mm = MN.findIndex(x => new RegExp("\\b" + x).test(t)), yr = (t.match(/\b(20\d\d)\b/) || [])[1]; return { mm: mm + 1, yr: +yr }; };
     const navNext = () => [...pop.querySelectorAll("*")].filter(vis).find(e => /next|forward|right/i.test((e.getAttribute("name") || "") + " " + (e.getAttribute("class") || "") + " " + (e.getAttribute("aria-label") || "")) || /^[>›»]$/.test(dTxt(e)));
