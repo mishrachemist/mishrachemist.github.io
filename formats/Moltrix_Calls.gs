@@ -141,6 +141,7 @@ function tick() {
     try { msPollLogin(); } catch (e) { Logger.log("login: " + e); }
     if (marketWindow()) { try { relayCalls(); } catch (e) { problem("Calls from the phone could not be read: " + e.message); } }
     try { swingCheck(); } catch (e) { problem("Swing list could not be read: " + e.message); }
+    try { fundDaily(); } catch (e) { problem("Fundamentals list could not be read: " + e.message); }
   } finally { lock.releaseLock(); }
 }
 
@@ -413,4 +414,36 @@ function swingCheck() {
   if (fresh.length <= 8) fresh.forEach(x => broadcast("swing", one(x) + "\n📅 Data: " + dd + FOOT));
   else broadcast("swing", "📈 <b>" + fresh.length + " new Swing watch stocks</b> (CAR Rating Buy)\n📅 Data: " + dd + "\n\n" +
     fresh.map(x => "• <b>" + esc(x.code) + "</b> " + n2(x.cmp) + " · " + esc(x.car) + (x.fo === "F&O" ? " · F&O" : "")).join("\n") + FOOT);
+}
+
+// ================= Orbit: daily Fundamentals list (17-Dec-2026) =================
+// The V5 PRO sheet's own script (Moltrix_Orbit_Fund.gs) scores the Fundamentals tab's "Volume + Turnover" shares every day
+// at 09:00 IST and saves them in ORBIT_FUND!A1. Posted to Moltrix Orbit once a day - every day, even if the shares are the
+// same as yesterday. From 09:15 IST when today's list is ready; from 10:30 IST the newest list there is, whatever its date.
+function fundDaily() {
+  if (!tok("swing")) return;
+  const n = ist(); if (n.hm < "09:15") return;
+  if (pGet("FUND_SENT", "") === n.date) return;
+  const sh = SpreadsheetApp.openById(V5_ID).getSheetByName("ORBIT_FUND");
+  if (!sh) { if (n.hm >= "10:30") throw new Error("sheet ORBIT_FUND not found in V5 PRO (run ORBIT_FUND_SETUP there)"); return; }
+  const j = JSON.parse(String(sh.getRange("A1").getValue() || "{}"));
+  if (!j.built || !Array.isArray(j.list)) return;
+  const builtDay = ist(new Date(j.built)).date;
+  if (builtDay !== n.date && n.hm < "10:30") return;          // wait for today's run
+  pSet("FUND_SENT", n.date);
+  fundTexts(j, builtDay !== n.date).forEach(t => broadcast("swing", t));
+}
+function fundTexts(j, old) {
+  const dd = esc(String(j.dataDate || "").replace(/\s*\|.*$/, "").replace(/^Data Date:\s*/i, "") || "NOT FOUND");
+  const head = "🔬 <b>Fundamentals · Volume + Turnover</b>\n📅 Data: " + dd + " · " + j.list.length + " shares" +
+    (old ? "\n⚠️ Today's list is not ready - this is the list of " + Utilities.formatDate(new Date(j.built), "Asia/Kolkata", "dd-MMM-yyyy") : "") + "\n";
+  if (!j.list.length) return [head + "\nNo share is in both Volume and Turnover lists today." + FOOT];
+  const line = (x, i) => (i + 1) + ". <b>" + esc(x.sym) + "</b>" + (x.name ? " <i>" + esc(String(x.name).slice(0, 28)) + "</i>" : "") +
+    (x.err ? "\n    NOT FOUND (" + esc(x.err) + ")" :
+      "\n    ₹" + n2(x.price) + " · Score " + (typeof x.score === "number" ? x.score.toFixed(1) : "NOT FOUND") +
+      " · Coverage " + (typeof x.coverage === "number" ? x.coverage + "%" : "NOT FOUND") + "\n    " + esc(x.verdict || "NOT FOUND"));
+  const out = []; let cur = head;
+  j.list.forEach((x, i) => { const l = "\n" + line(x, i); if ((cur + l + FOOT).length > 3900) { out.push(cur); cur = "🔬 <b>Fundamentals (contd.)</b>"; } cur += l; });
+  out.push(cur + "\n" + FOOT);
+  return out;
 }
