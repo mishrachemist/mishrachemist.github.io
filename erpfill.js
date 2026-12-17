@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.17.9";
+  const VERSION = "2026.12.17.10";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -341,7 +341,22 @@
       catch (e) { if (t === 2 || !/^Timed out waiting for (lookup|series)/.test(e.message)) throw e; }
     }
   }
-  async function seriesSet() { await waitFor(() => { try { return field("Series").inp.value.trim(); } catch (e) { return "no Series field"; } }, 30000, "the Series to fill in"); await sleep(800); }
+  async function seriesSet(code) {
+    const named = () => { try { return field("Series").inp.value.trim(); } catch (e) { return "no Series field"; } };
+    if (!code) { await waitFor(named, 30000, "the Series to fill in"); await sleep(800); return; }
+    // 17-Dec-2026 (phone, 2nd GRN in a row): the series code showed but its name stayed empty - pick the series once more
+    for (let t = 0; t < 3; t++) {
+      try { await waitFor(named, t ? 20000 : 12000, "the Series to fill in"); await sleep(800); return; }
+      catch (e) {
+        if (t === 2 || e.message === "Stopped by user") throw e;
+        log(`   the Series name didn't fill in - picking ${code} again (${t + 2}/3)`, "h");
+        if (lov()) await closeLov();
+        const { wrap } = field("Series");
+        click(wrap.querySelector("ion-icon[name=search]") || wrap.querySelector("ion-icon"));
+        try { await pickLov("Series", code); } catch (e2) { if (lov()) await closeLov(); }
+      }
+    }
+  }
   async function headerLov(label, col, value, expect) {
     const { inp, wrap } = field(label);
     if (lov()) await closeLov();
@@ -2201,7 +2216,7 @@
   const num = v => +String(v || "").replace(/,/g, "") || 0;
   async function newGrn(d, log, only = null, listOnly = false) {
     await backToGrnListing();
-    await newWithSeries(GRN.series, backToGrnListing); await seriesSet();
+    await newWithSeries(GRN.series, backToGrnListing); await seriesSet(GRN.series);
     await headerLov("Transaction Type", "Tran-Type", GRN.tran, "DOMESTIC PURCHASE");
     log(`   series ${GRN.series} · Domestic Purchase`, "h");
     await openTab("Filters");
