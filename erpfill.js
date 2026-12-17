@@ -19,15 +19,15 @@
                   10:00 (shift A), every test Pass. Needs the production voucher approved (only
                   approved vouchers are in the ERP's Batch No. list). Start on Production QC.
            grnmulti – (17-Dec-2026) GRN - Multi Against WB Slip (03.03.03.05): series GA, Transaction Type PD (Domestic
-                  Purchase), From - To date, Show (the ERP lists the pending weighbridge slips of all raw materials), Assign
-                  Default Values: Godown BC SHED (SMS1), Cost RAW MATERIAL (CD002), Copy Reached Qty to Acc.Qty, Select All,
-                  Default, every slip re-checked (godown, accepted = reached qty), Save. Trial box = fill, don't save.
+                  Purchase), From - To date, Show (the ERP lists the pending weighbridge slips), Assign Default Values:
+                  Godown BC SHED (SMS1), Cost RAW MATERIAL (CD002), Copy Reached Qty to Acc.Qty, only the raw material
+                  slips (item code R...) ticked, Default, every ticked slip re-checked (godown, accepted = reached), Save.
            m2m  – Material to Material Transfer (series BL), one voucher per heat and length for the hot charging (R)
                   billets: SMS2 (F03..) -> BLRM (R06.., division RM), Dept QAD03, Cost INDF1, qty MT, Batch / Ref
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.17.1";
+  const VERSION = "2026.12.17.2";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -2189,28 +2189,36 @@
     await sleep(1500);
     const rows0 = wbRows();
     if (!rows0.length) { log("   no weighbridge slip pending for a GRN in these dates", "h"); return { vr: "", nothing: true, n: 0 }; }
-    rows0.forEach(r => log(`   ${r["Weight Slip No."]} · ${r["Vehicle No."]} · ${r["Item Code"]} · net ${r["Netwt"]} · reached ${r["Reached Quantity"]}`));
+    // 17-Dec-2026: only raw material slips (item code R...) - the list also has store (S...) / F... slips of other departments
+    const isRm = r => /^R/i.test(r["Item Code"] || "");
+    rows0.forEach(r => log(`   ${isRm(r) ? "✔" : "–"} ${r["Weight Slip No."]} · ${r["Vehicle No."]} · ${r["Item Code"]} · net ${r["Netwt"]} · reached ${r["Reached Quantity"]}${isRm(r) ? "" : " (not raw material - left alone)"}`));
+    if (!rows0.some(isRm)) { log("   no raw material slip pending for a GRN in these dates", "h"); return { vr: "", nothing: true, n: 0 }; }
     await openTab("Assign Default Values");
     await lovTry("Godown Name", [["Godown Code", GRN.godown], ["Code", GRN.godown], ["Godown Name", GRN.godownName]], GRN.godownName);
     await lovTry("Cost Name", [["Cost Code", GRN.cost], ["Code", GRN.cost], ["Cost Name", GRN.costName], ["Name", GRN.costName]], GRN.costName);
     await tick("Copy Reached Qty to Acc.Qty");
     log(`   defaults: Godown ${GRN.godownName} (${GRN.godown}) · Cost ${GRN.costName} (${GRN.cost}) · Copy Reached Qty to Acc.Qty`, "h");
-    await tick("Select All", grid("Weighbridge Details"));
+    // tick only the raw material rows (one by one; not Select All)
+    for (const r of wbRows()) {
+      const cb = r.tr.querySelector("ion-checkbox, input[type=checkbox]"); if (!cb) throw new Error(`no tick box on ${r["Weight Slip No."]}`);
+      if (isChecked(cb) !== isRm(r)) { click(cb); await sleep(300); if (isChecked(cb) !== isRm(r)) { cb.click(); await sleep(300); } }
+      if (isChecked(cb) !== isRm(r)) throw new Error(`${r["Weight Slip No."]} could not be ${isRm(r) ? "ticked" : "unticked"}`);
+    }
     await doAction(/^Default$/, "Default"); await sleep(2500);
     { const a = alertBox(); if (a) { if (a.kind === "err") throw new Error("ERP said: " + a.text.replace(/Know More.*$/i, "").slice(0, 200)); await closeAlert(a); } }
     // every slip re-checked before Save
-    const rows = wbRows(), bad = [];
-    if (rows.length !== rows0.length) bad.push(`${rows0.length} slips shown, ${rows.length} now`);
+    const all = wbRows(), bad = [];
+    if (all.length !== rows0.length) bad.push(`${rows0.length} slips shown, ${all.length} now`);
+    all.forEach(r => { const cb = r.tr.querySelector("ion-checkbox, input[type=checkbox]"); if (cb && isChecked(cb) !== isRm(r)) bad.push(`${r["Weight Slip No."]} ${isRm(r) ? "not ticked" : "ticked (not raw material)"}`); });
+    const rows = all.filter(isRm);
     rows.forEach(r => {
-      const cb = r.tr.querySelector("ion-checkbox, input[type=checkbox]");
-      if (cb && !isChecked(cb)) bad.push(`${r["Weight Slip No."]} not ticked`);
       if (r["Godown Code"] && r["Godown Code"] !== GRN.godown) bad.push(`${r["Weight Slip No."]} godown ${r["Godown Code"]}`);
       if (!near(num(r["Accepted Quantity"]), num(r["Reached Quantity"]), 0.0005)) bad.push(`${r["Weight Slip No."]} accepted ${r["Accepted Quantity"]} ≠ reached ${r["Reached Quantity"]}`);
       if (!(num(r["Accepted Quantity"]) > 0)) bad.push(`${r["Weight Slip No."]} accepted qty empty`);
     });
     if (bad.length) throw new Error("check before saving failed - " + bad.join("; "));
     const tot = r3(rows.reduce((x, r) => x + num(r["Accepted Quantity"]), 0));
-    log(`   ${rows.length} slip(s) re-checked ✓ · godown ${GRN.godown} · accepted = reached · total ${tot.toFixed(3)} MT`, "ok");
+    log(`   ${rows.length} raw material slip(s) ticked and re-checked ✓ · godown ${GRN.godown} · accepted = reached · total ${tot.toFixed(3)} MT${all.length > rows.length ? ` · ${all.length - rows.length} other slip(s) left alone` : ""}`, "ok");
     if (window.MZF_DRY) { log("   (trial - not saved; press Back in the ERP to throw it away)", "h"); return { vr: "DRY RUN", n: rows.length, mt: tot }; }
     await doAction(/^Save$/, "Save");
     const a = await waitFor(alertBox, 180000, "the ERP to answer Save");
@@ -2394,7 +2402,7 @@
     if (mode === "grnmulti") {
       const sg = store(GRN_DONE_KEY), lastK = Object.keys(sg).sort().pop();
       b.innerHTML = `<div style="margin-bottom:6px"><b>GRN - Multi Against WB Slip</b> · every weighbridge slip pending for a GRN, ${data.from} to ${data.to}` +
-        `<br><span style="color:#8ea3c4;font-size:11px">Series GA (GRN FOR RAW MATERIAL) · Domestic Purchase · Godown BC SHED (SMS1) · Cost RAW MATERIAL (CD002) · Accepted Qty = Reached Qty · all slips ticked</span>` +
+        `<br><span style="color:#8ea3c4;font-size:11px">Series GA (GRN FOR RAW MATERIAL) · Domestic Purchase · Godown BC SHED (SMS1) · Cost RAW MATERIAL (CD002) · Accepted Qty = Reached Qty · only raw material slips (item code R…) ticked</span>` +
         (lastK ? `<br><span style="color:#9be7a0;font-size:11px">Last saved here: ${sg[lastK]}</span>` : "") + `</div>` +
         `<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="mzfTrial" ${lastK ? "" : "checked"}> Trial - fill everything but don't Save (look at it, then press Back in the ERP)</label>` +
         `<div style="margin-top:8px"><button data-a="start" style="background:#d4a017;color:#10213a;border:0;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer">Start</button>

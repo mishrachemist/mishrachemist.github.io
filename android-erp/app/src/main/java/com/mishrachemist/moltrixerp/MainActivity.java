@@ -231,7 +231,7 @@ public class MainActivity extends Activity {
             return;
         }
         JSONArray heats = d.optJSONArray("heats"), items = d.optJSONArray("items");
-        String what = mode.equals("grnmulti") ? "Every weighbridge slip pending for a GRN, " + d.optString("from", "") + " to " + d.optString("to", "")
+        String what = mode.equals("grnmulti") ? "Every raw material weighbridge slip (item code R...) pending for a GRN, " + d.optString("from", "") + " to " + d.optString("to", "")
                 + "\nGodown BC SHED · Cost RAW MATERIAL · Accepted Qty = Reached Qty"
                 : heats != null ? heats.length() + (mode.equals("m2m") ? " voucher" : " heat") + " · " + d.optString("date", "")
                 : items != null ? items.length() + " item" : "";

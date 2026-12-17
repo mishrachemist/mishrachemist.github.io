@@ -1258,7 +1258,7 @@ function erpQcPayload(d, bis) {
 function erpSendLog(m, cls) { const L = document.getElementById("erpSendLog"); if (!L) return; const d = document.createElement("div"); d.textContent = m;
   d.style.color = cls === "err" ? "#c0392b" : cls === "ok" ? "#2e9d5b" : cls === "h" ? "#b7860b" : ""; L.appendChild(d); L.scrollTop = L.scrollHeight; }
 const ERP_MODE_NOTE = {
-  grnmulti: "GRN - Multi Against WB Slip: every weighbridge slip pending for a GRN (last 30 days) - Domestic Purchase, Godown BC SHED, Cost RAW MATERIAL, Accepted Qty = Reached Qty. No entry sheet needed.",
+  grnmulti: "GRN - Multi Against WB Slip: every raw material weighbridge slip (item code R…) pending for a GRN (last 30 days) - Domestic Purchase, Godown BC SHED, Cost RAW MATERIAL, Accepted Qty = Reached Qty. No entry sheet needed.",
   full: "ONE production voucher per date: the heats' billet lines (+ one RM line of 0.001 MT in a new voucher) - later heats of the date go into the same voucher; the consumption later with Add RM.",
   cons: "The TOTAL RM consumption of all heats of the date into the date's voucher (only what is missing is added).",
   qc: "BIS Doc Final row - only after the voucher is approved. The tests the ERP has get entered and saved; run it again later and the tests still empty are added to the same QC (needs Edit rights on Production QC in the ERP).",
