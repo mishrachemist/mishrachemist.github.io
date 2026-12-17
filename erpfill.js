@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.17.6";
+  const VERSION = "2026.12.17.7";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -181,9 +181,11 @@
       pick(ngb.querySelector('select[title="Select year"]'), y); await sleep(400);
       pick(ngb.querySelector('select[title="Select month"]'), m); await sleep(600);
       const want = `${LONG[m - 1]} ${d}, ${y}`;
-      const day = [...ngb.querySelectorAll(".ngb-dp-day")].find(e => (e.getAttribute("aria-label") || "").endsWith(want) && !/disabled|hidden/.test(e.className));
+      let day = null;
+      for (let k = 0; k < 20 && !day; k++) { day = [...ngb.querySelectorAll(".ngb-dp-day")].find(e => (e.getAttribute("aria-label") || "").endsWith(want) && !/disabled|hidden/.test(e.className)); if (!day) await sleep(200); }
       if (!day) { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return `day "${want}" not found in the calendar`; }
-      click(day.firstElementChild || day); await sleep(900);
+      click(day.firstElementChild || day);
+      for (let k = 0; k < 10 && !dateOk(inp, dmy); k++) await sleep(200);
       if (vis(ngb)) { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await sleep(300); }
       return "";
     }
@@ -203,7 +205,9 @@
     return "";
   }
   async function setErpDate(inp, dmy, what) {
-    const before = inp.value, why = await pickFromCalendar(inp, dmy).catch(e => "calendar: " + e.message);
+    const before = inp.value; let why = await pickFromCalendar(inp, dmy).catch(e => "calendar: " + e.message);
+    // the first time a form is opened the calendar can come up slowly - one more go
+    if (!dateOk(inp, dmy)) { await sleep(1000); if (!dateOk(inp, dmy)) why = await pickFromCalendar(inp, dmy).catch(e => "calendar: " + e.message); }
     if (!why && dateOk(inp, dmy)) { log(`   Required Date picked from the calendar (${before || "empty"} → ${inp.value})`, "h"); return "calendar"; }
     log(`   calendar didn't give the date (${why || `field shows "${inp.value}"`}) - typing it`, "h");
     const [d, m, y] = dmy.split("-"), yy = String(y).slice(-2), slash = `${d}/${m}/${yy}`;
