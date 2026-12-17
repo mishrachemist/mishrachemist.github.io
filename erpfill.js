@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.17.3";
+  const VERSION = "2026.12.17.4";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -165,8 +165,13 @@
         .find(e => /calendar|date|event/i.test((e.getAttribute("name") || "") + " " + (e.getAttribute("class") || "") + " " + (e.getAttribute("src") || "") + " " + (e.getAttribute("aria-label") || "")));
     if (!icon) return "no calendar icon next to the field";
     const before = new Set(deepAll().filter(vis));
-    click(icon.closest("ion-button, button") || icon); await sleep(1300);
-    const fresh = deepAll().filter(e => vis(e) && !before.has(e) && !(e.closest && e.closest("#mzfPanel")));
+    let fresh = [];
+    // 17-Dec-2026: in the phone app a plain click on the icon didn't open the calendar - try a finger tap, then the box itself
+    for (const go of [() => click(icon.closest("ion-button, button") || icon), () => fingerTap(icon), () => click(inp), () => fingerTap(inp)]) {
+      go(); await sleep(1300);
+      fresh = deepAll().filter(e => vis(e) && !before.has(e) && !(e.closest && e.closest("#mzfPanel")));
+      if (fresh.length) break;
+    }
     if (!fresh.length) return `the calendar didn't open - tapped <${icon.tagName.toLowerCase()} ${(icon.getAttribute("name") || icon.getAttribute("class") || "").slice(0, 40)}>`;
     const pop = fresh.reduce((a, b) => (b.querySelectorAll("*").length > a.querySelectorAll("*").length ? b : a));
     const head = () => { const t = dTxt(pop).toLowerCase(), mm = MN.findIndex(x => new RegExp("\\b" + x).test(t)), yr = (t.match(/\b(20\d\d)\b/) || [])[1]; return { mm: mm + 1, yr: +yr }; };
@@ -185,7 +190,7 @@
   }
   async function setErpDate(inp, dmy, what) {
     const before = inp.value, why = await pickFromCalendar(inp, dmy).catch(e => "calendar: " + e.message);
-    if (!why && dateOk(inp, dmy)) { log(`   Required Date picked from the calendar (${before || "empty"} → ${inp.value})`, "h"); return; }
+    if (!why && dateOk(inp, dmy)) { log(`   Required Date picked from the calendar (${before || "empty"} → ${inp.value})`, "h"); return "calendar"; }
     log(`   calendar didn't give the date (${why || `field shows "${inp.value}"`}) - typing it`, "h");
     const [d, m, y] = dmy.split("-"), yy = String(y).slice(-2), slash = `${d}/${m}/${yy}`;
     const ways = [
@@ -200,7 +205,7 @@
     const seen = [];
     for (const w of ways) {
       await typeDateLikeHand(inp, w.s, w);
-      if (dateOk(inp, dmy)) { log(`   Required Date taken (${w.n})${/dd-Mon/.test(w.n) ? " - typed in the ERP's own format, so it is not sure the ERP read it" : ""}`, "h"); return; }
+      if (dateOk(inp, dmy)) { log(`   Required Date taken (${w.n})${/dd-Mon/.test(w.n) ? " - typed in the ERP's own format, so it is not sure the ERP read it" : ""}`, "h"); return w.n; }
       seen.push(`${w.n} → "${inp.value}"`);
     }
     throw new Error(`${what}: the ERP didn't take Required Date ${dmy} (${seen.join("; ")}) [${inp.closest("ion-input") ? "ion-input" : inp.parentElement ? inp.parentElement.tagName.toLowerCase() : "?"}${inp.type ? " type=" + inp.type : ""}]`);
@@ -2179,15 +2184,30 @@
     await headerLov("Transaction Type", "Tran-Type", GRN.tran, "DOMESTIC PURCHASE");
     log(`   series ${GRN.series} · Domestic Purchase`, "h");
     await openTab("Filters");
+    let unsure = false;
     for (const [label, dmy] of [["From Date", d.from], ["To Date", d.to]]) {
       if (!dmy) continue;
-      const inp = field(label).inp; if (!dateOk(inp, dmy)) await setErpDate(inp, dmy, label);
+      const inp = field(label).inp; if (!dateOk(inp, dmy)) { const how = await setErpDate(inp, dmy, label); if (/dd-Mon/.test(how || "")) unsure = true; }
       if (!dateOk(inp, dmy)) throw new Error(`${label} shows "${inp.value}", not ${dmy}`);
     }
     log(`   pending weighbridge slips ${monDate(d.from)} to ${monDate(d.to)} - Show`, "h");
     await doAction(/^Show$/, "Show");
     let empty = false;
-    await waitFor(() => { if (wbRows().length) return true; const a = alertBox(); if (a) { if (/no (data|record)|not found/i.test(a.text)) { empty = true; return true; } throw new Error("ERP said: " + a.text.replace(/Know More.*$/i, "").slice(0, 200)); } return false; }, 90000, "the weighbridge slips");
+    const slipsIn = () => { if (wbRows().length) return true; const a = alertBox(); if (a) { if (/no (data|record)|not found/i.test(a.text)) { empty = true; return true; } throw new Error("ERP said: " + a.text.replace(/Know More.*$/i, "").slice(0, 200)); } return false; };
+    const seeGrid = () => { try { grid("Weighbridge Details").scrollIntoView({ block: "center" }); } catch (e) {} };
+    const diag = () => { let g = "grid NOT found", n = 0; try { const fr = grid("Weighbridge Details"), t = fr.querySelector("table"); n = t ? t.querySelectorAll("tbody tr").length : 0; g = `grid found, ${n} row(s)`; } catch (e) {} let fd = "?", td = "?"; try { fd = field("From Date").inp.value; td = field("To Date").inp.value; } catch (e) {} return `${g}; From Date "${fd}", To Date "${td}"`; };
+    seeGrid();
+    try { await waitFor(() => { seeGrid(); return slipsIn(); }, unsure ? 30000 : 90000, "the weighbridge slips"); }
+    catch (e) {
+      if (/^ERP said/.test(e.message) || !unsure) throw new Error(`${e.message} (${diag()})`);
+      // 17-Dec-2026: in the phone app the calendar doesn't open and a typed date only shows in the box - the ERP doesn't read it,
+      // so Show brings nothing. Hand the dates over to the user and go on once the slips show.
+      log(`   ⚠ the ERP didn't take the typed dates (${diag()}).`, "err");
+      log(`   👉 In the ERP's Filters tab pick From Date ${monDate(d.from)} and To Date ${monDate(d.to)} from the calendar yourself and press Show - waiting 3 min`, "err");
+      try { await waitFor(slipsIn, 180000, "the weighbridge slips (dates picked by hand)"); }
+      catch (e2) { throw new Error(`${e2.message} (${diag()})`); }
+      log("   slips showing - carrying on", "ok");
+    }
     if (empty) { const a = alertBox(); if (a) await closeAlert(a); }
     await sleep(1500);
     const rows0 = wbRows();
