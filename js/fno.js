@@ -68,7 +68,9 @@
     let P = {}; try { P = JSON.parse(localStorage.getItem(RELAY_KEY) || "{}") || {}; } catch (e) { P = {}; }
     for (const w of ["fno", "intra", "us"]) { const S = SC[w]; if (S.at && S.at >= ((P[w] && P[w].at) || 0)) P[w] = relayPack(S); }
     try { localStorage.setItem(RELAY_KEY, JSON.stringify(P)); } catch (e) {}
-    const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: logLoad("fno"), intra: logLoad("intra") } });
+    // 17-Dec-2026: each call carries ag (A-grade, the same rule as the app) - the Moltrix Intraday / F&O Telegram bots post only those
+    const withAg = L => L.map(e => Object.assign({}, e, { ag: aGrade(e) }));
+    const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: withAg(logLoad("fno")), intra: withAg(logLoad("intra")) } });
     const tok = await relayToken();
     const r = await fetch(RELAY_URL, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body });
     if (!r.ok) throw new Error("OneDrive HTTP " + r.status);
