@@ -728,6 +728,7 @@
     v.innerHTML = `<div class="fBar"><button type="button" data-act="logupd" class="scrGo" ${lb ? "disabled" : ""}>${lb ? "…" : rm ? "⟳ Reload" : "⟳ Update results"}</button>
         <span class="fStatus scrStat"><span>${L.length} calls</span><span class="mzInfoNote fRules" data-info-for="#${v.id} .scrStat">${esc(logRules(w))}</span></span>
         ${rm ? "" : `<button type="button" data-act="logclr" class="scrGo" title="Clear">🗑</button>`}</div>
+      ${!rm && native() && w !== "us" ? sumBox() : ""}
       ${LOG_PARTS[w].map(part).join("")}
       ${agWeekHtml(w, logLoad(w))}
       ${studyHtml(w, logLoad(w))}
@@ -978,6 +979,8 @@
     const r = await fetch(`https://graph.microsoft.com/v1.0/me/drive/special/approot:/${name}:/content`, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "image/jpeg" }, body: u8 });
     if (!r.ok) throw new Error("OneDrive HTTP " + r.status);
   }
+  // 18-Dec-2026: what the last attempt did, shown on the Log screens (📊 Day-end summary) with a "Send now" button
+  const sumNote = t => { try { localStorage.setItem("callSumNote", JSON.stringify({ at: Date.now(), t })); } catch (e) {} };
   let sumBusy = false;
   async function eodSummary(force) {
     if (!native() || sumBusy) return null;
@@ -986,6 +989,7 @@
     let done = ""; try { done = localStorage.getItem(SUM.KEY) || ""; } catch (e) {}
     if (!force && done === day) return null;
     sumBusy = true;
+    sumNote("making…");
     try {
       logCloseOptions();
       try { await logEvalStocks(); } catch (e) {}
@@ -1001,8 +1005,21 @@
         meta[w] = { day, n: j.n, pl: Math.round(j.pl * 100) / 100 };
       }
       try { localStorage.setItem(SUM.META, JSON.stringify(meta)); localStorage.setItem(SUM.KEY, day); } catch (e) {}
+      sumNote(`made: F&O ${meta.fno.n} · Intraday ${meta.intra.n} ⭐ call(s)${meta.fno.n || meta.intra.n ? " - sent to OneDrive" : " - no ⭐ call today, nothing to send"}`);
       return meta;
-    } finally { sumBusy = false; }
+    } catch (e) { sumNote("⚠️ " + String(e && e.message || e)); throw e; }
+    finally { sumBusy = false; }
+  }
+  async function sumSendNow() {   // the "📊 Send now" button: make it again and ping the bots
+    try { const m = await eodSummary(true); if (m) { await relayPush(); await botPing().catch(() => {}); } }
+    catch (e) { mzErrAdd("Day-end summary", String(e && e.message || e)); }
+    renderLog("intra"); renderLog("fno");
+  }
+  function sumBox() {
+    let n = null; try { n = JSON.parse(localStorage.getItem("callSumNote") || "null"); } catch (e) {}
+    const when = n && n.at ? new Date(n.at).toLocaleString("en-GB", { timeZone: FNO_CFG.TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+    return `<div class="fBar"><span class="fStatus"><span>📊 Day-end summary: ${n ? esc(when + " · " + n.t) : "not made yet (made after " + SUM.AT + ")"}</span></span>
+      <button type="button" data-act="sumsend" class="scrGo" ${sumBusy ? "disabled" : ""}>${sumBusy ? "…" : "📊 Send now"}</button></div>`;
   }
 
   // ================= SCREENERS =================
@@ -1518,7 +1535,7 @@
     const b = e.target.closest("[data-act]"); if (!b) return false;
     const a = b.dataset.act, lw = w === "us" ? "intra" : w;
     if (relayMode()) { if (a === "scan" || a === "logupd") relayLoad(true); return true; }   // website: only Reload
-    if (a === "scan") scan(SC[w]); else if (a === "bg") scrBgToggle(); else if (a === "logupd") logUpdate(lw); else if (a === "logclr") logClear(lw);
+    if (a === "scan") scan(SC[w]); else if (a === "bg") scrBgToggle(); else if (a === "logupd") logUpdate(lw); else if (a === "logclr") logClear(lw); else if (a === "sumsend") { sumSendNow(); renderLog(lw); }
     return true;
   }
 
