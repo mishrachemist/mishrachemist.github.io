@@ -953,7 +953,7 @@
       } else if (r.exit != null) txt(inr(r.exit), C[5].x, y1, 25, "#ffffff", "400", "right"); else if (r.traded) nf(C[5].x); else txt("-", C[5].x, y1, 25, "#ffffff", "400", "right");
       const plc = v == null ? "#b9c7dc" : v > 0 ? "#4cd37b" : v < 0 ? "#ff6b6b" : "#b9c7dc";
       if (v == null) txt(NF, last, y1, 20, "#b9c7dc", "700", "right"); else txt((v > 0 ? "+" : "") + (fno ? inr(v) : v.toFixed(2) + " %"), last, y1, 26, plc, "700", "right");
-      txt(res, last, y2, 21, "#9fb3cf", "400", "right");
+      txt(res + (fno && r.pct != null && r.traded ? ` · ${r.pct > 0 ? "+" : ""}${r.pct.toFixed(1)} %` : ""), last, y2, 21, "#9fb3cf", "400", "right");
       if (!r.traded) none++; else if (v == null) unk++; else { tPl += v; if (r.amt != null) tAmt += r.amt; if (v > 0) win++; else if (v < 0) loss++; }
       y += RH;
     });
@@ -1197,8 +1197,29 @@
   };
   const lotLoad = () => { const mon = istDate().slice(0, 7); let C = {}; try { C = JSON.parse(localStorage.getItem(LOT_KEY) || "{}") || {}; } catch (e) {} return C.mon === mon ? C : { mon, l: {} }; };
   const lotKeep = (sym, lot) => { if (!(lot > 0)) return; const C = lotLoad(); C.l[sym] = lot; try { localStorage.setItem(LOT_KEY, JSON.stringify(C)); } catch (e) {} };
+  // 18-Dec-2026: NSE's API answers gave no lot size on the phone (every summary row NOT FOUND) - first NSE's own F&O market-lot file
+  // (nsearchives fo_mktlots.csv: UNDERLYING, SYMBOL, then one lot column per expiry month), all symbols at once, kept for the month.
+  // Its column layout is read from the file; a symbol not in it stays NOT FOUND.
+  let lotCsvTried = "";
+  async function lotCsv() {
+    const C = lotLoad(); if (C.csv || lotCsvTried === C.mon) return;
+    lotCsvTried = C.mon;
+    if (!(window.MoltrixApp && typeof MoltrixApp.webGet === "function")) return;   // the background page has it from the 18-Dec-2026 app
+    const r = await call("webGet", "https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv");
+    if (!r || r.s !== 200 || !r.t) return;
+    const rows = String(r.t).split(/\r?\n/).map(l => l.split(",").map(x => x.replace(/"/g, "").trim()));
+    let n = 0;
+    rows.forEach(c => {
+      if (c.length < 3 || !/^[A-Z0-9&\-]+$/.test(c[1] || "") || c[1] === "SYMBOL") return;
+      const lot = c.slice(2).map(Number).find(x => x > 0);
+      if (lot) { C.l[c[1]] = lot; n++; }
+    });
+    if (n) { C.csv = true; try { localStorage.setItem(LOT_KEY, JSON.stringify(C)); } catch (e) {} }
+  }
   async function lotOf(sym) {
-    const C = lotLoad(); if (C.l[sym] > 0) return C.l[sym];
+    let C = lotLoad(); if (C.l[sym] > 0) return C.l[sym];
+    try { await lotCsv(); } catch (e) {}
+    C = lotLoad(); if (C.l[sym] > 0) return C.l[sym];
     for (const path of ["/api/option-chain-contract-info?symbol=", "/api/quote-derivative?symbol="]) {
       let lot = null; try { lot = findLot(await nse(path + encodeURIComponent(sym)), 0); } catch (e) {}
       if (lot) { lotKeep(sym, lot); return lot; }

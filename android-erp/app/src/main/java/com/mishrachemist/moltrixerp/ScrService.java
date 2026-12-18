@@ -134,6 +134,8 @@ public class ScrService extends Service {
         @JavascriptInterface public String version() { return "5"; }
         @JavascriptInterface public void mkGet(String id, String page, String path) { market.site(id, page, path); }
         @JavascriptInterface public void httpGet(String id, String url) { market.yahoo(id, url); }
+        /** 18-Dec-2026: plain https download (NSE's F&O lot-size file for the day-end summary) */
+        @JavascriptInterface public void webGet(String id, String url) { market.web(id, url); }
         @JavascriptInterface public String mkTake(String id) { return market.take(id); }
         @JavascriptInterface public void notify(String title, String body) {
             MoltrixActivity.notifyNow(ScrService.this, "app", "Moltrix", (int) (System.currentTimeMillis() & 0xffffff), title, body, null);
