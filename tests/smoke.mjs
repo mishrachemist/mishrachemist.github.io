@@ -160,6 +160,11 @@ const NATIVE_MOCK = (today) => {
   if (!(sc.u > 0 && sc.n > 0) || sc.err) fails.push("B: screener " + JSON.stringify(sc));
   await p.evaluate(() => document.querySelector('[data-ftab="log"]').click()); await p.waitForTimeout(2500);
   const lg = await p.evaluate(() => mzFno._test.logLoad().length);
+  // 18-Dec-2026: Screener option calls carry the Greeks (mocked chain has IV) and the ⭐ Pick checks; at most 4 ⭐ a day
+  const gk = await p.evaluate(() => { const L = mzFno._test.logLoad().filter(e => e.src === "scr");
+    return { n: L.length, greeks: L.filter(e => typeof e.dl === "number" && typeof e.thp === "number").length, pc: L.filter(e => e.pc).length, pk: L.filter(e => e.pk).length, lv: [...new Set(L.map(e => e.lv))].join(","), ex: L[0] ? { dl: L[0].dl, gm: L[0].gm, thp: L[0].thp, iv: L[0].iv, hv: L[0].hv, p: L[0].entry, sl: L[0].sl, t1: L[0].t1 } : null }; });
+  if (!gk.n || gk.greeks !== gk.n || gk.pc !== gk.n || gk.pk > 4) fails.push("B: screener Greeks / ⭐ Pick " + JSON.stringify(gk));
+  console.log("B app: screener Greeks", JSON.stringify(gk));
   const wm = await p.evaluate(() => { const w = MoltrixApp.widgets.mkt; return w ? { n: w.idx.length, nifty: w.idx[0].pcr > 0, scr: !!w.scr } : null; });
   if (!wm || wm.n !== 4 || !wm.nifty || !wm.scr) fails.push("B: market widget data " + JSON.stringify(wm));
   await p.evaluate(() => { account = { username: ALLOWED_EMAILS[0], homeAccountId: "test" }; document.getElementById("app").classList.remove("hidden"); MoltrixApp.open = "scr"; window.mzWidgetOpen(); }); await p.waitForTimeout(1500);
