@@ -853,13 +853,14 @@
   // the Moltrix Calls script's web app address + key: the script saves them in the OneDrive app folder (calls_ping.json)
   async function botPing() {
     if (!native()) return;
-    let P = null; try { P = JSON.parse(localStorage.getItem("callsPing") || "null"); } catch (e) {}
-    if (!P || !P.url || !P.key || Date.now() - (P.at || 0) > 6 * 3600000) {
+    let P = null; try { P = JSON.parse(localStorage.getItem("callsPing2") || "null"); } catch (e) {}
+    if (!P || !P.url || !P.key || !/\/exec$/.test(P.url) || Date.now() - (P.at || 0) > 3600000) {   // only the web app's /exec address works
       const tok = await relayToken();
       const r = await fetch("https://graph.microsoft.com/v1.0/me/drive/special/approot:/calls_ping.json:/content", { headers: { Authorization: "Bearer " + tok } });
       if (!r.ok) return;   // the script has not saved it yet - the bots still read the file every 5 minutes
       P = Object.assign(await r.json(), { at: Date.now() });
-      try { localStorage.setItem("callsPing", JSON.stringify(P)); } catch (e) {}
+      try { localStorage.setItem("callsPing2", JSON.stringify(P)); } catch (e) {}
+      if (!/\/exec$/.test(P.url || "")) return;
     }
     await fetch(P.url + "?ping=" + encodeURIComponent(P.key), { method: "POST", mode: "no-cors", body: "ping" });
   }

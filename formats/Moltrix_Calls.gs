@@ -425,8 +425,11 @@ function relayCalls() {
 // the phone reads it and pings doPost (?ping=KEY) the moment a ⭐ call is new or changes.
 function pingFile() {
   if (!P.getProperty("MS_RT")) return;
-  const url = ScriptApp.getService().getUrl();
-  if (!url) return;
+  // the web app's /exec address (Deploy → Manage deployments → Web app URL), kept as script property WEBAPP_URL;
+  // ScriptApp.getService().getUrl() gives the /dev address (owner only), which the phone cannot use
+  let url = String(pGet("WEBAPP_URL", ""));
+  if (!/\/exec$/.test(url)) { const u = ScriptApp.getService().getUrl() || ""; url = /\/exec$/.test(u) ? u : ""; }
+  if (!url) { Logger.log("ping file: set script property WEBAPP_URL to the web app's /exec address"); return; }
   let key = String(pGet("PING_KEY", ""));
   if (!key) { key = "k" + Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, ""); pSet("PING_KEY", key); }   // "k": never read back as a number
   if (String(pGet("PING_FILE", "")) === url + "|" + key) return;
