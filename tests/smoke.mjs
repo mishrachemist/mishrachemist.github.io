@@ -162,8 +162,11 @@ const NATIVE_MOCK = (today) => {
   const lg = await p.evaluate(() => mzFno._test.logLoad().length);
   // 18-Dec-2026: Screener option calls carry the Greeks (mocked chain has IV) and the ⭐ Pick checks; at most 4 ⭐ a day
   const gk = await p.evaluate(() => { const L = mzFno._test.logLoad().filter(e => e.src === "scr");
-    return { n: L.length, greeks: L.filter(e => typeof e.dl === "number" && typeof e.thp === "number").length, pc: L.filter(e => e.pc).length, pk: L.filter(e => e.pk).length, lv: [...new Set(L.map(e => e.lv))].join(","), ex: L[0] ? { dl: L[0].dl, gm: L[0].gm, thp: L[0].thp, iv: L[0].iv, hv: L[0].hv, p: L[0].entry, sl: L[0].sl, t1: L[0].t1 } : null }; });
-  if (!gk.n || gk.greeks !== gk.n || gk.pc !== gk.n || gk.pk > 4) fails.push("B: screener Greeks / ⭐ Pick " + JSON.stringify(gk));
+    const X = mzFno._test.scr.idx || [];
+    return { n: L.length, greeks: L.filter(e => typeof e.dl === "number" && typeof e.thp === "number").length, pc: L.filter(e => e.pc).length, pk: L.filter(e => e.pk).length, lv: [...new Set(L.map(e => e.lv))].join(","), ex: L[0] ? { dl: L[0].dl, gm: L[0].gm, thp: L[0].thp, iv: L[0].iv, hv: L[0].hv, p: L[0].entry, sl: L[0].sl, t1: L[0].t1 } : null,
+      idx: X.map(r => r.q.symbol + ":" + (r.err || (r.a && r.a.signal))).join(" | "), idxCards: document.querySelectorAll("#fnoRoot .sHead").length }; });
+  if (!gk.n || gk.greeks !== gk.n || gk.pc !== gk.n) fails.push("B: screener Greeks / ⭐ Pick " + JSON.stringify(gk));
+  if ((gk.idx.match(/\|/g) || []).length !== 3 || /NIFTY:(undefined|null)/.test(gk.idx)) fails.push("B: screener indices " + gk.idx);
   console.log("B app: screener Greeks", JSON.stringify(gk));
   const wm = await p.evaluate(() => { const w = MoltrixApp.widgets.mkt; return w ? { n: w.idx.length, nifty: w.idx[0].pcr > 0, scr: !!w.scr } : null; });
   if (!wm || wm.n !== 4 || !wm.nifty || !wm.scr) fails.push("B: market widget data " + JSON.stringify(wm));
