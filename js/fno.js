@@ -71,7 +71,8 @@
     try { localStorage.setItem(RELAY_KEY, JSON.stringify(P)); } catch (e) {}
     // 17-Dec-2026: each call carries ag (A-grade, the same rule as the app) - the Moltrix Intraday / F&O Telegram bots post only those
     // 18-Dec-2026: for F&O option calls ag = ⭐ Pick, so Moltrix Edge posts only the ⭐ Pick calls (2–4 a day at most)
-    const withAg = L => L.map(e => Object.assign({}, e, { ag: e.kind === "opt" ? !!e.pk : aGrade(e) }));
+    // 18-Dec-2026: Intraday share calls ag = ⭐ Intraday Pick (A-grade stopped working), so Moltrix Pulse posts only those
+    const withAg = L => L.map(e => Object.assign({}, e, { ag: e.kind === "opt" ? !!e.pk : ipick(e) }));
     const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: withAg(logLoad("fno")), intra: withAg(logLoad("intra")) } });
     const tok = await relayToken();
     const r = await fetch(RELAY_URL, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body });
@@ -554,6 +555,21 @@
     ? { kind: "opt", src: "scr", t: Math.floor((S.at || Date.now()) / 1000), ck: ckOf(x.a.chk) }
     : { kind: "stock", mkt: SCRS[S.w].mk, side: x.q.side, t: x.a.t, rv: x.a.rv, ck: ckOf(x.a.chk) });
   const AG_BADGE = ' <b class="fOk agB" title="A-grade">A</b>';
+  // ---------- ⭐ Intraday Pick (18-Dec-2026, from the user's Intraday 📊 Study screenshot of 18-Dec, 667 closed calls 03–17 Dec) ----------
+  // A-grade did worse than the other calls (Avg R +0.03 against +0.14; week by week +0.03 / +0.03 against +0.09 / +0.18), so phone
+  // notifications and Moltrix Pulse now go by this rule instead. Each limit is the better side of a split in that Study:
+  // SL distance ≥ 1 % (1–2 %: 80 calls, +0.34 R; ≥ 2 %: 20, +0.58 - against 0.5–1 %: 502, +0.09); score 7 or 8 (+0.20 / +0.23 -
+  // 9/10 +0.02, 10/10 +0.09, 6/10 −0.02); signal 09:30–10:30 (+0.14) or 12:00–13:30 (+0.22) - not 10:30–12:00 (+0.03) or after
+  // 13:30 (T1+ 15 %); BUY with RSI ≤ 70 (70–75: SL 53 %, +0.07). India only. Found on the same calls it is shown on, so it must be
+  // checked on new calls - the Study shows both.
+  const IPK = { RISK_MIN: 1, SCORES: [7, 8], SLOTS: [["09:30", "10:30"], ["12:00", "13:30"]], BUY_RSI_MAX: 70, FROM_DAY: "2026-12-18" };
+  function ipick(e) {   // e: a log entry, or { mkt, side, score, risk, rsi, t } of a live call
+    if (!e || e.mkt === "us" || e.risk == null || e.score == null || !e.t) return false;
+    const hm = mSlot(MK.in, e.t);
+    return e.risk >= IPK.RISK_MIN && IPK.SCORES.includes(e.score) && IPK.SLOTS.some(([a, b]) => hm >= a && hm < b)
+      && (e.side === -1 || (e.rsi != null && e.rsi <= IPK.BUY_RSI_MAX));
+  }
+  const ipRow = (S, x) => S.w === "intra" && !!(x && x.a && x.a.go === "now") && ipick({ mkt: "in", side: x.q.side, score: x.a.score, risk: x.a.riskPct, rsi: x.a.rsi, t: x.a.t });
   function logAdd(e) {
     if (!e.entry || !e.sl || e.entry === e.sl) return;
     const w = e.kind === "opt" ? "fno" : "intra", L = logLoad(w), day = e.kind === "opt" ? istDate(new Date(e.t * 1000)) : mDay(mkOf(e), e.t);
@@ -676,7 +692,7 @@
     const cls = st => /T2|T1/.test(st) ? "fBuy" : st === "SL" ? "fSell" : /ACTIVE|PENDING/.test(st) ? "fWatch" : "fNone";
     const name = e => e.kind === "opt" ? ` ${e.strike} ${e.type}` : (e.side === -1 ? ' <span class="fNo">SELL</span>' : ' <span class="fOk">BUY</span>') + (e.mkt === "us" ? " 🇺🇸" : "");
     const when = e => e.kind === "opt" ? istHM(new Date(e.t * 1000)) : mSlot(mkOf(e), e.t) + mkOf(e).lbl;
-    const item = e => `<div class="lRow"><b>${esc(e.sym)}${name(e)}${aGrade(e) ? AG_BADGE : ""}${e.pk ? PK_BADGE : ""}</b><small>${esc(e.day.slice(5).split("-").reverse().join("-"))} ${esc(when(e))}</small>
+    const item = e => `<div class="lRow"><b>${esc(e.sym)}${name(e)}${aGrade(e) ? AG_BADGE : ""}${e.pk || (e.kind === "stock" && ipick(e)) ? PK_BADGE : ""}</b><small>${esc(e.day.slice(5).split("-").reverse().join("-"))} ${esc(when(e))}</small>
       <span>${f2(e.entry)} · <span class="fNo">${f2(e.sl)}</span> · <span class="fOk">${f2(e.t1)} / ${f2(e.t2)}</span></span>
       <i class="${cls(e.status)}">${esc(e.status)}${e.r != null && /^(SL|T1|T2|SQ OFF)$/.test(e.status) ? ` ${e.r >= 0 ? "+" : ""}${e.r}R` : ""}</i></div>`;
     const rm = relayMode(), lb = rm ? relay.busy : LV[w].busy;
@@ -718,6 +734,11 @@
       out.push(table("IV / HV 20 at the call", pg(e => e.iv == null || !e.hv ? null : e.iv / e.hv < 0.9 ? "a < 0.9×" : e.iv / e.hv < 1.1 ? "b 0.9–1.1×" : e.iv / e.hv < 1.3 ? "c 1.1–1.3×" : "d ≥ 1.3×").map(([k, l]) => row(k.slice(2), l))));
       out.push(table("Delta at the call", pg(e => e.dl == null ? null : Math.abs(e.dl) < 0.45 ? "a < 0.45" : Math.abs(e.dl) < 0.55 ? "b 0.45–0.55" : "c ≥ 0.55").map(([k, l]) => row(k.slice(2), l))));
       out.push(table("SL from", pg(e => e.lv === "greeks" ? "Greeks (share's SL)" : "fixed %").map(([k, l]) => row(k, l))));
+    }
+    if (w === "intra") {
+      const ind = done.filter(e => e.kind === "stock" && e.mkt !== "us"), fresh = ind.filter(e => e.day >= IPK.FROM_DAY);
+      out.push(table("⭐ Pick (India, rules of 18-Dec-2026)", [row("⭐ all calls (rule found on these)", ind.filter(ipick)), row("Not ⭐ all calls", ind.filter(e => !ipick(e))),
+        row("⭐ from 18-Dec (new calls)", fresh.filter(ipick)), row("Not ⭐ from 18-Dec", fresh.filter(e => !ipick(e)))]));
     }
     if (w === "fno") out.push(table("Where from", groups(e => e.src === "scr" ? (e.idx ? "Screener · index" : "Screener · share") : "Option chain").map(([k, l]) => row(k, l))));
     else out.push(table("Market", groups(e => e.mkt === "us" ? "🇺🇸 USA" : "🇮🇳 India").map(([k, l]) => row(k, l))));
@@ -1057,7 +1078,7 @@
   // a phone notification for every NEW A-grade call (USA: scored 10/10) - once per stock per day; every call still goes in the Log
   function scrNotify(S, calls) {
     // 18-Dec-2026: F&O → only ⭐ Pick calls (was every A-grade call)
-    calls = calls.filter(x => x.a && (S.w === "us" ? x.a.score >= SCR_CFG.NOTIFY_SCORE : S.w === "fno" ? x.isPick : rowA(S, x)));
+    calls = calls.filter(x => x.a && (S.w === "us" ? x.a.score >= SCR_CFG.NOTIFY_SCORE : S.w === "fno" ? x.isPick : ipRow(S, x)));
     if (!calls.length || !(window.MoltrixApp && MoltrixApp.notify)) return;
     const key = S.w + "ScrNotified";
     let seen = {}; try { seen = JSON.parse(localStorage.getItem(key) || "{}"); } catch (e) {}
@@ -1069,7 +1090,7 @@
     const one = S.w === "fno" ? x => `${x.q.symbol} ${x.opt.k} ${x.opt.type} · ${f2(x.opt.p)} · SL ${f2(x.opt.sl)} · T1 ${f2(x.opt.t1)} · T2 ${f2(x.opt.t2)}`
       : x => `${callName("intra", x)} ${x.q.symbol}${S.w === "us" ? " (US)" : ""} · Entry ${f2(x.a.entry)} · SL ${f2(x.a.sl)} · T1 ${f2(x.a.t1)} · T2 ${f2(x.a.t2)}`;
     const ic = S.w === "fno" ? "📋" : "⚡";
-    try { MoltrixApp.notify(fresh.length === 1 ? `${ic} ${S.w === "fno" ? `BUY ${fresh[0].q.symbol} ${fresh[0].opt.k} ${fresh[0].opt.type}` : `${callName("intra", fresh[0])} ${fresh[0].q.symbol}${S.w === "us" ? " (US)" : ""}`} (${S.w === "us" ? fresh[0].a.score + "/10" : S.w === "fno" ? "⭐ Pick" : "A-grade"})`
+    try { MoltrixApp.notify(fresh.length === 1 ? `${ic} ${S.w === "fno" ? `BUY ${fresh[0].q.symbol} ${fresh[0].opt.k} ${fresh[0].opt.type}` : `${callName("intra", fresh[0])} ${fresh[0].q.symbol}${S.w === "us" ? " (US)" : ""}`} (${S.w === "us" ? fresh[0].a.score + "/10" : S.w === "fno" ? "⭐ Pick" : "⭐ Pick"})`
       : `${ic} ${fresh.length} new ${SCRS[S.w].name} calls`, fresh.slice(0, 6).map(one).join("\n")); } catch (e) {}
   }
   // the Market home-screen widget (Android app): PCR / signal / expiry of the indices + the last F&O Screener calls
@@ -1221,7 +1242,7 @@
           + (a.block ? `<div class="sWarn">⚠ ${dn ? "support" : "resistance"} ${f2(a.block)} before T1</div>` : "");
       }
       return `<div class="sCard"${fno ? ` data-scrsym="${esc(q.symbol)}"` : ""}><div class="sTop"><b>${esc(q.symbol)}</b><span>${q.lp.toFixed(2)} <small class="${q.ch >= 0 ? "fOk" : "fNo"}">${q.ch >= 0 ? "+" : ""}${q.ch.toFixed(2)} %</small></span>
-          <i class="${tagCls}">${esc(tag)} · ${a.score}/10${rowA(S, r) ? AG_BADGE : ""}${fno && r.isPick ? PK_BADGE : ""}</i></div>
+          <i class="${tagCls}">${esc(tag)} · ${a.score}/10${rowA(S, r) ? AG_BADGE : ""}${(fno && r.isPick) || ipRow(S, r) ? PK_BADGE : ""}</i></div>
         <div class="sChips">${chips}</div>${lv}
         ${a.miss ? `<div class="sMiss">missing: ${esc(a.miss.join(", "))}</div>` : ""}</div>`;
     };
@@ -1256,8 +1277,9 @@
           `Indices (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY) are checked in every scan too: the Option chain checklist all ✓ = BUY CE / PE on the ATM option (expiry and theta rule as above); the index's SL = spot ∓ ${c.ATR_MULT} × ATR(14) of 15-min candles. ` +
           `⭐ Pick (no daily limit): shares = A-grade + score ≥ ${PICK.SCORE_MIN}/10 + no resistance / support before the share's T1 + theta ≤ ${PICK.THETA_MAX_PCT} % a day + IV ≤ ${PICK.IV_HV_MAX}× HV 20 + bid–ask ≤ ${PICK.SPREAD_MAX_PCT} % (when NSE gives bid / ask) + SL from the Greeks; indices = time ${AG.FNO_FROM}–${AG.FNO_TO} + checklist all ✓ + the same theta / IV / bid–ask / SL checks. ⭐ calls get the phone notification and go to Moltrix Edge. These limits are a starting proposal, to be checked in the 📊 Study. `
         : `Intraday share calls only: BUY = last candle high + 0.05 %, SL = ${c.ATR_MULT} × ATR(14) below; SELL (short) = last candle low − 0.05 %, SL = ${c.ATR_MULT} × ATR(14) above; T1 / T2 = 1R / 2R; square off by ${MK.in.sq}. A SELL needs intraday short selling (MIS) allowed for that share at your broker. `) +
-      `Scan again every ${c.RESCAN_MIN} min while this tab is open; with 🔔 Background scan ON the app scans F&O and Intraday every ${c.RESCAN_MIN} min ${c.WINDOW[0]}–${c.WINDOW[1]} on weekdays with the app closed (each skipped when its tab scanned in the last 10 min) and adds the calls to their Log; a phone notification only for a new ${fno ? "⭐ Pick" : "A-grade"} call (once per stock per day). ` +
-      (fno ? `A-grade (marked A): signal ${AG.FNO_FROM}–${AG.FNO_TO} and RSI ✓. ` : `A-grade (marked A): last candle volume below ${AG.RV_MAX}× the usual; BUY only from ${AG.SPLIT} with Nifty UP; SELL only before ${AG.SPLIT}. `) +
+      `Scan again every ${c.RESCAN_MIN} min while this tab is open; with 🔔 Background scan ON the app scans F&O and Intraday every ${c.RESCAN_MIN} min ${c.WINDOW[0]}–${c.WINDOW[1]} on weekdays with the app closed (each skipped when its tab scanned in the last 10 min) and adds the calls to their Log; a phone notification only for a new ⭐ Pick call (once per stock per day). ` +
+      (fno ? `A-grade (marked A): signal ${AG.FNO_FROM}–${AG.FNO_TO} and RSI ✓. ` : `A-grade (marked A): last candle volume below ${AG.RV_MAX}× the usual; BUY only from ${AG.SPLIT} with Nifty UP; SELL only before ${AG.SPLIT}. ` +
+        `⭐ Pick (India, 18-Dec-2026, from the Study of 03–17 Dec): SL distance ≥ ${IPK.RISK_MIN} %, score ${IPK.SCORES.join(" or ")}/10, signal ${IPK.SLOTS.map(x => x.join("–")).join(" or ")}, BUY only with RSI ≤ ${IPK.BUY_RSI_MAX}; phone notification and Moltrix Pulse only for these. `) +
       `Delay of Yahoo data: NOT FOUND. A checklist, not a prediction; not investment advice.`;
   }
   function usRules() {
