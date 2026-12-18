@@ -160,6 +160,8 @@ function tick() {
     Object.keys(BOTS).forEach(b => { if (tok(b)) { try { pollBot(b); } catch (e) { Logger.log(b + ": " + e); } } });
     try { msPollLogin(); } catch (e) { Logger.log("login: " + e); }
     if (marketWindow()) { try { relayCalls(); } catch (e) { problem("Calls from the phone could not be read: " + e.message); } }
+    // 18-Dec-2026: after 16:30 the calls file is still read until 21:00 on weekdays, only for a late day-end summary JPG
+    else { const n = ist(); if (n.dow <= 5 && n.hm >= "16:30" && n.hm < "21:00" && P.getProperty("MS_RT")) { try { const r = graphGet(RELAY_URL); if (r.getResponseCode() === 200) sendSummaries(JSON.parse(r.getContentText())); } catch (e) { Logger.log("late summary: " + e); } } }
     try { pingFile(); } catch (e) { Logger.log("ping file: " + e); }
     try { swingCheck(); } catch (e) { problem("Swing list could not be read: " + e.message); }
     try { fundDaily(); } catch (e) { problem("Fundamentals list could not be read: " + e.message); }

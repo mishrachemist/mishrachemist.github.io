@@ -693,7 +693,7 @@
     if (X.busy || !native()) return;
     X.busy = true; renderLog(w);
     try { if (w === "fno") { await logRefreshOptions(); logCloseOptions(); } else await logEvalStocks(); } finally { X.busy = false; renderLog(w); relayQueue(); }
-    if (istHM() >= SUM.AT) eodSummary().then(m => { if (m) relayQueue(); }, e => mzErrAdd("Day-end summary", String(e && e.message || e)));
+    if (istHM() >= SUM.AT) eodSummary().then(m => { if (m) return relayPush().then(botPing); }).catch(e => mzErrAdd("Day-end summary", String(e && e.message || e)));   // + ping: summary to the bots at once
     agWeekly().catch(() => {});
   }
   function stats(list) {
@@ -1390,7 +1390,7 @@
     const hm = istHM();
     // 18-Dec-2026: the 15:45 wake-up (Android app) makes the day-end summary JPGs for Moltrix Pulse / Moltrix Edge
     if (hm >= SUM.AT) {
-      try { const m = await eodSummary(); if (!m) return { skip: "after the market" }; await relayPush(); return { skip: "day-end summary: F&O " + m.fno.n + " · Intraday " + m.intra.n + " ⭐ call(s)" }; }
+      try { const m = await eodSummary(); if (!m) return { skip: "after the market" }; await relayPush(); await botPing().catch(() => {}); return { skip: "day-end summary: F&O " + m.fno.n + " · Intraday " + m.intra.n + " ⭐ call(s)" }; }
       catch (e) { mzErrAdd("Day-end summary", String(e && e.message || e)); return { err: "day-end summary: " + String(e && e.message || e) }; }
     }
     if (!marketOpen() || hm < SCR_CFG.WINDOW[0] || hm > SCR_CFG.WINDOW[1]) return { skip: "outside " + SCR_CFG.WINDOW.join("–") };
