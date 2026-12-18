@@ -13,9 +13,10 @@ import java.util.Calendar;
  * Background Screener (F&O → Screener → Background scan): wakes ScrService for one scan at every
  * 15-minute slot from 09:30 to 14:45 IST on weekdays (exact alarm, so Android lets it start the
  * foreground service). Each alarm books the next slot; also booked again after the phone restarts.
+ * 18-Dec-2026: one more wake-up at 15:45 (EOD_MIN) - the day-end summary JPGs for the Moltrix Pulse / Moltrix Edge bots.
  */
 public class ScrAlarm extends BroadcastReceiver {
-    static final int FIRST_MIN = 9 * 60 + 30, LAST_MIN = 14 * 60 + 45, STEP_MIN = 15;
+    static final int FIRST_MIN = 9 * 60 + 30, LAST_MIN = 14 * 60 + 45, STEP_MIN = 15, EOD_MIN = 15 * 60 + 45;
 
     static boolean on(Context c) { return MoltrixActivity.prefs(c).getBoolean("scrBgOn", false); }
 
@@ -24,14 +25,15 @@ public class ScrAlarm extends BroadcastReceiver {
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    /** the next slot strictly after now (weekdays, 09:30 … 14:45 every 15 min) */
+    /** the next slot strictly after now (weekdays, 09:30 … 14:45 every 15 min, then 15:45) */
     static long next() {
         Calendar now = Calendar.getInstance(GammaService.IST);
         Calendar t = (Calendar) now.clone();
         t.set(Calendar.SECOND, 0); t.set(Calendar.MILLISECOND, 0);
         int m = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE) + 1;
         int slot = m <= FIRST_MIN ? FIRST_MIN : FIRST_MIN + ((m - FIRST_MIN + STEP_MIN - 1) / STEP_MIN) * STEP_MIN;
-        if (slot > LAST_MIN) { t.add(Calendar.DAY_OF_MONTH, 1); slot = FIRST_MIN; }
+        if (slot > LAST_MIN) slot = m <= EOD_MIN ? EOD_MIN : -1;
+        if (slot < 0) { t.add(Calendar.DAY_OF_MONTH, 1); slot = FIRST_MIN; }
         t.set(Calendar.HOUR_OF_DAY, slot / 60); t.set(Calendar.MINUTE, slot % 60);
         while (t.get(Calendar.DAY_OF_WEEK) == Calendar.SATURDAY || t.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY) {
             t.add(Calendar.DAY_OF_MONTH, 1); t.set(Calendar.HOUR_OF_DAY, FIRST_MIN / 60); t.set(Calendar.MINUTE, FIRST_MIN % 60);

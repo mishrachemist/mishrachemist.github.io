@@ -73,7 +73,8 @@
     // 18-Dec-2026: for F&O option calls ag = ⭐ Pick, so Moltrix Edge posts only the ⭐ Pick calls (2–4 a day at most)
     // 18-Dec-2026: Intraday share calls ag = ⭐ Intraday Pick (A-grade stopped working), so Moltrix Pulse posts only those
     const withAg = L => L.map(e => Object.assign({}, e, { ag: e.kind === "opt" ? !!e.pk : ipick(e) }));
-    const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: withAg(logLoad("fno")), intra: withAg(logLoad("intra")) } });
+    let sum = null; try { sum = JSON.parse(localStorage.getItem("callSumMeta") || "null"); } catch (e) {}
+    const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: withAg(logLoad("fno")), intra: withAg(logLoad("intra")) }, sum });
     const tok = await relayToken();
     const r = await fetch(RELAY_URL, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body });
     if (!r.ok) throw new Error("OneDrive HTTP " + r.status);
@@ -597,7 +598,7 @@
     }
     const last = B[B.length - 1];
     if (dayOver(e.day, m)) {
-      if (t1) { out.status = "T1"; out.r = 1; } else { out.status = "SQ OFF"; out.r = Math.round(s * (last.c - e.entry) / risk * 100) / 100; }
+      if (t1) { out.status = "T1"; out.r = 1; } else { out.status = "SQ OFF"; out.r = Math.round(s * (last.c - e.entry) / risk * 100) / 100; out.exit = last.c; }
     } else { out.status = t1 ? "ACTIVE · T1" : "ACTIVE"; out.r = null; }
     return out;
   }
@@ -665,6 +666,7 @@
     if (X.busy || !native()) return;
     X.busy = true; renderLog(w);
     try { if (w === "fno") { await logRefreshOptions(); logCloseOptions(); } else await logEvalStocks(); } finally { X.busy = false; renderLog(w); relayQueue(); }
+    if (istHM() >= SUM.AT) eodSummary().then(m => { if (m) relayQueue(); }, e => mzErrAdd("Day-end summary", String(e && e.message || e)));
     agWeekly().catch(() => {});
   }
   function stats(list) {
@@ -815,6 +817,103 @@
       `Checked on Yahoo 15-min candles - entry must be reached within ${PEND_CANDLES} candles (else EXPIRED, not counted); then SL / T1 / T2 in candle order; SL and a target in the same candle count as SL; open trades are squared off at ${MK.in.sq} (India) / ${MK.us.sq} ET (USA) (SQ OFF, result in R). A = A-grade call (India only). ` + end;
   }
   const logClear = w => { if (confirm("Clear the whole " + (w === "fno" ? "F&O" : "Intraday") + " log on this device?")) { logSave(w, []); renderLog(w); } };
+
+  // ================= day-end summary for Moltrix Pulse / Moltrix Edge (18-Dec-2026) =================
+  // After the market (from SUM.AT, the Android app wakes at 15:45): the day's ⭐ calls (the ones the bots posted) with entry, SL,
+  // T1 / T2, 1 lot, amount (price × lot, full value - not margin) and profit / loss on 1 lot from the call's result in the Log
+  // (T2 / T1 / SL level, square-off price) - brokerage, taxes and charges NOT included. Drawn as a JPG on the phone, saved in the
+  // OneDrive app folder (callsum_fno.jpg / callsum_intra.jpg); the Moltrix Calls script sends it to each bot. Once a day.
+  const SUM = { AT: "15:40", KEY: "callSumDone", META: "callSumMeta" };
+  const inSum = (w, e) => w === "fno" ? e.kind === "opt" && !!e.pk : e.kind === "stock" && ipick(e);
+  function sumRows(w, day) {
+    return logLoad(w).filter(e => e.day === day && inSum(w, e)).sort((a, b) => a.t - b.t).map(e => {
+      const s = e.kind === "opt" ? 1 : e.side === -1 ? -1 : 1, lot = e.lot > 0 ? e.lot : null, st = e.status;
+      const exit = st === "T2" ? e.t2 : st === "T1" ? e.t1 : st === "SL" ? e.sl
+        : st === "SQ OFF" ? (e.kind === "opt" ? e.lastP : e.exit != null ? e.exit : e.r != null ? e.entry + s * e.r * Math.abs(e.entry - e.sl) : null) : null;
+      const traded = st !== "EXPIRED";
+      return { e, s, lot, exit, traded, amt: traded && lot ? e.entry * lot : null,
+        pl: !traded ? 0 : lot && exit != null ? s * (exit - e.entry) * lot : null };
+    });
+  }
+  const inr = v => v == null || !isFinite(v) ? NF : (+v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function sumJpg(w, day, rows) {
+    const W = 1080, PAD = 28, RH = 84, TOP = 210, FOOT = 250, H = TOP + 56 + RH * rows.length + FOOT;
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const g = c.getContext("2d"), F = "Roboto, 'Noto Sans', Arial, sans-serif";
+    const txt = (t, x, y, sz, col, wt, al) => { g.font = (wt || "400") + " " + sz + "px " + F; g.fillStyle = col; g.textAlign = al || "left"; g.fillText(String(t), x, y); };
+    g.fillStyle = "#0e1a2b"; g.fillRect(0, 0, W, H);
+    g.fillStyle = "#16263d"; g.fillRect(0, 0, W, 170);
+    g.fillStyle = "#ff7a1a"; g.fillRect(0, 166, W, 4);
+    const fno = w === "fno", dd = day.split("-").reverse().join("-");
+    txt(fno ? "Moltrix Edge · F&O" : "Moltrix Pulse · Intraday", PAD, 70, 44, "#ffffff", "700");
+    txt("Day-end summary · " + dd + " · 1 lot each", PAD, 122, 28, "#b9c7dc");
+    // columns: x = right edge for numbers (left for the first two)
+    const C = [{ h: "#", x: PAD, al: "left" }, { h: fno ? "Option" : "Share", x: PAD + 44, al: "left" }, { h: fno ? "Buy" : "Entry", x: 470, al: "right" },
+      { h: "SL", x: 575, al: "right" }, { h: "T1 / T2", x: 690, al: "right" }, { h: "Lot", x: 770, al: "right" }, { h: "Amount", x: 905, al: "right" }, { h: "P / L", x: W - PAD, al: "right" }];
+    g.fillStyle = "#1d3150"; g.fillRect(0, TOP - 20, W, 56);
+    C.forEach(k => txt(k.h, k.x, TOP + 17, 24, "#9fb3cf", "700", k.al));
+    let y = TOP + 56, tAmt = 0, tPl = 0, win = 0, loss = 0, none = 0, unk = 0;
+    rows.forEach((r, i) => {
+      const e = r.e;
+      if (i % 2) { g.fillStyle = "#132238"; g.fillRect(0, y, W, RH); }
+      const y1 = y + 36, y2 = y + 68;
+      txt(i + 1, C[0].x, y1, 26, "#7f93b0");
+      txt(fno ? `${e.sym} ${e.strike} ${e.type}` : e.sym, C[1].x, y1, 27, "#ffffff", "700");
+      txt(fno ? `exp ${e.exp || NF} · ${istHM(new Date(e.t * 1000))}` : `${r.s === -1 ? "SELL" : "BUY"} · ${mSlot(MK.in, e.t)}`, C[1].x, y2, 21, r.s === -1 ? "#ff8a8a" : "#8fd19e");
+      txt(inr(e.entry), C[2].x, y1, 25, "#ffffff", "400", "right");
+      txt(inr(e.sl), C[3].x, y1, 25, "#ff8a8a", "400", "right");
+      txt(inr(e.t1), C[4].x, y1, 23, "#8fd19e", "400", "right"); txt(inr(e.t2), C[4].x, y2, 21, "#8fd19e", "400", "right");
+      const nf = (x, col) => { txt("NOT", x, y1 - 4, 18, col || "#b9c7dc", "700", "right"); txt("FOUND", x, y1 + 18, 18, col || "#b9c7dc", "700", "right"); };   // narrow columns
+      if (r.lot) txt(r.lot, C[5].x, y1, 25, "#ffffff", "400", "right"); else nf(C[5].x);
+      if (r.amt != null) txt(inr(r.amt), C[6].x, y1, 25, "#ffffff", "400", "right"); else if (r.traded) nf(C[6].x); else txt("-", C[6].x, y1, 25, "#ffffff", "400", "right");
+      const res = { T2: "T2 hit", T1: "T1 hit", SL: "SL hit", "SQ OFF": "Square-off", EXPIRED: "No entry", "NOT WATCHED": "Not watched" }[e.status] || String(e.status || NF);
+      const plc = r.pl == null ? "#b9c7dc" : r.pl > 0 ? "#4cd37b" : r.pl < 0 ? "#ff6b6b" : "#b9c7dc";
+      if (r.pl == null) txt(NF, C[7].x, y1, 20, "#b9c7dc", "700", "right"); else txt((r.pl > 0 ? "+" : "") + inr(r.pl), C[7].x, y1, 26, plc, "700", "right");
+      txt(res, C[7].x, y2, 21, "#9fb3cf", "400", "right");
+      if (!r.traded) none++; else if (r.pl == null) unk++; else { tPl += r.pl; if (r.amt != null) tAmt += r.amt; if (r.pl > 0) win++; else if (r.pl < 0) loss++; }
+      y += RH;
+    });
+    g.fillStyle = "#ff7a1a"; g.fillRect(0, y + 10, W, 3);
+    txt("Total amount (traded calls)", PAD, y + 62, 28, "#b9c7dc"); txt("₹ " + inr(tAmt), W - PAD, y + 62, 30, "#ffffff", "700", "right");
+    txt("Net profit / loss", PAD, y + 110, 30, "#ffffff", "700"); txt((tPl > 0 ? "+" : "") + "₹ " + inr(tPl), W - PAD, y + 110, 36, tPl > 0 ? "#4cd37b" : tPl < 0 ? "#ff6b6b" : "#ffffff", "700", "right");
+    txt(`Profit ${win} · Loss ${loss} · No entry ${none}${unk ? " · result NOT FOUND " + unk : ""}`, PAD, y + 152, 24, "#9fb3cf");
+    txt("Amount = price × 1 lot (full value, not margin). P / L excludes brokerage, taxes and all charges.", PAD, y + 194, 20, "#7f93b0");
+    txt("Educational only · not investment advice", PAD, y + 224, 20, "#7f93b0");
+    return { url: c.toDataURL("image/jpeg", 0.9), n: rows.length, pl: tPl };
+  }
+  async function putJpg(name, dataUrl) {
+    const b = atob(dataUrl.split(",")[1]), u8 = new Uint8Array(b.length);
+    for (let i = 0; i < b.length; i++) u8[i] = b.charCodeAt(i);
+    const tok = await relayToken();
+    const r = await fetch(`https://graph.microsoft.com/v1.0/me/drive/special/approot:/${name}:/content`, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "image/jpeg" }, body: u8 });
+    if (!r.ok) throw new Error("OneDrive HTTP " + r.status);
+  }
+  let sumBusy = false;
+  async function eodSummary(force) {
+    if (!native() || sumBusy) return null;
+    const day = istDate(), p = istParts();
+    if (!force && (p.weekday === "Sat" || p.weekday === "Sun" || istHM() < SUM.AT)) return null;
+    let done = ""; try { done = localStorage.getItem(SUM.KEY) || ""; } catch (e) {}
+    if (!force && done === day) return null;
+    sumBusy = true;
+    try {
+      logCloseOptions();
+      try { await logEvalStocks(); } catch (e) {}
+      const meta = { day, at: Date.now() };
+      for (const w of ["fno", "intra"]) {
+        const L = logLoad(w); let ch = false;   // calls logged before 18-Dec's update have no lot yet
+        for (const e of L.filter(e => e.day === day && inSum(w, e) && !(e.lot > 0))) { const l = await lotOf(e.sym).catch(() => null); if (l) { e.lot = l; ch = true; } }
+        if (ch) logSave(w, L);
+        const rows = sumRows(w, day);
+        if (!rows.length) { meta[w] = { day, n: 0 }; continue; }
+        const j = sumJpg(w, day, rows);
+        await putJpg(`callsum_${w}.jpg`, j.url);
+        meta[w] = { day, n: j.n, pl: Math.round(j.pl * 100) / 100 };
+      }
+      try { localStorage.setItem(SUM.META, JSON.stringify(meta)); localStorage.setItem(SUM.KEY, day); } catch (e) {}
+      return meta;
+    } finally { sumBusy = false; }
+  }
 
   // ================= SCREENERS =================
   // F&O: all F&O stocks → option calls only (BUY CE on the up side, BUY PE on the down side, ATM premium levels).
@@ -980,10 +1079,30 @@
   // 18-Dec-2026: an option losing more than PICK.THETA_MAX_PCT % of its premium a day (theta) is too costly to buy - then the next
   // expiry's ATM is taken. SL = the share's SL turned into premium with delta + gamma (kept between PICK.SL_MIN and PICK.SL_MAX % of
   // the premium); T1 / T2 = 1R / 2R. Fixed SL_PCT % only when NSE gives no IV (no Greeks) or the share has no SL.
+  // ---------- lot size (18-Dec-2026, for the bots' day-end summary) ----------
+  // Taken from NSE's own answers (any field named marketLot / lotSize / lot_size); kept for the month. Not found = NOT FOUND.
+  const LOT_KEY = "fnoLots";
+  const findLot = (o, d) => {
+    if (!o || typeof o !== "object" || d > 8) return null;
+    for (const k in o) { const v = o[k]; if (/^(marketlot|market_lot|lotsize|lot_size|mktlot)$/i.test(k) && num(v) > 0) return num(v); }
+    for (const k in o) { const v = o[k]; if (v && typeof v === "object") { const r = findLot(v, d + 1); if (r) return r; } }
+    return null;
+  };
+  const lotLoad = () => { const mon = istDate().slice(0, 7); let C = {}; try { C = JSON.parse(localStorage.getItem(LOT_KEY) || "{}") || {}; } catch (e) {} return C.mon === mon ? C : { mon, l: {} }; };
+  const lotKeep = (sym, lot) => { if (!(lot > 0)) return; const C = lotLoad(); C.l[sym] = lot; try { localStorage.setItem(LOT_KEY, JSON.stringify(C)); } catch (e) {} };
+  async function lotOf(sym) {
+    const C = lotLoad(); if (C.l[sym] > 0) return C.l[sym];
+    for (const path of ["/api/option-chain-contract-info?symbol=", "/api/quote-derivative?symbol="]) {
+      let lot = null; try { lot = findLot(await nse(path + encodeURIComponent(sym)), 0); } catch (e) {}
+      if (lot) { lotKeep(sym, lot); return lot; }
+    }
+    return null;
+  }
   async function expsOf(sym) {
     const day = istDate(); let c = expCache.get(sym);
     if (!c || c.day !== day) {
       const ci = await nse("/api/option-chain-contract-info?symbol=" + encodeURIComponent(sym));
+      lotKeep(sym, findLot(ci, 0));
       c = { day, exps: ((ci && ci.expiryDates) || []).filter(e => !expISO(e) || expISO(e) >= day) }; expCache.set(sym, c);
     }
     if (!c.exps.length) throw new Error("no expiry dates from NSE");
@@ -1127,7 +1246,10 @@
       S.list = out; S.at = Date.now(); renderScr(S);
       if (S.w !== "fno") {
         const go = out.filter(x => x.a && x.a.go === "now" && x.a.entry);
-        go.forEach(x => logAdd({ kind: "stock", mkt: C.mk, side: x.q.side, sym: x.q.symbol, t: x.a.t, entry: x.a.entry, sl: x.a.sl, t1: x.a.t1, t2: x.a.t2, score: x.a.score, ck: ckOf(x.a.chk), rsi: x.a.rsi, rv: x.a.rv, ch: x.q.ch, risk: x.a.riskPct }));
+        for (const x of go) {
+          const lot = C.mk === "in" && ipRow(S, x) ? await lotOf(x.q.symbol).catch(() => null) : null;   // ⭐ only: for the day-end summary
+          logAdd({ kind: "stock", mkt: C.mk, side: x.q.side, sym: x.q.symbol, t: x.a.t, entry: x.a.entry, sl: x.a.sl, t1: x.a.t1, t2: x.a.t2, score: x.a.score, ck: ckOf(x.a.chk), rsi: x.a.rsi, rv: x.a.rv, ch: x.q.ch, risk: x.a.riskPct, lot: lot || undefined });
+        }
         scrNotify(S, go);
         S.evalP = logEvalStocks().catch(() => {});
       } else {
@@ -1146,10 +1268,10 @@
         const ok = r => r.a && r.a.go === "now" && r.opt && r.opt.p && r.opt.sl;
         const live = want.filter(ok).concat((S.idx || []).filter(ok));
         live.forEach(r => { const old = L0.find(e => e.key === keyOf(r)); r.isPick = old ? !!old.pk : !!(r.pick && r.pick.ok); });
-        live.forEach(r => { const o = r.opt;
-          logAdd({ kind: "opt", src: "scr", sym: r.q.symbol, idx: r.q.idx || undefined, exp: o.exp, strike: o.k, type: o.type, t: Math.floor(Date.now() / 1000), entry: o.p, sl: o.sl, t1: o.t1, t2: o.t2,
+        for (const r of live) { const o = r.opt, lot = r.isPick ? await lotOf(r.q.symbol).catch(() => null) : null;
+          logAdd({ kind: "opt", src: "scr", sym: r.q.symbol, idx: r.q.idx || undefined, lot: lot || undefined, exp: o.exp, strike: o.k, type: o.type, t: Math.floor(Date.now() / 1000), entry: o.p, sl: o.sl, t1: o.t1, t2: o.t2,
             score: r.a.score, of: r.a.of, ck: ckOf(r.a.chk), rsi: r.a.rsi, rv: r.a.rv, ch: r.q.ch, dte: dte(o.exp),
-            pk: !!r.isPick, pc: r.pick ? ckOf(r.pick.chk) : null, iv: o.iv, hv: r.a.hv, dl: o.dl, gm: o.gm, th: o.th, thp: o.thp, lv: o.lv }); });
+            pk: !!r.isPick, pc: r.pick ? ckOf(r.pick.chk) : null, iv: o.iv, hv: r.a.hv, dl: o.dl, gm: o.gm, th: o.th, thp: o.thp, lv: o.lv }); }
         renderScr(S);
         scrNotify(S, live);
         S.evalP = logRefreshOptions().catch(() => {});
@@ -1173,6 +1295,11 @@
   async function bgScan() {
     try { await agWeekly(); } catch (e) {}
     const hm = istHM();
+    // 18-Dec-2026: the 15:45 wake-up (Android app) makes the day-end summary JPGs for Moltrix Pulse / Moltrix Edge
+    if (hm >= SUM.AT) {
+      try { const m = await eodSummary(); if (!m) return { skip: "after the market" }; await relayPush(); return { skip: "day-end summary: F&O " + m.fno.n + " · Intraday " + m.intra.n + " ⭐ call(s)" }; }
+      catch (e) { mzErrAdd("Day-end summary", String(e && e.message || e)); return { err: "day-end summary: " + String(e && e.message || e) }; }
+    }
     if (!marketOpen() || hm < SCR_CFG.WINDOW[0] || hm > SCR_CFG.WINDOW[1]) return { skip: "outside " + SCR_CFG.WINDOW.join("–") };
     let checked = 0, calls = 0; const errs = [], skips = [];
     for (const w of ["fno", "intra"]) {
@@ -1355,7 +1482,7 @@
     hide() { state.open = false; clearTimeout(state.timer); clearTimeout(SC.fno.timer); if (!ist.open) clearTimeout(relay.timer); const r = $("fnoRoot"); if (r) r.classList.add("hidden"); },
     refresh() { if (relayMode()) { relayLoad(true); return; } if (state.tab === "scr") scan(SC.fno); else if (state.tab === "log") logUpdate("fno"); else refresh(true); },
     bgScan,
-    _test: { optFor, idxPickChecks, agWeek, agWeekHtml, agWeekly, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad("fno"), logSave: L => logSave("fno", L), logEvalStock: evalStock, scr: SC.fno, intraScr: SC.intra,
+    _test: { optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, agWeek, agWeekHtml, agWeekly, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad("fno"), logSave: L => logSave("fno", L), logEvalStock: evalStock, scr: SC.fno, intraScr: SC.intra,
       intraScan: (bars, nb, side, mk) => intra(bars, nb, side, mk ? MK[mk] : MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); });

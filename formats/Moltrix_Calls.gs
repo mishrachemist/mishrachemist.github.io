@@ -5,6 +5,8 @@
  *  Moltrix Edge (F&O)       : A-grade F&O Screener option calls (BUY CE / PE) + T1 / T2 / SL / close updates
  *  Moltrix Orbit (Swing)    : stocks newly in the V5 PRO "V&T breakout screen" list with CAR Rating "Buy…" (alert only, no SL / target)
  *
+ *  18-Dec-2026: Pulse = ⭐ Pick Intraday calls, Edge = ⭐ Pick F&O calls (shares + indices); after the market (about 15:45) each
+ *  bot also gets a day-end summary JPG (made on the phone: callsum_intra.jpg / callsum_fno.jpg in the OneDrive app folder).
  *  Calls come from the phone: after every Moltrix scan the phone saves scr_relay.json in OneDrive (Moltrix app folder).
  *  This script reads it every 5 minutes (weekdays 09:10–16:30 IST). Nothing is written to OneDrive.
  *  Anyone can ask to join a bot (/start); the owner gets Approve / Reject buttons in that bot. Each bot is approved separately.
@@ -55,9 +57,9 @@ const ABOUT_SHORT = "Educational screener alerts only. Not SEBI registered. Not 
 const descOf = b => BOTS[b].name + " - " + BOTS[b].about + "\n\n⚠️ For educational purposes only. The owner is not SEBI registered. Calls are made by a screener and are not investment advice. Trading is risky - you can lose money. No fee, no paid service.\n\nAccess only after the owner approves. Press Start.";
 
 const BOTS = {
-  intra: { prop: "TG_INTRA", name: "Moltrix Pulse", about: "Intraday: A-grade calls on NSE shares with live updates." },
+  intra: { prop: "TG_INTRA", name: "Moltrix Pulse", about: "Intraday: ⭐ Pick calls on NSE shares with live updates and a day-end summary." },
   swing: { prop: "TG_SWING", name: "Moltrix Orbit", about: "Swing: new CAR Rating 'Buy' stocks of the V&T breakout screen." },
-  fno:   { prop: "TG_FNO",   name: "Moltrix Edge", about: "F&O: A-grade option calls (BUY CE / PE) with live updates." }
+  fno:   { prop: "TG_FNO",   name: "Moltrix Edge", about: "F&O: ⭐ Pick option calls (BUY CE / PE) with live updates and a day-end summary." }
 };
 
 const P = PropertiesService.getScriptProperties();
@@ -88,12 +90,17 @@ function say(b, chat, text, extra) {
   return tg(b, "sendMessage", Object.assign({ chat_id: chat, text, parse_mode: "HTML", disable_web_page_preview: true }, extra || {}));
 }
 
-// to the owner + every approved user of bot b (users: forward / save blocked)
-function broadcast(b, text) {
-  if (!tok(b)) return 0;
+// the owner + every approved user of bot b
+function recipients(b) {
   const U = users(b), own = owner();
   const ids = Object.keys(U).filter(id => U[id].s === "a" && id !== own);
   if (own && U[own] && U[own].s === "a") ids.unshift(own);
+  return ids;
+}
+// to the owner + every approved user of bot b (users: forward / save blocked)
+function broadcast(b, text) {
+  if (!tok(b)) return 0;
+  const U = users(b), own = owner(), ids = recipients(b);
   if (!ids.length) return 0;
   const url = "https://api.telegram.org/bot" + tok(b) + "/sendMessage";
   const reqs = ids.map(id => ({ url, method: "post", contentType: "application/json", muteHttpExceptions: true,
@@ -106,6 +113,17 @@ function broadcast(b, text) {
   });
   if (gone) saveUsers(b, U);
   return sent;
+}
+
+// a photo (JPG blob) to the owner + every approved user of bot b (18-Dec-2026, day-end summary)
+function broadcastPhoto(b, blob, caption) {
+  if (!tok(b)) return 0;
+  const own = owner(), ids = recipients(b);
+  if (!ids.length) return 0;
+  const url = "https://api.telegram.org/bot" + tok(b) + "/sendPhoto";
+  const res = UrlFetchApp.fetchAll(ids.map(id => ({ url, method: "post", muteHttpExceptions: true,
+    payload: { chat_id: id, photo: blob, caption, parse_mode: "HTML", protect_content: id !== own ? "true" : "false" } })));
+  return res.filter(r => r.getResponseCode() === 200).length;
 }
 
 // ================= setup (run once from the editor) =================
@@ -365,6 +383,7 @@ function relayCalls() {
   if (r.getResponseCode() === 404) return;
   if (r.getResponseCode() !== 200) throw new Error("OneDrive HTTP " + r.getResponseCode());
   const j = JSON.parse(r.getContentText());
+  try { sendSummaries(j); } catch (e) { problem("Day-end summary could not be sent: " + e.message); }
   if (!j || !j.logs || Number(pGet("RELAY_T", 0)) === j.t) return;
   const today = ist().date;
   [["intra", "intra"], ["fno", "fno"]].forEach(([w, b]) => {
@@ -387,6 +406,24 @@ function relayCalls() {
     pSet("SENT_" + w, S);
   });
   pSet("RELAY_T", String(j.t));
+}
+
+// ================= day-end summary JPG (18-Dec-2026) =================
+// The phone makes it after the market (Android app wakes at 15:45) only on a day with ⭐ calls; sent once a day per bot.
+const SUM_URL = w => "https://graph.microsoft.com/v1.0/me/drive/special/approot:/callsum_" + w + ".jpg:/content";
+function sendSummaries(j) {
+  const S = (j && j.sum) || {}, today = ist().date;
+  [["intra", "intra"], ["fno", "fno"]].forEach(([w, b]) => {
+    const s = S[w];
+    if (!s || s.day !== today || !(s.n > 0) || !tok(b) || pGet("SUM_" + w, "") === today) return;
+    const r = UrlFetchApp.fetch(SUM_URL(w), { headers: { Authorization: "Bearer " + msToken() }, muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error(BOTS[b].name + " JPG: OneDrive HTTP " + r.getResponseCode());
+    const blob = r.getBlob().setContentType("image/jpeg").setName(w + "_summary_" + today + ".jpg");
+    const pl = Number(s.pl);
+    broadcastPhoto(b, blob, "📊 <b>" + esc(BOTS[b].name) + "</b> · day-end summary · " + esc(today.split("-").reverse().join("-")) +
+      "\n" + s.n + " call(s) · net " + (pl > 0 ? "+" : "") + "₹" + n2(pl) + " on 1 lot each (charges not included)" + FOOT);
+    pSet("SUM_" + w, today);
+  });
 }
 
 // ================= Swing: V5 PRO V&T breakout screen, CAR Rating "Buy…" =================
