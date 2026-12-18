@@ -389,9 +389,20 @@ function updateText(e, prev) {
   return null;
 }
 
+// 18-Dec-2026: OneDrive sometimes answers 429 / 5xx (busy) for a moment - try again twice before reporting it
+function graphGet(url) {
+  let r = null;
+  for (let i = 0; i < 3; i++) {
+    r = UrlFetchApp.fetch(url, { headers: { Authorization: "Bearer " + msToken() }, muteHttpExceptions: true });
+    const c = r.getResponseCode();
+    if (c !== 429 && c < 500) return r;
+    if (i < 2) Utilities.sleep(i ? 5000 : 2000);
+  }
+  return r;
+}
 function relayCalls() {
   if (!P.getProperty("MS_RT")) return;
-  const r = UrlFetchApp.fetch(RELAY_URL, { headers: { Authorization: "Bearer " + msToken() }, muteHttpExceptions: true });
+  const r = graphGet(RELAY_URL);
   if (r.getResponseCode() === 404) return;
   if (r.getResponseCode() !== 200) throw new Error("OneDrive HTTP " + r.getResponseCode());
   const j = JSON.parse(r.getContentText());
@@ -447,7 +458,7 @@ function sendSummaries(j) {
   [["intra", "intra"], ["fno", "fno"]].forEach(([w, b]) => {
     const s = S[w];
     if (!s || s.day !== today || !(s.n > 0) || !tok(b) || pGet("SUM_" + w, "") === today) return;
-    const r = UrlFetchApp.fetch(SUM_URL(w), { headers: { Authorization: "Bearer " + msToken() }, muteHttpExceptions: true });
+    const r = graphGet(SUM_URL(w));
     if (r.getResponseCode() !== 200) throw new Error(BOTS[b].name + " JPG: OneDrive HTTP " + r.getResponseCode());
     const blob = r.getBlob().setContentType("image/jpeg").setName(w + "_summary_" + today + ".jpg");
     const pl = Number(s.pl);
