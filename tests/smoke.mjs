@@ -169,12 +169,12 @@ const NATIVE_MOCK = (today) => {
   if ((gk.idx.match(/\|/g) || []).length !== 3 || /NIFTY:(undefined|null)/.test(gk.idx)) fails.push("B: screener indices " + gk.idx);
   console.log("B app: screener Greeks", JSON.stringify(gk));
   // 18-Dec-2026: day-end summary JPG for the bots (made from today's ⭐ calls in the Log)
-  const sj = await p.evaluate(() => { const T = mzFno._test, d = "2026-11-20", t = Date.parse("2026-11-20T05:00:00Z") / 1000;
+  const sj = await p.evaluate(async () => { const T = mzFno._test, d = "2026-11-20", t = Date.parse("2026-11-20T05:00:00Z") / 1000;
     const rows = T.sumRows("fno", d).concat([
       { e: { kind: "opt", sym: "RELIANCE", strike: 1500, type: "CE", exp: "25-Nov-2026", t, entry: 32.5, sl: 26, t1: 39, t2: 45.5, status: "T2" }, s: 1, lot: 500, exit: 45.5, traded: true, amt: 16250, pl: 6500 },
       { e: { kind: "opt", sym: "NIFTY", strike: 25600, type: "PE", exp: "24-Nov-2026", t, entry: 120, sl: 98, t1: 142, t2: 164, status: "SL" }, s: 1, lot: 75, exit: 98, traded: true, amt: 9000, pl: -1650 },
       { e: { kind: "opt", sym: "INFY", strike: 1600, type: "CE", exp: "25-Nov-2026", t, entry: 21, sl: 17, t1: 25, t2: 29, status: "NOT WATCHED" }, s: 1, lot: null, exit: null, traded: true, amt: null, pl: null }]);
-    const j = T.sumJpg("fno", d, rows); return { n: j.n, pl: j.pl, jpg: j.url.startsWith("data:image/jpeg"), len: j.url.length, url: j.url }; });
+    const j = await T.sumJpg("fno", d, rows); return { n: j.n, pl: j.pl, jpg: j.url.startsWith("data:image/jpeg"), len: j.url.length, url: j.url }; });
   if (!sj.jpg || sj.n !== 3 || sj.pl !== 4850) fails.push("B: day-end summary JPG " + JSON.stringify({ n: sj.n, pl: sj.pl, jpg: sj.jpg }));
   if (process.env.SUM_OUT) fs.writeFileSync(process.env.SUM_OUT, Buffer.from(sj.url.split(",")[1], "base64"));
   console.log("B app: day-end summary JPG", sj.n, "rows, net", sj.pl, ",", Math.round(sj.len * 0.75 / 1024), "KB");

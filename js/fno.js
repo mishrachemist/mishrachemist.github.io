@@ -836,17 +836,25 @@
     });
   }
   const inr = v => v == null || !isFinite(v) ? NF : (+v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  function sumJpg(w, day, rows) {
-    const W = 1080, PAD = 28, RH = 84, TOP = 210, FOOT = 250, H = TOP + 56 + RH * rows.length + FOOT;
+  // 18-Dec-2026: the full Moltrix logo (icon + wordmark + Durgesh lying on it) in the header - img/moltrix-logo-full-white.svg
+  // (index.html's mzLogoSym as a file, since an <img> / canvas cannot use the page's SVG symbols; the background scan page has none)
+  const LOGO_SVG = "img/moltrix-logo-full-white.svg";
+  const loadImg = src => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+  async function sumJpg(w, day, rows) {
+    const logo = await loadImg(new URL(LOGO_SVG, location.href).href);
+    const W = 1080, PAD = 28, RH = 84, TOP = 300, FOOT = 250, H = TOP + 56 + RH * rows.length + FOOT;
     const c = document.createElement("canvas"); c.width = W; c.height = H;
     const g = c.getContext("2d"), F = "Roboto, 'Noto Sans', Arial, sans-serif";
     const txt = (t, x, y, sz, col, wt, al) => { g.font = (wt || "400") + " " + sz + "px " + F; g.fillStyle = col; g.textAlign = al || "left"; g.fillText(String(t), x, y); };
     g.fillStyle = "#0e1a2b"; g.fillRect(0, 0, W, H);
-    g.fillStyle = "#16263d"; g.fillRect(0, 0, W, 170);
-    g.fillStyle = "#ff7a1a"; g.fillRect(0, 166, W, 4);
+    g.fillStyle = "#16263d"; g.fillRect(0, 0, W, 260);
+    g.fillStyle = "#ff7a1a"; g.fillRect(0, 256, W, 4);
     const fno = w === "fno", dd = day.split("-").reverse().join("-");
-    txt(fno ? "Moltrix Edge · F&O" : "Moltrix Pulse · Intraday", PAD, 70, 44, "#ffffff", "700");
-    txt("Day-end summary · " + dd + " · 1 lot each", PAD, 122, 28, "#b9c7dc");
+    if (logo) { const lw = 500, lh = lw * 335 / 747.1; g.drawImage(logo, PAD - 6, 128 - lh / 2, lw, lh); }
+    txt(fno ? "Moltrix Edge" : "Moltrix Pulse", W - PAD, 92, 44, "#ffffff", "700", "right");
+    txt(fno ? "F&O · option calls" : "Intraday · share calls", W - PAD, 138, 28, "#ff9a4d", "700", "right");
+    txt("Day-end summary", W - PAD, 186, 26, "#b9c7dc", "400", "right");
+    txt(dd + " · 1 lot each", W - PAD, 224, 26, "#b9c7dc", "400", "right");
     // columns: x = right edge for numbers (left for the first two)
     const C = [{ h: "#", x: PAD, al: "left" }, { h: fno ? "Option" : "Share", x: PAD + 44, al: "left" }, { h: fno ? "Buy" : "Entry", x: 470, al: "right" },
       { h: "SL", x: 575, al: "right" }, { h: "T1 / T2", x: 690, al: "right" }, { h: "Lot", x: 770, al: "right" }, { h: "Amount", x: 905, al: "right" }, { h: "P / L", x: W - PAD, al: "right" }];
@@ -906,7 +914,7 @@
         if (ch) logSave(w, L);
         const rows = sumRows(w, day);
         if (!rows.length) { meta[w] = { day, n: 0 }; continue; }
-        const j = sumJpg(w, day, rows);
+        const j = await sumJpg(w, day, rows);
         await putJpg(`callsum_${w}.jpg`, j.url);
         meta[w] = { day, n: j.n, pl: Math.round(j.pl * 100) / 100 };
       }
