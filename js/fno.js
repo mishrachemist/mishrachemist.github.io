@@ -580,15 +580,19 @@
     logSave(w, L);
   }
   const dayOver = (day, m) => { m = m || MK.in; const d = mDate(m); return day < d || (day === d && mHM(m) >= m.close); };
-  function evalStock(e, bars) {
-    const s = e.side === -1 ? -1 : 1, m = mkOf(e);
+  // 18-Dec-2026: bars may be 15-min or 1-min (live watch of ⭐ calls): the entry window is PEND_CANDLES × 15 min of time;
+  // the call is squared off from the market's square-off time (15:15 IST), not only after the close
+  const sqOver = (day, m) => dayOver(day, m) || (day === mDate(m) && mHM(m) >= m.sq);
+  function evalStock(e, bars, tf) {
+    tf = tf || 900;
+    const s = e.side === -1 ? -1 : 1, m = mkOf(e), pendEnd = e.t + PEND_CANDLES * 900;
     const B = bars.filter(b => mDay(m, b.t) === e.day && b.t >= e.t && mSlot(m, b.t) < m.sq);
     const risk = Math.abs(e.entry - e.sl), out = { status: "PENDING", r: null };
     const reach = (b, lv) => s > 0 ? b.h >= lv : b.l <= lv;          // price went to a level in the trade's direction
     const stop = b => s > 0 ? b.l <= e.sl : b.h >= e.sl;
     let i = 0, inAt = -1;
-    for (; i < B.length && i < PEND_CANDLES; i++) if (reach(B[i], e.entry)) { inAt = i; break; }
-    if (inAt < 0) { out.status = B.length >= PEND_CANDLES || dayOver(e.day, m) ? "EXPIRED" : "PENDING"; return out; }
+    for (; i < B.length && B[i].t < pendEnd; i++) if (reach(B[i], e.entry)) { inAt = i; break; }
+    if (inAt < 0) { out.status = (B.length && B[B.length - 1].t + tf >= pendEnd) || sqOver(e.day, m) ? "EXPIRED" : "PENDING"; return out; }
     let t1 = false;
     for (let j = inAt; j < B.length; j++) {
       const b = B[j];
@@ -597,19 +601,21 @@
       if (reach(b, e.t1)) t1 = true;
     }
     const last = B[B.length - 1];
-    if (dayOver(e.day, m)) {
+    if (sqOver(e.day, m)) {
       if (t1) { out.status = "T1"; out.r = 1; } else { out.status = "SQ OFF"; out.r = Math.round(s * (last.c - e.entry) / risk * 100) / 100; out.exit = last.c; }
     } else { out.status = t1 ? "ACTIVE · T1" : "ACTIVE"; out.r = null; }
     return out;
   }
-  async function logEvalStocks() {
-    const L = logLoad("intra"), open = L.filter(e => e.kind === "stock" && !e.final);
-    const ysym = e => e.sym + mkOf(e).sfx, syms = [...new Set(open.map(ysym))];
-    for (const ys of syms) {
-      const mine = open.filter(e => ysym(e) === ys), old = mine.some(e => Date.parse(e.day) < Date.now() - 4 * 86400000);
-      let bars = null; try { bars = await yahoo(ys, "15m", old ? "1mo" : "5d"); } catch (e) { bars = null; }
+  // 18-Dec-2026: today's ⭐ calls are checked on 1-minute candles (the live watch uses the same), all others on 15-min candles
+  async function logEvalStocks(onlyStar) {
+    const today = mDate(MK.in), star = e => e.mkt !== "us" && e.day === today && ipick(e);
+    const L = logLoad("intra"), open = L.filter(e => e.kind === "stock" && !e.final && (!onlyStar || star(e)));
+    const gk = e => e.sym + mkOf(e).sfx + (star(e) ? "|1m" : "|15m"), groups = [...new Set(open.map(gk))];
+    for (const g of groups) {
+      const [ys, tfk] = g.split("|"), mine = open.filter(e => gk(e) === g), old = mine.some(e => Date.parse(e.day) < Date.now() - 4 * 86400000);
+      let bars = null; try { bars = tfk === "1m" ? await yahoo(ys, "1m", "1d") : await yahoo(ys, "15m", old ? "1mo" : "5d"); } catch (e) { bars = null; }
       if (!bars) continue;
-      mine.forEach(e => { const r = evalStock(e, bars); Object.assign(e, r, { final: dayOver(e.day, mkOf(e)) && !/^(PENDING|ACTIVE)/.test(r.status) }); });
+      mine.forEach(e => { const r = evalStock(e, bars, tfk === "1m" ? 60 : 900); Object.assign(e, r, { final: dayOver(e.day, mkOf(e)) && !/^(PENDING|ACTIVE)/.test(r.status) }); });
     }
     // save into the log as it is NOW: the app and the background scan (same phone storage) may add calls while candles load
     const upd = new Map(open.map(e => [e.key, e])), L2 = logLoad("intra");
@@ -817,6 +823,46 @@
       `Checked on Yahoo 15-min candles - entry must be reached within ${PEND_CANDLES} candles (else EXPIRED, not counted); then SL / T1 / T2 in candle order; SL and a target in the same candle count as SL; open trades are squared off at ${MK.in.sq} (India) / ${MK.us.sq} ET (USA) (SQ OFF, result in R). A = A-grade call (India only). ` + end;
   }
   const logClear = w => { if (confirm("Clear the whole " + (w === "fno" ? "F&O" : "Intraday") + " log on this device?")) { logSave(w, []); renderLog(w); } };
+
+  // ================= live watch of the ⭐ calls (18-Dec-2026) =================
+  // While a ⭐ call of today is PENDING / ACTIVE, the Android app keeps its background page open and calls bgWatch() every minute:
+  // ⭐ options → their option chain (premium), ⭐ Intraday shares → 1-minute candles. On any change the calls go to OneDrive and
+  // the Moltrix Calls script is pinged, so Moltrix Pulse / Edge post entry / T1 / T2 / SL / square-off within about a minute.
+  const WATCH_UNTIL = "15:31";
+  const isStar = e => e.kind === "opt" ? !!e.pk : e.kind === "stock" && e.mkt !== "us" && ipick(e);
+  function watchList() {
+    if (!marketOpen() || istHM() >= WATCH_UNTIL) return [];
+    const d = istDate();
+    return logLoad("fno").concat(logLoad("intra")).filter(e => e.day === d && !e.final && isStar(e) && /^(PENDING|ACTIVE)/.test(e.status || ""));
+  }
+  let watchBusy = false;
+  async function bgWatch() {
+    const before = new Map(watchList().map(e => [e.key, e.status]));
+    if (!before.size || watchBusy) return { left: before.size, moved: 0 };
+    watchBusy = true;
+    try {
+      const pairs = new Map();
+      logLoad("fno").filter(e => before.has(e.key) && e.kind === "opt" && e.exp).forEach(e => pairs.set(e.sym + "\n" + e.exp, e));
+      for (const e of pairs.values()) { try { await chainOnly(e.sym, e.exp); } catch (x) {} }   // logWatchOptions updates the Log
+      if (logLoad("intra").some(e => before.has(e.key))) { try { await logEvalStocks(true); } catch (x) {} }
+      const moved = logLoad("fno").concat(logLoad("intra")).filter(e => before.has(e.key) && e.status !== before.get(e.key));
+      if (moved.length) { try { await relayPush(); await botPing(); } catch (x) { mzErrAdd("Live watch → bots", String(x && x.message || x)); } }
+      return { left: watchList().length, moved: moved.length, at: istHM() };
+    } finally { watchBusy = false; }
+  }
+  // the Moltrix Calls script's web app address + key: the script saves them in the OneDrive app folder (calls_ping.json)
+  async function botPing() {
+    if (!native()) return;
+    let P = null; try { P = JSON.parse(localStorage.getItem("callsPing") || "null"); } catch (e) {}
+    if (!P || !P.url || !P.key || Date.now() - (P.at || 0) > 6 * 3600000) {
+      const tok = await relayToken();
+      const r = await fetch("https://graph.microsoft.com/v1.0/me/drive/special/approot:/calls_ping.json:/content", { headers: { Authorization: "Bearer " + tok } });
+      if (!r.ok) return;   // the script has not saved it yet - the bots still read the file every 5 minutes
+      P = Object.assign(await r.json(), { at: Date.now() });
+      try { localStorage.setItem("callsPing", JSON.stringify(P)); } catch (e) {}
+    }
+    await fetch(P.url + "?ping=" + encodeURIComponent(P.key), { method: "POST", mode: "no-cors", body: "ping" });
+  }
 
   // ================= day-end summary for Moltrix Pulse / Moltrix Edge (18-Dec-2026) =================
   // After the market (from SUM.AT, the Android app wakes at 15:45): the day's ⭐ calls (the ones the bots posted) with entry, SL,
@@ -1335,7 +1381,7 @@
       await scan(S);
       // 18-Dec-2026: the new calls go to OneDrive right after each screener (was only after both + result checks), so the
       // Moltrix Pulse / Edge bots get them a few minutes sooner
-      relayPush().catch(e => mzErrAdd("Screener → website", String(e && e.message || e)));
+      relayPush().then(botPing).catch(e => mzErrAdd("Screener → website", String(e && e.message || e)));   // + ping: new calls to the bots at once
       if (S.evalP) await S.evalP;
       if (S.err) errs.push(name + ": " + S.err);
       checked += S.total;
@@ -1502,6 +1548,7 @@
   window.mzMkt = { native, nativeOld, relayToken, nse, nseText, yahoo, listOf, marketOpen };
 
   window.mzFno = {
+    bgWatch, watchCount: () => watchList().length,
     show() { const r = ensureRoot(); if (!r) return; state.open = true; r.classList.remove("hidden"); renderAll();
       if (relayMode()) { relayLoad(false); return; }
       if (!native()) return;

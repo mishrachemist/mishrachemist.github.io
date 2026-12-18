@@ -24,16 +24,26 @@
       if (!window.mzOb || !window.mzOb.bgScan) return Promise.resolve({ err: "code did not load" });
       return window.mzOb.bgScan().then(null, function (e) { return { err: String((e && e.message) || e) }; });
     };
-    var fno = new Promise(function (res) { o.onload = o.onerror = res; document.body.appendChild(o); })
-      .then(function () { return window.mzFno.bgScan(); });
-    fno.then(function (r) {
-      r = r || {};
-      return obRun().then(function (ob) {
-        var t = ob.err ? "Order Block ⚠️ " + ob.err : ob.skip ? "" : "Order Block " + ob.checked + " checked";
-        if (t) { if (r.err) r.err += " · " + t; else if (r.skip) r.skip += " · " + t; else if (ob.err) r.err = t; else r.ob = t; }
-        done(r);
-      });
-    }, function (e) { done({ err: String((e && e.message) || e) }); });
+    // 18-Dec-2026: one scan = F&O + Intraday screeners, then Order Block; r.watch = ⭐ calls of today still open (the Android app
+    // then keeps this page and calls mzWatch() every minute, and mzBgRun() again at the next 15-minute slot)
+    var run = function () {
+      return window.mzFno.bgScan().then(function (r) {
+        r = r || {};
+        return obRun().then(function (ob) {
+          var t = ob.err ? "Order Block ⚠️ " + ob.err : ob.skip ? "" : "Order Block " + ob.checked + " checked";
+          if (t) { if (r.err) r.err += " · " + t; else if (r.skip) r.skip += " · " + t; else if (ob.err) r.err = t; else r.ob = t; }
+          try { r.watch = window.mzFno.watchCount ? window.mzFno.watchCount() : 0; } catch (e) { r.watch = 0; }
+          done(r);
+        });
+      }, function (e) { done({ err: String((e && e.message) || e) }); });
+    };
+    window.mzBgRun = run;
+    window.mzWatch = function () {
+      var back = function (r) { try { if (MoltrixApp.watchDone) MoltrixApp.watchDone(JSON.stringify(r || {})); } catch (e) {} };
+      if (!window.mzFno || !window.mzFno.bgWatch) { back({ left: 0, err: "code did not load" }); return; }
+      window.mzFno.bgWatch().then(back, function (e) { back({ left: 1, err: String((e && e.message) || e) }); });
+    };
+    new Promise(function (res) { o.onload = o.onerror = res; document.body.appendChild(o); }).then(run);
   };
   s.onerror = function () { done({ err: "screener code did not load" }); };
   document.body.appendChild(s);

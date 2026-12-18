@@ -30,12 +30,19 @@ import org.json.JSONObject;
  * (js/fno.js): it adds every BUY to the signal log (same phone storage as the app) and sends the BUY
  * notification. NSE / Yahoo data come through MarketFetch, exactly as on the F&O screen. Stops when the
  * page reports it is done, or after 8 minutes.
+ * 18-Dec-2026 - live watch: when the scan reports ⭐ calls of today still open (watch > 0), the service stays on and
+ * calls the page's mzWatch() every minute (entry / T1 / T2 / SL / square-off go to the Telegram bots at once);
+ * at the next 15-minute alarm the same page scans again (mzBgRun). Ends when no ⭐ call is open, or at 15:35.
  */
 public class ScrService extends Service {
     static final String CH_RUN = "scr_run";
     static final int ID_RUN = 32;
     static final String PAGE = MoltrixActivity.HOME + "scr-bg.html";
     static volatile boolean running = false;
+    static final int WATCH_END_MIN = 15 * 60 + 35;
+    static final long WATCH_EVERY = 60_000L;
+    private boolean watching = false, scanning = false, watchWait = false;
+    private final Runnable scanGuard = () -> { scanning = false; if (watching) watchNext(); else finish("did not finish in 8 min"); };
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private WebView wv;
@@ -48,13 +55,35 @@ public class ScrService extends Service {
     }
     static void stop(Context c) { c.stopService(new Intent(c, ScrService.class)); }
 
-    private Notification ongoing() {
+    private Notification ongoing() { return ongoing("🔎 Screener", "Scanning F&O stocks…"); }
+    private Notification ongoing(String title, String text) {
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null && Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel(CH_RUN, "Screener scanning", NotificationManager.IMPORTANCE_LOW));
         return new NotificationCompat.Builder(this, CH_RUN).setSmallIcon(R.drawable.ic_stat_moltrix).setColor(Color.parseColor("#1F3864"))
-            .setContentTitle("🔎 Screener").setContentText("Scanning F&O stocks…").setOngoing(true).setOnlyAlertOnce(true)
+            .setContentTitle(title).setContentText(text).setOngoing(true).setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW).build();
     }
+    private void show(String title, String text) {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null) nm.notify(ID_RUN, ongoing(title, text));
+    }
+    private static int nowMin() { java.util.Calendar c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Kolkata")); return c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE); }
+    private void keepAwake() { if (wl != null) wl.acquire(10 * 60 * 1000L); }
+    /** next watch check in a minute (a check that gets no answer in 3 minutes does not stop the watch) */
+    private void watchNext() {
+        h.removeCallbacks(watchTick); h.removeCallbacks(watchLost);
+        if (nowMin() >= WATCH_END_MIN) { finish("live watch ended (market close)"); return; }
+        h.postDelayed(watchTick, WATCH_EVERY);
+    }
+    private final Runnable watchLost = () -> { watchWait = false; watchNext(); };
+    private final Runnable watchTick = () -> {
+        if (!watching || wv == null) return;
+        if (scanning) { watchNext(); return; }
+        keepAwake();
+        watchWait = true;
+        wv.evaluateJavascript("window.mzWatch&&window.mzWatch()", null);
+        h.postDelayed(watchLost, 3 * 60_000L);
+    };
 
     private void status(String s) {
         MoltrixActivity.prefs(this).edit().putString("scrStatus", GammaService.hm(System.currentTimeMillis()) + " · " + s).apply();
@@ -66,7 +95,14 @@ public class ScrService extends Service {
         Notification n = ongoing();
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID_RUN, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         else startForeground(ID_RUN, n);
-        if (running) return START_NOT_STICKY;
+        if (running) {   // 18-Dec-2026: the next 15-minute slot while the live watch is on: scan again in the same page
+            if (watching && !scanning && wv != null) {
+                scanning = true; keepAwake(); show("🔎 Screener", "Scanning F&O stocks… (live watch on)");
+                h.removeCallbacks(scanGuard); h.postDelayed(scanGuard, 8 * 60_000L);
+                wv.evaluateJavascript("window.mzBgRun&&window.mzBgRun()", null);
+            }
+            return START_NOT_STICKY;
+        }
         running = true;
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Moltrix:scr");
@@ -87,8 +123,9 @@ public class ScrService extends Service {
             }
         });
         status("scanning…");
+        scanning = true;
         wv.loadUrl(PAGE + "?t=" + System.currentTimeMillis());
-        h.postDelayed(() -> finish("did not finish in 8 min"), 8 * 60_000L);
+        h.postDelayed(scanGuard, 8 * 60_000L);
         return START_NOT_STICKY;
     }
 
@@ -101,23 +138,45 @@ public class ScrService extends Service {
         @JavascriptInterface public void notify(String title, String body) {
             MoltrixActivity.notifyNow(ScrService.this, "app", "Moltrix", (int) (System.currentTimeMillis() & 0xffffff), title, body, null);
         }
-        /** the scan is over: r = {checked, buy, skip, err} */
+        /** one live-watch check is over: r = {left, moved, at, err} */
+        @JavascriptInterface public void watchDone(String r) {
+            int left; String at, err;
+            try { JSONObject j = new JSONObject(r == null ? "{}" : r); left = j.optInt("left", 0); at = j.optString("at", ""); err = j.optString("err", ""); }
+            catch (Exception e) { left = 1; at = ""; err = "bad answer"; }
+            final int fl = left; final String fat = at, ferr = err;
+            h.post(() -> {
+                watchWait = false; h.removeCallbacks(watchLost);
+                if (!watching) return;
+                if (fl <= 0) { finish("live watch: no ⭐ call open"); return; }
+                show("👁 Live watch", fl + " ⭐ call(s) open" + (fat.isEmpty() ? "" : " · checked " + fat) + (ferr.isEmpty() ? "" : " · ⚠️ " + ferr));
+                watchNext();
+            });
+        }
+        /** the scan is over: r = {checked, buy, skip, err, watch} */
         @JavascriptInterface public void scrDone(String r) {
-            String s;
+            String s; int watch = 0;
             try {
                 JSONObject j = new JSONObject(r == null ? "{}" : r);
+                watch = j.optInt("watch", 0);
                 if (!j.optString("err", "").isEmpty()) s = "⚠️ " + j.optString("err");
                 else if (!j.optString("skip", "").isEmpty()) s = j.optString("skip");
                 else s = j.optInt("checked", 0) + " checked · " + j.optInt("buy", 0) + " BUY";
             } catch (Exception e) { s = "done"; }
-            final String fs = s;
-            h.post(() -> finish(fs));
+            final String fs = s; final int fw = watch;
+            h.post(() -> {
+                scanning = false; h.removeCallbacks(scanGuard);
+                if (fw > 0 && nowMin() < WATCH_END_MIN) {   // ⭐ calls open: stay on and watch them every minute
+                    watching = true; status(fs + " · live watch: " + fw + " ⭐");
+                    show("👁 Live watch", fw + " ⭐ call(s) open");
+                    keepAwake(); watchNext();
+                } else finish(fs);
+            });
         }
     }
 
     private void finish(String why) {
         if (!running) return;
-        running = false;
+        running = false; watching = false; scanning = false;
         status(why);
         stopSelf();
     }

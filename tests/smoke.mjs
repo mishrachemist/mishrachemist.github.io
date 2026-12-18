@@ -185,6 +185,18 @@ const NATIVE_MOCK = (today) => {
     const j = await T.sumJpg("intra", d, rows); return { n: j.n, pl: Math.round(j.pl * 100) / 100, url: j.url }; });
   if (si.n !== 3 || si.pl !== 1.47) fails.push("B: Intraday day-end summary JPG " + JSON.stringify({ n: si.n, pl: si.pl }));
   if (process.env.SUM_OUT) fs.writeFileSync(process.env.SUM_OUT.replace(/\.jpg$/, "_intra.jpg"), Buffer.from(si.url.split(",")[1], "base64"));
+  // 18-Dec-2026: evalStock on 1-minute candles (live watch of ⭐ calls): entry window = 3 × 15 min of time
+  const ev1 = await p.evaluate(() => { const ev = mzFno._test.logEvalStock, t0 = Date.parse("2026-11-20T04:30:00Z") / 1000;   // 10:00 IST
+    const e = { kind: "stock", mkt: "in", side: 1, day: "2026-11-20", t: t0, entry: 101, sl: 99, t1: 103, t2: 105 };
+    const flat = n => Array.from({ length: n }, (_, i) => ({ t: t0 + i * 60, o: 100, h: 100.5, l: 99.6, c: 100 }));
+    const a = ev(e, flat(40), 60).status, b = ev(e, flat(46), 60).status;
+    const run = flat(10).concat([{ t: t0 + 600, o: 100, h: 101.2, l: 100, c: 101 }, { t: t0 + 660, o: 101, h: 103.1, l: 101, c: 103 }]);
+    const c = ev(e, run, 60).status, d = ev(e, run.concat([{ t: t0 + 720, o: 103, h: 103, l: 98.9, c: 99 }]), 60);
+    return [a, b, c, d.status, d.endAt]; });
+  if (ev1.join() !== "PENDING,EXPIRED,ACTIVE · T1,T1,10:12") fails.push("B: 1-minute evalStock " + ev1.join());
+  console.log("B app: 1-minute evalStock", ev1.join(" | "));
+  const wc = await p.evaluate(() => typeof mzFno.bgWatch === "function" && typeof mzFno.watchCount() === "number");
+  if (!wc) fails.push("B: live watch functions missing");
   const lt = await p.evaluate(() => [mzFno._test.findLot({ a: { b: [{ x: 1 }, { marketLot: "550" }] } }, 0), mzFno._test.findLot({ lotSize: 0 }, 0)]);
   if (lt[0] !== 550 || lt[1] !== null) fails.push("B: lot size from NSE answer " + JSON.stringify(lt));
   const wm = await p.evaluate(() => { const w = MoltrixApp.widgets.mkt; return w ? { n: w.idx.length, nifty: w.idx[0].pcr > 0, scr: !!w.scr } : null; });

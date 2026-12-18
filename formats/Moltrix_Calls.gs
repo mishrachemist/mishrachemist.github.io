@@ -8,7 +8,9 @@
  *  18-Dec-2026: Pulse = ⭐ Pick Intraday calls, Edge = ⭐ Pick F&O calls (shares + indices); after the market (about 15:45) each
  *  bot also gets a day-end summary JPG (made on the phone: callsum_intra.jpg / callsum_fno.jpg in the OneDrive app folder).
  *  Calls come from the phone: after every Moltrix scan the phone saves scr_relay.json in OneDrive (Moltrix app folder).
- *  This script reads it every 5 minutes (weekdays 09:10–16:30 IST). Nothing is written to OneDrive.
+ *  This script reads it every 5 minutes (weekdays 09:10–16:30 IST), and at once when the phone pings the web app (18-Dec-2026:
+ *  the phone watches the ⭐ calls every minute and pings on a new call or any entry / T1 / T2 / SL / square-off). The only file
+ *  written to OneDrive is calls_ping.json (this web app's address + the ping key, for the phone).
  *  Anyone can ask to join a bot (/start); the owner gets Approve / Reject buttons in that bot. Each bot is approved separately.
  *  Approved users cannot forward or save the calls (protect_content).
  *
@@ -158,6 +160,7 @@ function tick() {
     Object.keys(BOTS).forEach(b => { if (tok(b)) { try { pollBot(b); } catch (e) { Logger.log(b + ": " + e); } } });
     try { msPollLogin(); } catch (e) { Logger.log("login: " + e); }
     if (marketWindow()) { try { relayCalls(); } catch (e) { problem("Calls from the phone could not be read: " + e.message); } }
+    try { pingFile(); } catch (e) { Logger.log("ping file: " + e); }
     try { swingCheck(); } catch (e) { problem("Swing list could not be read: " + e.message); }
     try { fundDaily(); } catch (e) { problem("Fundamentals list could not be read: " + e.message); }
   } finally { lock.releaseLock(); }
@@ -184,6 +187,15 @@ function doPost(e) {
   const out = t => ContentService.createTextOutput(t);
   try {
     const q = (e && e.parameter) || {}, b = q.b, sec = String(pGet("HOOK_SECRET", ""));
+    // 18-Dec-2026: the phone's ping (?ping=KEY): read the calls file now instead of waiting for the 5-minute run
+    if (q.ping) {
+      const key = String(pGet("PING_KEY", ""));
+      if (!key || q.ping !== key) return out("no");
+      const lk = LockService.getScriptLock();
+      if (!lk.tryLock(25000)) return out("busy");
+      try { relayCalls(); } catch (x) { problem("Calls from the phone could not be read: " + x.message); } finally { lk.releaseLock(); }
+      return out("ok");
+    }
     if (!BOTS[b] || !sec || q.s !== sec || !e.postData) return out("no");
     const u = JSON.parse(e.postData.contents || "{}");
     if (u.update_id == null) return out("no");
@@ -367,7 +379,7 @@ function updateText(e, prev) {
   const st = e.status, at = e.endAt ? " · " + esc(e.endAt) : "", r = e.r != null ? " (" + (e.r >= 0 ? "+" : "") + e.r + "R)" : "";
   const head = "<b>" + esc(callTitle(e)) + "</b>";
   if (st === "ACTIVE" && prev === "PENDING") return "▶️ " + head + " · entry " + n2(e.entry) + " reached";
-  if (st === "ACTIVE · T1") return "🎯 " + head + " · T1 " + n2(e.t1) + " hit";
+  if (st === "ACTIVE · T1") return "🎯 " + head + " · T1 " + n2(e.t1) + " hit – book profit / move SL to entry (T2 " + n2(e.t2) + " next)";
   if (st === "T2") return "🎯🎯 " + head + " · T2 " + n2(e.t2) + " hit" + at + r;
   if (st === "T1") return "✅ " + head + " · closed after T1" + at + r;
   if (st === "SL") return "❌ " + head + " · SL " + n2(e.sl) + " hit" + at + r;
@@ -406,6 +418,22 @@ function relayCalls() {
     pSet("SENT_" + w, S);
   });
   pSet("RELAY_T", String(j.t));
+}
+
+// ================= phone ping (18-Dec-2026) =================
+// Saves this web app's address + a random key as calls_ping.json in the OneDrive app folder (once, and again if either changes);
+// the phone reads it and pings doPost (?ping=KEY) the moment a ⭐ call is new or changes.
+function pingFile() {
+  if (!P.getProperty("MS_RT")) return;
+  const url = ScriptApp.getService().getUrl();
+  if (!url) return;
+  let key = String(pGet("PING_KEY", ""));
+  if (!key) { key = "k" + Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, ""); pSet("PING_KEY", key); }   // "k": never read back as a number
+  if (String(pGet("PING_FILE", "")) === url + "|" + key) return;
+  const r = UrlFetchApp.fetch("https://graph.microsoft.com/v1.0/me/drive/special/approot:/calls_ping.json:/content", { method: "put",
+    contentType: "application/json", payload: JSON.stringify({ url, key }), headers: { Authorization: "Bearer " + msToken() }, muteHttpExceptions: true });
+  if (r.getResponseCode() < 300) pSet("PING_FILE", url + "|" + key);
+  else Logger.log("ping file: OneDrive HTTP " + r.getResponseCode());
 }
 
 // ================= day-end summary JPG (18-Dec-2026) =================
