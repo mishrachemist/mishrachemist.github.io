@@ -407,6 +407,7 @@ function relayCalls() {
   if (r.getResponseCode() !== 200) throw new Error("OneDrive HTTP " + r.getResponseCode());
   const j = JSON.parse(r.getContentText());
   try { sendSummaries(j); } catch (e) { problem("Day-end summary could not be sent: " + e.message); }
+  if (j && Array.isArray(j.holidays) && j.holidays.length) pSet("NSE_HOL", j.holidays);   // NSE trading holidays, read on the phone
   if (!j || !j.logs || Number(pGet("RELAY_T", 0)) === j.t) return;
   const today = ist().date;
   [["intra", "intra"], ["fno", "fno"]].forEach(([w, b]) => {
@@ -503,6 +504,8 @@ function fundDaily() {
   if (!tok("swing")) return;
   const n = ist(); if (n.hm < "09:15") return;
   if (pGet("FUND_SENT", "") === n.date) return;
+  // 18-Dec-2026 (user): no message on Saturday / Sunday or an NSE trading holiday (NSE's list comes from the phone)
+  if (n.dow >= 6 || (pGet("NSE_HOL", []) || []).indexOf(n.date) >= 0) return;
   const sh = SpreadsheetApp.openById(V5_ID).getSheetByName("ORBIT_FUND");
   if (!sh) { if (n.hm >= "10:30") throw new Error("sheet ORBIT_FUND not found in V5 PRO (run ORBIT_FUND_SETUP there)"); return; }
   const j = JSON.parse(String(sh.getRange("A1").getValue() || "{}"));

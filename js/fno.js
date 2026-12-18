@@ -74,10 +74,31 @@
     // 18-Dec-2026: Intraday share calls ag = ⭐ Intraday Pick (A-grade stopped working), so Moltrix Pulse posts only those
     const withAg = L => L.map(e => Object.assign({}, e, { ag: e.kind === "opt" ? !!e.pk : ipick(e) }));
     let sum = null; try { sum = JSON.parse(localStorage.getItem("callSumMeta") || "null"); } catch (e) {}
-    const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: withAg(logLoad("fno")), intra: withAg(logLoad("intra")) }, sum });
+    let holidays = null; try { holidays = await nseHolidays(); } catch (e) {}
+    const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: withAg(logLoad("fno")), intra: withAg(logLoad("intra")) }, sum, holidays });
     const tok = await relayToken();
     const r = await fetch(RELAY_URL, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body });
     if (!r.ok) throw new Error("OneDrive HTTP " + r.status);
+  }
+  // 18-Dec-2026: NSE trading holidays (NSE's own list, read on the phone once a week) - sent with the scan file, so the Moltrix
+  // Orbit bot skips its daily Fundamentals message on market holidays. null = NOT FOUND (then only weekends are skipped).
+  const HMON = { jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06", jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12" };
+  const hdISO = v => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(String(v || "").trim()); return m && HMON[m[2].toLowerCase()] ? `${m[3]}-${HMON[m[2].toLowerCase()]}-${m[1].padStart(2, "0")}` : null; };
+  async function nseHolidays() {
+    let C = null; try { C = JSON.parse(localStorage.getItem("nseHolidays") || "null"); } catch (e) {}
+    if (C && C.list && Date.now() - C.at < 7 * 86400000) return C.list;
+    if (!native()) return C ? C.list : null;
+    const j = await nse("/api/holiday-master?type=trading");
+    const out = new Set(), walk = (o, d) => {   // every "tradingDate" in NSE's answer (CM = equity market first)
+      if (!o || typeof o !== "object" || d > 6) return;
+      if (Array.isArray(o)) { o.forEach(x => walk(x, d + 1)); return; }
+      for (const k in o) { if (/^tradingdate$/i.test(k)) { const v = hdISO(o[k]); if (v) out.add(v); } else walk(o[k], d + 1); }
+    };
+    walk(j && (j.CM || j), 0);
+    if (!out.size) return C ? C.list : null;
+    const list = [...out].sort();
+    try { localStorage.setItem("nseHolidays", JSON.stringify({ at: Date.now(), list })); } catch (e) {}
+    return list;
   }
   let relayQ = 0;
   function relayQueue() {
@@ -1558,7 +1579,7 @@
     hide() { state.open = false; clearTimeout(state.timer); clearTimeout(SC.fno.timer); if (!ist.open) clearTimeout(relay.timer); const r = $("fnoRoot"); if (r) r.classList.add("hidden"); },
     refresh() { if (relayMode()) { relayLoad(true); return; } if (state.tab === "scr") scan(SC.fno); else if (state.tab === "log") logUpdate("fno"); else refresh(true); },
     bgScan,
-    _test: { optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, agWeek, agWeekHtml, agWeekly, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad("fno"), logSave: L => logSave("fno", L), logEvalStock: evalStock, scr: SC.fno, intraScr: SC.intra,
+    _test: { hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, agWeek, agWeekHtml, agWeekly, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad("fno"), logSave: L => logSave("fno", L), logEvalStock: evalStock, scr: SC.fno, intraScr: SC.intra,
       intraScan: (bars, nb, side, mk) => intra(bars, nb, side, mk ? MK[mk] : MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); });

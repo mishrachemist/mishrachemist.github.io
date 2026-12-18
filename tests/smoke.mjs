@@ -195,6 +195,8 @@ const NATIVE_MOCK = (today) => {
     return [a, b, c, d.status, d.endAt]; });
   if (ev1.join() !== "PENDING,EXPIRED,ACTIVE · T1,T1,10:12") fails.push("B: 1-minute evalStock " + ev1.join());
   console.log("B app: 1-minute evalStock", ev1.join(" | "));
+  const hd = await p.evaluate(() => [mzFno._test.hdISO("26-Jan-2027"), mzFno._test.hdISO("5-Mar-2027"), mzFno._test.hdISO("2027-01-26")]);
+  if (hd.join() !== "2027-01-26,2027-03-05,") fails.push("B: NSE holiday date " + JSON.stringify(hd));
   const wc = await p.evaluate(() => typeof mzFno.bgWatch === "function" && typeof mzFno.watchCount() === "number");
   if (!wc) fails.push("B: live watch functions missing");
   const lt = await p.evaluate(() => [mzFno._test.findLot({ a: { b: [{ x: 1 }, { marketLot: "550" }] } }, 0), mzFno._test.findLot({ lotSize: 0 }, 0)]);
