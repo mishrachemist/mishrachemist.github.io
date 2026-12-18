@@ -460,14 +460,16 @@ function sendSummaries(j) {
   const S = (j && j.sum) || {}, today = ist().date;
   [["intra", "intra"], ["fno", "fno"]].forEach(([w, b]) => {
     const s = S[w];
-    if (!s || s.day !== today || !(s.n > 0) || !tok(b) || pGet("SUM_" + w, "") === today) return;
+    // 18-Dec-2026: sent once per making - the phone's "📊 Send now" makes it again (new time "at"), which is sent again
+    const sk = today + "|" + (s.at || "");
+    if (!s || s.day !== today || !(s.n > 0) || !tok(b) || String(pGet("SUM_" + w, "")) === sk || (!s.at && pGet("SUM_" + w, "") === today)) return;
     const r = graphGet(SUM_URL(w));
     if (r.getResponseCode() !== 200) throw new Error(BOTS[b].name + " JPG: OneDrive HTTP " + r.getResponseCode());
     const blob = r.getBlob().setContentType("image/jpeg").setName(w + "_summary_" + today + ".jpg");
     const pl = Number(s.pl);
     broadcastPhoto(b, blob, "📊 <b>" + esc(BOTS[b].name) + "</b> · day-end summary · " + esc(today.split("-").reverse().join("-")) +
       "\n" + s.n + " call(s) · net " + (pl > 0 ? "+" : "") + (w === "fno" ? "₹" + n2(pl) + " on 1 lot each" : pl.toFixed(2) + " % (sum of calls)") + " · charges not included" + FOOT);
-    pSet("SUM_" + w, today);
+    pSet("SUM_" + w, sk);
   });
 }
 

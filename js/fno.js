@@ -1002,7 +1002,7 @@
         if (!rows.length) { meta[w] = { day, n: 0 }; continue; }
         const j = await sumJpg(w, day, rows);
         await putJpg(`callsum_${w}.jpg`, j.url);
-        meta[w] = { day, n: j.n, pl: Math.round(j.pl * 100) / 100 };
+        meta[w] = { day, n: j.n, pl: Math.round(j.pl * 100) / 100, at: meta.at };   // at: the bots send each making once
       }
       try { localStorage.setItem(SUM.META, JSON.stringify(meta)); localStorage.setItem(SUM.KEY, day); } catch (e) {}
       sumNote(`made: F&O ${meta.fno.n} · Intraday ${meta.intra.n} ⭐ call(s)${meta.fno.n || meta.intra.n ? " - sent to OneDrive" : " - no ⭐ call today, nothing to send"}`);
