@@ -1219,7 +1219,7 @@
   // a phone notification for every NEW A-grade call (USA: scored 10/10) - once per stock per day; every call still goes in the Log
   function scrNotify(S, calls) {
     // 18-Dec-2026: F&O → only ⭐ Pick calls (was every A-grade call)
-    calls = calls.filter(x => x.a && (S.w === "us" ? x.a.score >= SCR_CFG.NOTIFY_SCORE : S.w === "fno" ? x.isPick : ipRow(S, x)));
+    calls = calls.filter(x => x.a && (S.w === "us" ? x.a.score >= SCR_CFG.NOTIFY_SCORE : S.w === "fno" ? x.isPick : ipRow(S, x) && x.logPk));
     if (!calls.length || !(window.MoltrixApp && MoltrixApp.notify)) return;
     const key = S.w + "ScrNotified";
     let seen = {}; try { seen = JSON.parse(localStorage.getItem(key) || "{}"); } catch (e) {}
@@ -1271,6 +1271,10 @@
         for (const x of go) {
           logAdd({ kind: "stock", mkt: C.mk, side: x.q.side, sym: x.q.symbol, t: x.a.t, entry: x.a.entry, sl: x.a.sl, t1: x.a.t1, t2: x.a.t2, score: x.a.score, ck: ckOf(x.a.chk), rsi: x.a.rsi, rv: x.a.rv, ch: x.q.ch, risk: x.a.riskPct });
         }
+        // 18-Dec-2026: the Log keeps only a stock's FIRST call of the day, and Moltrix Pulse posts from the Log. A later ⭐ signal of a
+        // stock already logged (non-⭐) used to notify on the phone but never reach Pulse - now ⭐ = the logged call of the day is ⭐
+        const L1 = logLoad("intra");
+        go.forEach(x => { const e = L1.find(l => l.key === `${mDay(MK[C.mk], x.a.t)}|stock|${C.mk === "us" ? "us|" : ""}${x.q.symbol}`); x.logPk = !!(e && e.t === x.a.t && e.side === x.q.side && ipick(e)); });
         scrNotify(S, go);
         S.evalP = logEvalStocks().catch(() => {});
       } else {
@@ -1390,7 +1394,7 @@
           + (a.block ? `<div class="sWarn">⚠ ${dn ? "support" : "resistance"} ${f2(a.block)} before T1</div>` : "");
       }
       return `<div class="sCard"${fno ? ` data-scrsym="${esc(q.symbol)}"` : ""}><div class="sTop"><b>${esc(q.symbol)}</b><span>${q.lp.toFixed(2)} <small class="${q.ch >= 0 ? "fOk" : "fNo"}">${q.ch >= 0 ? "+" : ""}${q.ch.toFixed(2)} %</small></span>
-          <i class="${tagCls}">${esc(tag)} · ${a.score}/10${rowA(S, r) ? AG_BADGE : ""}${(fno && r.isPick) || ipRow(S, r) ? PK_BADGE : ""}</i></div>
+          <i class="${tagCls}">${esc(tag)} · ${a.score}/10${rowA(S, r) ? AG_BADGE : ""}${(fno && r.isPick) || (ipRow(S, r) && r.logPk !== false) ? PK_BADGE : ""}</i></div>
         <div class="sChips">${chips}</div>${lv}
         ${a.miss ? `<div class="sMiss">missing: ${esc(a.miss.join(", "))}</div>` : ""}</div>`;
     };
