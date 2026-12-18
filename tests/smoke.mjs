@@ -178,6 +178,13 @@ const NATIVE_MOCK = (today) => {
   if (!sj.jpg || sj.n !== 3 || sj.pl !== 4850) fails.push("B: day-end summary JPG " + JSON.stringify({ n: sj.n, pl: sj.pl, jpg: sj.jpg }));
   if (process.env.SUM_OUT) fs.writeFileSync(process.env.SUM_OUT, Buffer.from(sj.url.split(",")[1], "base64"));
   console.log("B app: day-end summary JPG", sj.n, "rows, net", sj.pl, ",", Math.round(sj.len * 0.75 / 1024), "KB");
+  const si = await p.evaluate(async () => { const T = mzFno._test, d = "2026-11-20", t = Date.parse("2026-11-20T05:00:00Z") / 1000;
+    const rows = [{ e: { kind: "stock", sym: "TATASTEEL", side: 1, t, entry: 150, sl: 148, t1: 152, t2: 154, status: "T2" }, s: 1, exit: 154, traded: true, pct: 2.6667 },
+      { e: { kind: "stock", sym: "HDFCBANK", side: -1, t, entry: 1000, sl: 1012, t1: 988, t2: 976, status: "SL" }, s: -1, exit: 1012, traded: true, pct: -1.2 },
+      { e: { kind: "stock", sym: "ITC", side: 1, t, entry: 400, sl: 396, t1: 404, t2: 408, status: "EXPIRED" }, s: 1, exit: null, traded: false, pct: 0 }];
+    const j = await T.sumJpg("intra", d, rows); return { n: j.n, pl: Math.round(j.pl * 100) / 100, url: j.url }; });
+  if (si.n !== 3 || si.pl !== 1.47) fails.push("B: Intraday day-end summary JPG " + JSON.stringify({ n: si.n, pl: si.pl }));
+  if (process.env.SUM_OUT) fs.writeFileSync(process.env.SUM_OUT.replace(/\.jpg$/, "_intra.jpg"), Buffer.from(si.url.split(",")[1], "base64"));
   const lt = await p.evaluate(() => [mzFno._test.findLot({ a: { b: [{ x: 1 }, { marketLot: "550" }] } }, 0), mzFno._test.findLot({ lotSize: 0 }, 0)]);
   if (lt[0] !== 550 || lt[1] !== null) fails.push("B: lot size from NSE answer " + JSON.stringify(lt));
   const wm = await p.evaluate(() => { const w = MoltrixApp.widgets.mkt; return w ? { n: w.idx.length, nifty: w.idx[0].pcr > 0, scr: !!w.scr } : null; });

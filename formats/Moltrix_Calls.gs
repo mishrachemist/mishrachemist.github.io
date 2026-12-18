@@ -421,7 +421,7 @@ function sendSummaries(j) {
     const blob = r.getBlob().setContentType("image/jpeg").setName(w + "_summary_" + today + ".jpg");
     const pl = Number(s.pl);
     broadcastPhoto(b, blob, "📊 <b>" + esc(BOTS[b].name) + "</b> · day-end summary · " + esc(today.split("-").reverse().join("-")) +
-      "\n" + s.n + " call(s) · net " + (pl > 0 ? "+" : "") + "₹" + n2(pl) + " on 1 lot each (charges not included)" + FOOT);
+      "\n" + s.n + " call(s) · net " + (pl > 0 ? "+" : "") + (w === "fno" ? "₹" + n2(pl) + " on 1 lot each" : pl.toFixed(2) + " % (sum of calls)") + " · charges not included" + FOOT);
     pSet("SUM_" + w, today);
   });
 }

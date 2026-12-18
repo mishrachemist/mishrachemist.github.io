@@ -820,7 +820,8 @@
 
   // ================= day-end summary for Moltrix Pulse / Moltrix Edge (18-Dec-2026) =================
   // After the market (from SUM.AT, the Android app wakes at 15:45): the day's ⭐ calls (the ones the bots posted) with entry, SL,
-  // T1 / T2, 1 lot, amount (price × lot, full value - not margin) and profit / loss on 1 lot from the call's result in the Log
+  // T1 / T2 and the result from the Log. F&O: 1 lot, amount (price × lot, full value - not margin) and profit / loss on 1 lot;
+  // Intraday (user, 18-Dec-2026): only profit / loss in % of the entry price (no lot, no amount). From the call's result in the Log
   // (T2 / T1 / SL level, square-off price) - brokerage, taxes and charges NOT included. Drawn as a JPG on the phone, saved in the
   // OneDrive app folder (callsum_fno.jpg / callsum_intra.jpg); the Moltrix Calls script sends it to each bot. Once a day.
   const SUM = { AT: "15:40", KEY: "callSumDone", META: "callSumMeta" };
@@ -832,7 +833,8 @@
         : st === "SQ OFF" ? (e.kind === "opt" ? e.lastP : e.exit != null ? e.exit : e.r != null ? e.entry + s * e.r * Math.abs(e.entry - e.sl) : null) : null;
       const traded = st !== "EXPIRED";
       return { e, s, lot, exit, traded, amt: traded && lot ? e.entry * lot : null,
-        pl: !traded ? 0 : lot && exit != null ? s * (exit - e.entry) * lot : null };
+        pl: !traded ? 0 : lot && exit != null ? s * (exit - e.entry) * lot : null,
+        pct: !traded ? 0 : exit != null && e.entry ? s * (exit - e.entry) / e.entry * 100 : null };
     });
   }
   const inr = v => v == null || !isFinite(v) ? NF : (+v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -854,10 +856,12 @@
     txt(fno ? "Moltrix Edge" : "Moltrix Pulse", W - PAD, 92, 44, "#ffffff", "700", "right");
     txt(fno ? "F&O · option calls" : "Intraday · share calls", W - PAD, 138, 28, "#ff9a4d", "700", "right");
     txt("Day-end summary", W - PAD, 186, 26, "#b9c7dc", "400", "right");
-    txt(dd + " · 1 lot each", W - PAD, 224, 26, "#b9c7dc", "400", "right");
+    txt(dd + (fno ? " · 1 lot each" : " · profit / loss in %"), W - PAD, 224, 26, "#b9c7dc", "400", "right");
     // columns: x = right edge for numbers (left for the first two)
-    const C = [{ h: "#", x: PAD, al: "left" }, { h: fno ? "Option" : "Share", x: PAD + 44, al: "left" }, { h: fno ? "Buy" : "Entry", x: 470, al: "right" },
-      { h: "SL", x: 575, al: "right" }, { h: "T1 / T2", x: 690, al: "right" }, { h: "Lot", x: 770, al: "right" }, { h: "Amount", x: 905, al: "right" }, { h: "P / L", x: W - PAD, al: "right" }];
+    const C = fno ? [{ h: "#", x: PAD, al: "left" }, { h: "Option", x: PAD + 44, al: "left" }, { h: "Buy", x: 470, al: "right" },
+      { h: "SL", x: 575, al: "right" }, { h: "T1 / T2", x: 690, al: "right" }, { h: "Lot", x: 770, al: "right" }, { h: "Amount", x: 905, al: "right" }, { h: "P / L", x: W - PAD, al: "right" }]
+      : [{ h: "#", x: PAD, al: "left" }, { h: "Share", x: PAD + 44, al: "left" }, { h: "Entry", x: 500, al: "right" },
+      { h: "SL", x: 630, al: "right" }, { h: "T1 / T2", x: 770, al: "right" }, { h: "Exit", x: 900, al: "right" }, { h: "P / L %", x: W - PAD, al: "right" }];
     g.fillStyle = "#1d3150"; g.fillRect(0, TOP - 20, W, 56);
     C.forEach(k => txt(k.h, k.x, TOP + 17, 24, "#9fb3cf", "700", k.al));
     let y = TOP + 56, tAmt = 0, tPl = 0, win = 0, loss = 0, none = 0, unk = 0;
@@ -872,20 +876,30 @@
       txt(inr(e.sl), C[3].x, y1, 25, "#ff8a8a", "400", "right");
       txt(inr(e.t1), C[4].x, y1, 23, "#8fd19e", "400", "right"); txt(inr(e.t2), C[4].x, y2, 21, "#8fd19e", "400", "right");
       const nf = (x, col) => { txt("NOT", x, y1 - 4, 18, col || "#b9c7dc", "700", "right"); txt("FOUND", x, y1 + 18, 18, col || "#b9c7dc", "700", "right"); };   // narrow columns
-      if (r.lot) txt(r.lot, C[5].x, y1, 25, "#ffffff", "400", "right"); else nf(C[5].x);
-      if (r.amt != null) txt(inr(r.amt), C[6].x, y1, 25, "#ffffff", "400", "right"); else if (r.traded) nf(C[6].x); else txt("-", C[6].x, y1, 25, "#ffffff", "400", "right");
       const res = { T2: "T2 hit", T1: "T1 hit", SL: "SL hit", "SQ OFF": "Square-off", EXPIRED: "No entry", "NOT WATCHED": "Not watched" }[e.status] || String(e.status || NF);
-      const plc = r.pl == null ? "#b9c7dc" : r.pl > 0 ? "#4cd37b" : r.pl < 0 ? "#ff6b6b" : "#b9c7dc";
-      if (r.pl == null) txt(NF, C[7].x, y1, 20, "#b9c7dc", "700", "right"); else txt((r.pl > 0 ? "+" : "") + inr(r.pl), C[7].x, y1, 26, plc, "700", "right");
-      txt(res, C[7].x, y2, 21, "#9fb3cf", "400", "right");
-      if (!r.traded) none++; else if (r.pl == null) unk++; else { tPl += r.pl; if (r.amt != null) tAmt += r.amt; if (r.pl > 0) win++; else if (r.pl < 0) loss++; }
+      const last = C[C.length - 1].x, v = fno ? r.pl : r.pct;
+      if (fno) {
+        if (r.lot) txt(r.lot, C[5].x, y1, 25, "#ffffff", "400", "right"); else nf(C[5].x);
+        if (r.amt != null) txt(inr(r.amt), C[6].x, y1, 25, "#ffffff", "400", "right"); else if (r.traded) nf(C[6].x); else txt("-", C[6].x, y1, 25, "#ffffff", "400", "right");
+      } else if (r.exit != null) txt(inr(r.exit), C[5].x, y1, 25, "#ffffff", "400", "right"); else if (r.traded) nf(C[5].x); else txt("-", C[5].x, y1, 25, "#ffffff", "400", "right");
+      const plc = v == null ? "#b9c7dc" : v > 0 ? "#4cd37b" : v < 0 ? "#ff6b6b" : "#b9c7dc";
+      if (v == null) txt(NF, last, y1, 20, "#b9c7dc", "700", "right"); else txt((v > 0 ? "+" : "") + (fno ? inr(v) : v.toFixed(2) + " %"), last, y1, 26, plc, "700", "right");
+      txt(res, last, y2, 21, "#9fb3cf", "400", "right");
+      if (!r.traded) none++; else if (v == null) unk++; else { tPl += v; if (r.amt != null) tAmt += r.amt; if (v > 0) win++; else if (v < 0) loss++; }
       y += RH;
     });
     g.fillStyle = "#ff7a1a"; g.fillRect(0, y + 10, W, 3);
-    txt("Total amount (traded calls)", PAD, y + 62, 28, "#b9c7dc"); txt("₹ " + inr(tAmt), W - PAD, y + 62, 30, "#ffffff", "700", "right");
-    txt("Net profit / loss", PAD, y + 110, 30, "#ffffff", "700"); txt((tPl > 0 ? "+" : "") + "₹ " + inr(tPl), W - PAD, y + 110, 36, tPl > 0 ? "#4cd37b" : tPl < 0 ? "#ff6b6b" : "#ffffff", "700", "right");
+    const plCol = tPl > 0 ? "#4cd37b" : tPl < 0 ? "#ff6b6b" : "#ffffff", nTr = win + loss + rows.filter(r => r.traded && (fno ? r.pl : r.pct) === 0).length;
+    if (fno) {
+      txt("Total amount (traded calls)", PAD, y + 62, 28, "#b9c7dc"); txt("₹ " + inr(tAmt), W - PAD, y + 62, 30, "#ffffff", "700", "right");
+      txt("Net profit / loss", PAD, y + 110, 30, "#ffffff", "700"); txt((tPl > 0 ? "+" : "") + "₹ " + inr(tPl), W - PAD, y + 110, 36, plCol, "700", "right");
+    } else {
+      txt("Average per traded call", PAD, y + 62, 28, "#b9c7dc"); txt(nTr ? ((tPl / nTr > 0 ? "+" : "") + (tPl / nTr).toFixed(2) + " %") : "-", W - PAD, y + 62, 30, "#ffffff", "700", "right");
+      txt("Net (sum of all calls)", PAD, y + 110, 30, "#ffffff", "700"); txt((tPl > 0 ? "+" : "") + tPl.toFixed(2) + " %", W - PAD, y + 110, 36, plCol, "700", "right");
+    }
     txt(`Profit ${win} · Loss ${loss} · No entry ${none}${unk ? " · result NOT FOUND " + unk : ""}`, PAD, y + 152, 24, "#9fb3cf");
-    txt("Amount = price × 1 lot (full value, not margin). P / L excludes brokerage, taxes and all charges.", PAD, y + 194, 20, "#7f93b0");
+    txt(fno ? "Amount = price × 1 lot (full value, not margin). P / L excludes brokerage, taxes and all charges."
+      : "P / L % = (exit − entry) ÷ entry × 100 (SELL: the other way). Excludes brokerage, taxes and all charges.", PAD, y + 194, 20, "#7f93b0");
     txt("Educational only · not investment advice", PAD, y + 224, 20, "#7f93b0");
     return { url: c.toDataURL("image/jpeg", 0.9), n: rows.length, pl: tPl };
   }
@@ -910,7 +924,7 @@
       const meta = { day, at: Date.now() };
       for (const w of ["fno", "intra"]) {
         const L = logLoad(w); let ch = false;   // calls logged before 18-Dec's update have no lot yet
-        for (const e of L.filter(e => e.day === day && inSum(w, e) && !(e.lot > 0))) { const l = await lotOf(e.sym).catch(() => null); if (l) { e.lot = l; ch = true; } }
+        if (w === "fno") for (const e of L.filter(e => e.day === day && inSum(w, e) && !(e.lot > 0))) { const l = await lotOf(e.sym).catch(() => null); if (l) { e.lot = l; ch = true; } }
         if (ch) logSave(w, L);
         const rows = sumRows(w, day);
         if (!rows.length) { meta[w] = { day, n: 0 }; continue; }
@@ -1255,8 +1269,7 @@
       if (S.w !== "fno") {
         const go = out.filter(x => x.a && x.a.go === "now" && x.a.entry);
         for (const x of go) {
-          const lot = C.mk === "in" && ipRow(S, x) ? await lotOf(x.q.symbol).catch(() => null) : null;   // ⭐ only: for the day-end summary
-          logAdd({ kind: "stock", mkt: C.mk, side: x.q.side, sym: x.q.symbol, t: x.a.t, entry: x.a.entry, sl: x.a.sl, t1: x.a.t1, t2: x.a.t2, score: x.a.score, ck: ckOf(x.a.chk), rsi: x.a.rsi, rv: x.a.rv, ch: x.q.ch, risk: x.a.riskPct, lot: lot || undefined });
+          logAdd({ kind: "stock", mkt: C.mk, side: x.q.side, sym: x.q.symbol, t: x.a.t, entry: x.a.entry, sl: x.a.sl, t1: x.a.t1, t2: x.a.t2, score: x.a.score, ck: ckOf(x.a.chk), rsi: x.a.rsi, rv: x.a.rv, ch: x.q.ch, risk: x.a.riskPct });
         }
         scrNotify(S, go);
         S.evalP = logEvalStocks().catch(() => {});
