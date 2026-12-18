@@ -1333,6 +1333,9 @@
       if (Date.now() - last < 10 * 60000) { skips.push(name + ": scanned in the app at " + istHM(new Date(last))); continue; }
       S.bg = true;
       await scan(S);
+      // 18-Dec-2026: the new calls go to OneDrive right after each screener (was only after both + result checks), so the
+      // Moltrix Pulse / Edge bots get them a few minutes sooner
+      relayPush().catch(e => mzErrAdd("Screener → website", String(e && e.message || e)));
       if (S.evalP) await S.evalP;
       if (S.err) errs.push(name + ": " + S.err);
       checked += S.total;
