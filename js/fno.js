@@ -533,6 +533,9 @@
   (function freshStart() {   // 03-Dec-2026 (the user's choice): both logs emptied once - the study starts with the new rules only
     try { if (localStorage.getItem("sigLogFresh") === "2026-12-03") return; logSave("fno", []); logSave("intra", []); localStorage.setItem("sigLogFresh", "2026-12-03"); } catch (e) {}
   })();
+  (function fnoFresh18Dec() {   // 18-Dec-2026 (the user's choice): F&O log - calls before 18-Dec-2026 (old rules, mostly SL) removed once
+    try { if (localStorage.getItem("fnoLogFresh") === "2026-12-18") return; logSave("fno", logLoad("fno").filter(e => e.day >= "2026-12-18")); localStorage.setItem("fnoLogFresh", "2026-12-18"); } catch (e) {}
+  })();
   const ckOf = chk => Object.fromEntries((chk || []).map(x => [x.k || x.name, x.ok === true ? 1 : x.ok === false ? 0 : null]));   // what each check said, for the 📊 Study
   // ---------- A-grade (09-Dec-2026, from the study of the 03–09 Dec logs) ----------
   // Every call is still made and logged as before; A-grade only marks the calls that did best in that study, so the two can be
