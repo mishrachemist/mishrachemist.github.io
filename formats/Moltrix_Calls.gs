@@ -1,6 +1,6 @@
 /*
- *  20-Dec-2026: every call / update / Swing alert carries a "📈 Chart" button (Telegram Mini App tg-chart.html; candles via doGet).
  * Moltrix Calls — 3 Telegram bots: Moltrix Pulse (Intraday), Moltrix Orbit (Swing), Moltrix Edge (F&O)  (17-Dec-2026)
+ *  20-Dec-2026: every call / update / Swing alert carries a "📈 Chart" button (Telegram Mini App tg-chart.html; candles via doGet).
  *
  *  Moltrix Pulse (Intraday) : A-grade Intraday (India) calls of the Moltrix screener + Entry / T1 / T2 / SL / Square-off updates
  *  Moltrix Edge (F&O)       : A-grade F&O Screener option calls (BUY CE / PE) + T1 / T2 / SL / close updates
