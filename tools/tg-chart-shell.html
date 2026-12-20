@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<title>Moltrix chart</title>
+<!-- 20-Dec-2026: the "📈 Chart" button of the Moltrix Telegram bots (Pulse / Edge / Orbit) opens this page inside Telegram.
+     Made by tools/tg-chart-build.py from the V5 dashboards' chart popup (same indicators, timeframes and drawing tools).
+     Candles come from the Moltrix Calls web app (doGet), which answers only for approved users of the bot. -->
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--mute:#94a3b8}
+html,body{margin:0;height:100%;background:#0b1220;color:#e5e9f2;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:13px;overscroll-behavior:none}
+.src{color:var(--mute);font-size:11px}
+#csOv{padding:0!important;background:#0b1220!important}
+#csCard{padding-bottom:20px!important;width:100%!important;height:100%!important;max-height:none!important;border-radius:0!important;border:0!important;box-shadow:none!important}
+#csWlB,#csTpB,#csRsr,#csWl{display:none!important}
+#tgMsg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;line-height:1.5;color:#cbd5e1}
+#tgNote{position:fixed;left:0;right:0;bottom:0;z-index:10000;padding:3px 8px 5px;font-size:10.5px;color:#64748b;text-align:center;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="tgMsg">Loading the chart…</div>
+<div id="tgNote">Educational only · not investment advice</div>
+<script>
+(function () {
+  const Q = new URLSearchParams(location.search), TG = window.Telegram && Telegram.WebApp;
+  try { if (TG) { TG.ready(); TG.expand(); if (TG.setHeaderColor) TG.setHeaderColor("#0f172a"); if (TG.setBackgroundColor) TG.setBackgroundColor("#0b1220"); } } catch (e) {}
+  const B = Q.get("b") || "", X = Q.get("x") || "", INIT = (TG && TG.initData) || "";
+  const API = /^[A-Za-z0-9_-]{20,}$/.test(X) ? "https://script.google.com/macros/s/" + X + "/exec" : "";
+  window.TGC = { B, API, INIT, sym: Q.get("s") || "", m: Q.get("m") === "us" ? "us" : "in", tf: Q.get("tf") || "",
+    lv: Q.get("lv") ? Q.get("lv").split(",").map(x => x === "" || isNaN(x) ? null : Number(x)) : null,
+    k: Number(Q.get("k")) || 0, ty: (Q.get("ty") || "").toUpperCase() };
+  /* the page helpers the chart code uses */
+  window.$ = id => document.getElementById(id);
+  window.lgEsc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  window.lg = () => "";
+  window.DASH2_KEY = "";
+  /* google.script.run → the Moltrix Calls web app; drawings stay on this phone (in Telegram) */
+  const call = (n, a, ok, fail) => {
+    if (n === "getChartData") {
+      if (!API || !INIT) { fail(new Error(INIT ? "chart address missing - open it again from the bot" : "open this chart from the Moltrix bot in Telegram")); return; }
+      const u = API + "?chart=1&b=" + encodeURIComponent(B) + "&s=" + encodeURIComponent(a[1]) + "&m=" + encodeURIComponent(a[2]) + "&tf=" + encodeURIComponent(a[3]) + "&a=" + encodeURIComponent(INIT);
+      fetch(u).then(r => r.json()).then(j => ok(j)).catch(e => fail(new Error("chart data not reachable (" + (e && e.message || e) + ")")));
+    } else if (n === "getChartDrawings") ok({ list: [], ro: true });
+    else fail(new Error("not in the Telegram chart"));
+  };
+  const chain = () => { let ok = () => {}, fail = () => {}; const p = new Proxy({}, { get(_, n) {
+    if (n === "withSuccessHandler") return f => { ok = f || ok; return p; };
+    if (n === "withFailureHandler") return f => { fail = f || fail; return p; };
+    if (n === "withUserObject") return () => p;
+    return (...a) => setTimeout(() => call(String(n), a, ok, fail), 0); } }); return p; };
+  window.google = { script: { run: new Proxy({}, { get(_, n) { return chain()[n]; } }) } };
+})();
+</script>
+<script>
+/*__CHART_CODE__*/
+</script>
+<script>
+(function () {
+  const C = window.TGC;
+  if (!C.sym) { $("tgMsg").textContent = "No share in this link - open the chart again from the bot."; return; }
+  $("tgMsg").remove();
+  /* the call's candle period (Pulse / Edge 15 min, Orbit daily); the user can change it on the chart */
+  if (C.tf && CS_TF.some(x => x[0] === C.tf)) CS.tf = C.tf;
+  /* option calls: the strike as a line on the underlying's chart */
+  if (C.k) { const orig = csDwAttach; window.csDwAttach = csDwAttach = function (o) { orig(o); try { o.s.createPriceLine({ price: C.k, color: C.ty === "PE" ? "#f87171" : "#34d399", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "Strike " + C.k + " " + C.ty }); } catch (e) {} }; }
+  /* ✕ closes the Telegram window */
+  const close = () => { try { if (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) { Telegram.WebApp.close(); return; } } catch (e) {} history.back(); };
+  window.csClose = close;
+  csOpen(C.sym, C.m, C.lv);
+  try { $("csX").onclick = close; } catch (e) {}
+})();
+</script>
+</body>
+</html>

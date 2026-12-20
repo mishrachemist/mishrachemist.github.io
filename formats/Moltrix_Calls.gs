@@ -1,4 +1,5 @@
 /*
+ *  20-Dec-2026: every call / update / Swing alert carries a "📈 Chart" button (Telegram Mini App tg-chart.html; candles via doGet).
  * Moltrix Calls — 3 Telegram bots: Moltrix Pulse (Intraday), Moltrix Orbit (Swing), Moltrix Edge (F&O)  (17-Dec-2026)
  *
  *  Moltrix Pulse (Intraday) : A-grade Intraday (India) calls of the Moltrix screener + Entry / T1 / T2 / SL / Square-off updates
@@ -100,13 +101,13 @@ function recipients(b) {
   return ids;
 }
 // to the owner + every approved user of bot b (users: forward / save blocked)
-function broadcast(b, text) {
+function broadcast(b, text, kb) {
   if (!tok(b)) return 0;
   const U = users(b), own = owner(), ids = recipients(b);
   if (!ids.length) return 0;
   const url = "https://api.telegram.org/bot" + tok(b) + "/sendMessage";
   const reqs = ids.map(id => ({ url, method: "post", contentType: "application/json", muteHttpExceptions: true,
-    payload: JSON.stringify({ chat_id: id, text, parse_mode: "HTML", disable_web_page_preview: true, protect_content: id !== own }) }));
+    payload: JSON.stringify(Object.assign({ chat_id: id, text, parse_mode: "HTML", disable_web_page_preview: true, protect_content: id !== own }, kb ? { reply_markup: kb } : {})) }));
   const res = UrlFetchApp.fetchAll(reqs);
   let sent = 0, gone = false;
   res.forEach((r, i) => {
@@ -419,13 +420,13 @@ function relayCalls() {
       const k = e.key, prev = S[k];
       if (prev === undefined) {
         S[k] = e.status;
-        if (!first && e.day === today && tok(b)) broadcast(b, newCallText(e));
+        if (!first && e.day === today && tok(b)) broadcast(b, newCallText(e), chartKb(b, [callChart(b, e)]));
         return;
       }
       if (prev === e.status) return;
       S[k] = e.status;
       const t = updateText(e, prev);
-      if (t && tok(b)) broadcast(b, t);
+      if (t && tok(b)) broadcast(b, t, chartKb(b, [callChart(b, e)]));
     });
     const keep = Utilities.formatDate(new Date(Date.now() - 4 * 86400000), "Asia/Kolkata", "yyyy-MM-dd");
     Object.keys(S).forEach(k => { if (k.slice(0, 10) < keep) delete S[k]; });
@@ -495,9 +496,10 @@ function swingCheck() {
     "\nCMP: " + n2(x.cmp) + "\nCAR Rating: " + esc(x.car) + "\nDiff from 200 DMA: " + (x.diff == null ? "NOT FOUND" : Number(x.diff).toFixed(2)) +
     "\nRSI D / W / M: " + [x.d, x.w, x.m].map(v => v == null ? "NOT FOUND" : Number(v).toFixed(1)).join(" / ");
   if (!fresh.length) return;
-  if (fresh.length <= 8) fresh.forEach(x => broadcast("swing", one(x) + "\n📅 Data: " + dd + FOOT));
+  const sw = x => ({ t: x.code, s: x.code, tf: "1d" });
+  if (fresh.length <= 8) fresh.forEach(x => broadcast("swing", one(x) + "\n📅 Data: " + dd + FOOT, chartKb("swing", [sw(x)])));
   else broadcast("swing", "📈 <b>" + fresh.length + " new Swing watch stocks</b> (CAR Rating Buy)\n📅 Data: " + dd + "\n\n" +
-    fresh.map(x => "• <b>" + esc(x.code) + "</b> " + n2(x.cmp) + " · " + esc(x.car) + (x.fo === "F&O" ? " · F&O" : "")).join("\n") + FOOT);
+    fresh.map(x => "• <b>" + esc(x.code) + "</b> " + n2(x.cmp) + " · " + esc(x.car) + (x.fo === "F&O" ? " · F&O" : "")).join("\n") + FOOT, chartKb("swing", fresh.map(sw)));
 }
 
 // ================= Orbit: daily Fundamentals list (17-Dec-2026) =================
@@ -517,7 +519,8 @@ function fundDaily() {
   const builtDay = ist(new Date(j.built)).date;
   if (builtDay !== n.date && n.hm < "10:30") return;          // wait for today's run
   pSet("FUND_SENT", n.date);
-  fundTexts(j, builtDay !== n.date).forEach(t => broadcast("swing", t));
+  const T = fundTexts(j, builtDay !== n.date), kb = chartKb("swing", j.list.filter(x => x && x.sym && !x.err).map(x => ({ t: x.sym, s: x.sym, tf: "1d" })));
+  T.forEach((t, i) => broadcast("swing", t, i === T.length - 1 ? kb : null));
 }
 function fundTexts(j, old) {
   const dd = esc(String(j.dataDate || "").replace(/\s*\|.*$/, "").replace(/^Data Date:\s*/i, "") || "NOT FOUND");
@@ -532,4 +535,103 @@ function fundTexts(j, old) {
   j.list.forEach((x, i) => { const l = "\n" + line(x, i); if ((cur + l + FOOT).length > 3900) { out.push(cur); cur = "🔬 <b>Fundamentals (contd.)</b>"; } cur += l; });
   out.push(cur + "\n" + FOOT);
   return out;
+}
+
+// ================= 📈 Chart button (20-Dec-2026) =================
+// Every call / update / Swing alert gets a "📈 Chart" button. It opens the Moltrix chart (the V5 dashboards' chart popup with
+// its indicators and drawing tools) inside Telegram as a Mini App: mishrachemist.github.io/tg-chart.html. The page asks doGet
+// below for the candles; doGet answers only when Telegram's signed launch data shows an approved user (or the owner) of that bot.
+// Option calls: the chart is the underlying share / index (no free premium candles), with the strike as a line.
+const CHART_PAGE = "https://mishrachemist.github.io/tg-chart.html";
+const CHART_IX = { NIFTY: "^NSEI", NIFTY50: "^NSEI", BANKNIFTY: "^NSEBANK", NIFTYBANK: "^NSEBANK", FINNIFTY: "NIFTY_FIN_SERVICE.NS", MIDCPNIFTY: "NIFTY_MID_SELECT.NS", SENSEX: "^BSESN" };
+function chartExecId() { const m = /\/s\/([A-Za-z0-9_-]+)\/exec$/.exec(String(pGet("WEBAPP_URL", ""))); return m ? m[1] : ""; }
+// one chart button: { t: button text, s: symbol (index → "@NIFTY"), tf, lv: [entry, sl, t1, t2], k: strike, ty: "CE" / "PE" }
+function chartUrl(b, o) {
+  const x = chartExecId(); if (!x || !o || !o.s) return "";
+  const q = { b, s: o.s, m: "in", tf: o.tf || "15m", x };
+  if (o.lv) q.lv = o.lv.map(v => v == null || isNaN(v) ? "" : String(Math.round(Number(v) * 100) / 100)).join(",");
+  if (o.k) { q.k = String(o.k); q.ty = String(o.ty || ""); }
+  return CHART_PAGE + "?" + Object.keys(q).map(k => k + "=" + encodeURIComponent(q[k])).join("&");
+}
+function callChart(b, e) {
+  const s = isOpt(e) ? (e.idx || CHART_IX[String(e.sym).toUpperCase()] ? "@" + e.sym : e.sym) : e.sym;
+  return isOpt(e) ? { t: "📈 Chart · " + e.sym, s, tf: "15m", k: e.strike, ty: e.type } : { t: "📈 Chart · " + e.sym, s, tf: "15m", lv: [e.entry, e.sl, e.t1, e.t2] };
+}
+// the buttons (Telegram: at most 100; here 3 a row, 60 at most); null when the web app address is not known
+function chartKb(b, list) {
+  const btn = list.slice(0, 60).map(o => { const u = chartUrl(b, o); return u ? { text: list.length > 1 ? o.t.replace(/^📈 Chart · /, "") : (o.t.indexOf("📈") === 0 ? o.t : "📈 Chart · " + o.t), web_app: { url: u } } : null; }).filter(Boolean);
+  if (!btn.length) return null;
+  const rows = []; for (let i = 0; i < btn.length; i += list.length > 1 ? 3 : 1) rows.push(btn.slice(i, i + (list.length > 1 ? 3 : 1)));
+  return { inline_keyboard: rows };
+}
+// Telegram Mini App launch data → the user's id, only if the data is signed by bot b and that user may use bot b
+function tgWho(b, initData) {
+  if (!BOTS[b] || !tok(b) || !initData) return "";
+  const pairs = String(initData).split("&").map(x => { const i = x.indexOf("="); return [decodeURIComponent(x.slice(0, i)), decodeURIComponent(x.slice(i + 1).replace(/\+/g, "%20"))]; });
+  const hash = (pairs.find(x => x[0] === "hash") || [])[1]; if (!hash) return "";
+  const hex = by => by.map(v => ((v + 256) % 256).toString(16).padStart(2, "0")).join("");
+  const secret = Utilities.computeHmacSha256Signature(tok(b), "WebAppData");
+  // every field but hash, sorted, "key=value" per line (tried with and without the newer "signature" field)
+  const ok = skip => { const dcs = pairs.filter(x => x[0] !== "hash" && x[0] !== skip).sort((a, c) => a[0] < c[0] ? -1 : a[0] > c[0] ? 1 : 0).map(x => x[0] + "=" + x[1]).join("\n");
+    return hex(Utilities.computeHmacSha256Signature(Utilities.newBlob(dcs).getBytes(), secret)) === String(hash).toLowerCase(); };
+  if (!ok("") && !(pairs.some(x => x[0] === "signature") && ok("signature"))) return "";
+  const ad = Number((pairs.find(x => x[0] === "auth_date") || [])[1] || 0);
+  if (!ad || Date.now() / 1000 - ad > 2 * 86400) return "";
+  let u = null; try { u = JSON.parse((pairs.find(x => x[0] === "user") || [])[1] || "null"); } catch (x) { u = null; }
+  const id = u && u.id ? String(u.id) : ""; if (!id) return "";
+  const U = users(b); return id === owner() || (U[id] && U[id].s === "a") ? id : "";
+}
+function doGet(e) {
+  const q = (e && e.parameter) || {}, out = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+  if (!q.chart) return out({ err: "no" });
+  try {
+    if (!tgWho(q.b, q.a)) return out({ err: "Open the chart from the Moltrix bot (only approved users)", sym: q.s, tf: q.tf });
+    return out(chartData(q.s, q.m, q.tf));
+  } catch (x) { return out({ err: String(x && x.message || x), sym: q.s, tf: q.tf }); }
+}
+// candles from Yahoo, same as the V5 dashboards' chart popup (3m / 10m / 2h / 3h / 4h made by merging smaller candles of a day)
+const CHART_TF = {
+  "1m": ["1m", "7d", 1], "2m": ["2m", "30d", 1], "3m": ["1m", "7d", 3], "5m": ["5m", "60d", 1], "10m": ["5m", "60d", 2],
+  "15m": ["15m", "60d", 1], "30m": ["30m", "60d", 1], "1h": ["60m", "1y", 1], "2h": ["60m", "2y", 2], "3h": ["60m", "2y", 3],
+  "4h": ["60m", "2y", 4], "1d": ["1d", "10y", 1], "1wk": ["1wk", "max", 1], "1mo": ["1mo", "max", 1]
+};
+function chartData(sym, m, tf) {
+  sym = String(sym || "").trim();
+  if (!sym || sym.length > 40 || !/^@?[A-Za-z0-9&.\-^=_ ]+$/.test(sym)) return { err: "bad symbol" };
+  const asked = sym;
+  if (sym.charAt(0) === "@") { const k = sym.slice(1).toUpperCase().replace(/[^A-Z0-9]/g, ""); sym = CHART_IX[k] || ""; if (!sym) return { err: "no Yahoo symbol for " + asked.slice(1), sym: asked, tf }; }
+  if (!CHART_TF[tf]) tf = "1d";
+  const T = CHART_TF[tf];
+  const ysym = /^[\^]|=|\.(NS|BO)$/.test(sym) ? sym : m === "us" ? sym.replace(/\./g, "-") : sym.replace(/\.NS$/i, "") + ".NS";
+  const ck = "CH2_" + ysym + "_" + tf, cache = CacheService.getScriptCache();
+  try { const hit = cache.get(ck); if (hit) { const o = JSON.parse(hit); o.sym = asked; return o; } } catch (x) {}
+  const H = { muteHttpExceptions: true, headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36" } };
+  let r = null, txt = "";
+  for (const host of ["query1", "query2"]) {
+    try { r = UrlFetchApp.fetch("https://" + host + ".finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(ysym) + "?interval=" + T[0] + "&range=" + T[1] + "&includePrePost=false", H); } catch (x) { r = null; }
+    if (r && r.getResponseCode() === 200) { txt = r.getContentText(); break; }
+  }
+  if (!txt) return { err: "Yahoo " + (r ? "HTTP " + r.getResponseCode() : "not reachable") + " for " + ysym, sym: asked, tf };
+  let x; try { x = JSON.parse(txt).chart.result[0]; } catch (y) { return { err: "no data for " + ysym, sym: asked, tf }; }
+  const q = (x.indicators && x.indicators.quote && x.indicators.quote[0]) || {}, ts = x.timestamp || [];
+  const rd = v => typeof v === "number" && isFinite(v) ? Math.round(v * 10000) / 10000 : null;
+  const gmt = (x.meta && x.meta.gmtoffset) || 0;
+  const o = { sym: asked, tf, ysym, name: (x.meta && (x.meta.longName || x.meta.shortName)) || "", gmtoff: gmt, intra: !/^1(d|wk|mo)$/.test(tf), t: [], o: [], h: [], l: [], c: [], v: [] };
+  const n = T[2], span = n * ({ "1m": 60, "5m": 300, "60m": 3600 }[T[0]] || 60);
+  let day = null, first = 0, bucket = -1;
+  ts.forEach((t, i) => {
+    const O = rd(q.open && q.open[i]), Hh = rd(q.high && q.high[i]), L = rd(q.low && q.low[i]), C = rd(q.close && q.close[i]), V = q.volume ? q.volume[i] || 0 : 0;
+    if (C === null || O === null || Hh === null || L === null) return;
+    if (n > 1) {
+      const d = Math.floor((t + gmt) / 86400);
+      if (d !== day) { day = d; first = t; bucket = -1; }
+      const bk = Math.floor((t - first) / span);
+      if (bk === bucket && o.t.length) { const j = o.t.length - 1; o.h[j] = Math.max(o.h[j], Hh); o.l[j] = Math.min(o.l[j], L); o.c[j] = C; o.v[j] += V; return; }
+      bucket = bk; t = first + bk * span;
+    }
+    o.t.push(t); o.o.push(O); o.h.push(Hh); o.l.push(L); o.c.push(C); o.v.push(V);
+  });
+  if (!o.t.length) return { err: "no candles for " + ysym, sym: asked, tf };
+  try { const st = JSON.stringify(o); if (st.length < 95000) cache.put(ck, st, o.intra ? 60 : 300); } catch (y) {}
+  return o;
 }
