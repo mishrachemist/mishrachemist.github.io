@@ -642,6 +642,7 @@
     const upd = new Map(open.map(e => [e.key, e])), L2 = logLoad("intra");
     logSave("intra", L2.map(e => upd.get(e.key) || e));
   }
+  const OPT_SQ = "15:15";
   function logWatchOptions(sym, ch) {
     const L = logLoad("fno"); let changed = false;
     L.filter(e => e.kind === "opt" && !e.final && e.sym === sym).forEach(e => {
@@ -652,6 +653,9 @@
       if (lp <= e.sl) { Object.assign(e, e.t1hit ? { status: "T1", r: 1 } : { status: "SL", r: -1 }, { final: true, endAt: istHM() }); }
       else if (lp >= e.t2) Object.assign(e, { status: "T2", r: 2, final: true, endAt: istHM() });
       else if (lp >= e.t1) { e.t1hit = true; e.status = "ACTIVE · T1"; }
+      // 21-Dec-2026 (user): option calls are squared off at 15:15 like Intraday (was only after the market), at this minute's premium -
+      // the live watch then sends the square-off to Moltrix Edge at once; T1 already hit → closed as T1 (+1R)
+      if (!e.final && istHM() >= OPT_SQ) Object.assign(e, e.t1hit ? { status: "T1", r: 1 } : { status: "SQ OFF", r: Math.round((lp - e.entry) / (e.entry - e.sl) * 100) / 100 }, { final: true, endAt: istHM() });
     });
     if (changed) logSave("fno", L);
   }
