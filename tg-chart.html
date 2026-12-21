@@ -167,7 +167,7 @@ function csOpen(sym, m, lv) {
   $("csTfs").style.display = "none";
   $("csTfs").innerHTML = grp.map(g => `<div class="csTg">${g[0]}</div>` + g[1].map(t => `<button class="csTf ${t[0] === CS.tf ? "on" : ""}" data-tf="${t[0]}">${tfName(t[0])}</button>`).join("")).join("");
   $("csTfs").querySelectorAll("button").forEach(b => b.onclick = () => { $("csTfs").style.display = "none"; if (b.dataset.tf === CS.tf) return; CS.tf = b.dataset.tf; csSave(); csOpen(CS.sym, CS.m, CS.lv); });
-  $("csMsg").textContent = "Loading candles…"; $("csFoot").textContent = "";
+  $("csMsg").textContent = "Loading candles…"; $("csFoot").textContent = ""; CS.liveAt = 0;
   csKill(); CS.d = null; CS.ix = null; CS.ixBusy = "";
   const want = [sym, CS.tf];
   csLib(() => google.script.run.withSuccessHandler(d => { if (d && !d.err && (d.sym !== want[0] || d.tf !== want[1])) return; csDraw(d); })
@@ -434,7 +434,7 @@ function csDraw(d, keepRange) {
   csLeg(N - 1, T, O, H, L, C, V);
   CS.charts.forEach(B => { if (B.get) B.lab.textContent = B.base + "  " + B.get(N - 1); });
   const tfn = (CS_TF.find(x => x[0] === d.tf) || [0, d.tf])[1];
-  $("csFoot").textContent = `${d.name ? d.name + " · " : ""}${tfn} · ${N} candles${legend.length ? " · " + legend.join(", ") : ""}${lv.length ? " · Entry / SL / T1 / T2 from the signal" : ""}${I.vwap && !intra ? " · VWAP shows on intraday timeframes only" : ""} · data: Yahoo Finance (${d.ysym})`;
+  $("csFoot").textContent = `${d.name ? d.name + " · " : ""}${tfn} · ${N} candles${legend.length ? " · " + legend.join(", ") : ""}${lv.length ? " · Entry / SL / T1 / T2 from the signal" : ""}${I.vwap && !intra ? " · VWAP shows on intraday timeframes only" : ""} · data: Yahoo Finance (${d.ysym})`; if (typeof csLiveMark === "function") csLiveMark();
 }
 /* ---- watchlists: stock name + today's % change; many named lists per market (NSE / US), saved in the sheet ---- */
 function csWlShow(on, remember) {
@@ -1087,13 +1087,13 @@ const n2handles = d => !/^(brush|hilite|atext)$/.test(d.k) && d.p.length <= 12;
 function csDwDrag(e, d, j) {
   const W = CS.dw, c = W.ctx, start = c.pt(e); if (!start) return;
   const orig = d.p.map(q => ({ t: q.t, v: q.v })), i0 = orig.map(q => c.t2i(q.t)), li0 = c.t2i(start.t);
-  let moved = false;
+  let moved = false; W.drag = 1;
   const mv = ev => { const p = c.pt(ev); if (!p) return; moved = true;
     if (d.k === "atext") { d.p = [{ t: Math.max(0, Math.min(0.97, orig[0].t + p.fx - start.fx)), v: Math.max(0.03, Math.min(0.97, orig[0].v + p.fy - start.fy)) }]; }
     else if (j >= 0) { d.p[j] = { t: p.t, v: p.v }; if ((d.k === "long" || d.k === "short") && j > 0) { const o = 3 - j; if (d.p[o]) d.p[o] = { t: p.t, v: d.p[o].v }; } }
     else { const dv = p.v - start.v, di = c.t2i(p.t) - li0; d.p = orig.map((q, k) => ({ t: Math.round(c.i2t(i0[k] + di)), v: q.v + dv })); }
     csDwRender(); };
-  const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); if (moved) csDwSave(); csDwRender(); csDwTree(); };
+  const up = () => { W.drag = 0; window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); if (moved) csDwSave(); csDwRender(); csDwTree(); };
   window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
   csDwRender(); csDwTree();
 }
@@ -1104,6 +1104,39 @@ document.addEventListener("keydown", e => {
   else if (e.key === "Enter" && W.tmp && csDwPts(W.tmp.k) === -1) { csDwMulti(); e.preventDefault(); }
   else if ((e.key === "Delete" || e.key === "Backspace") && W.sel >= 0) { W.list.splice(W.sel, 1); W.sel = -1; csDwSave(); csDwRender(); csDwTree(); e.preventDefault(); }
 }, true);
+/* ---- live chart (21-Dec-2026): while the market is open and the chart is on screen, the candles are read again every 30 s
+   (the server keeps intraday candles 60 s, daily 5 min, so a new or changed candle shows within about a minute); the view,
+   indicators and drawings stay as they are. Not tick-by-tick: Yahoo candles through Apps Script. ---- */
+const CS_LIVE_MS = 30000;
+function csMktOpen(m) {
+  try { const p = {}; new Intl.DateTimeFormat("en-GB", { timeZone: m === "us" ? "America/New_York" : "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(new Date()).forEach(x => { p[x.type] = x.value; });
+    if (p.weekday === "Sat" || p.weekday === "Sun") return false; const hm = p.hour + ":" + p.minute;
+    return m === "us" ? hm >= "09:30" && hm < "16:05" : hm >= "09:15" && hm < "15:35"; } catch (e) { return false; }
+}
+function csLiveMark() {
+  const f = $("csFoot"); if (!f || !CS.d) return; const old = f.querySelector(".csLive"); if (old) old.remove();
+  if (!csMktOpen(CS.m)) return;
+  const s = document.createElement("span"); s.className = "csLive"; const at = CS.liveAt ? new Date(CS.liveAt) : null;
+  s.innerHTML = ` · <b style="color:#22c55e">\u25cf Live</b> (every 30 s${at ? ", updated " + String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0") + ":" + String(at.getSeconds()).padStart(2, "0") : ""})`;
+  f.appendChild(s);
+}
+function csLiveTick() {
+  const ov = $("csOv"); if (!ov || ov.style.display === "none" || !CS.d || CS.d.err || document.hidden || CS.liveBusy) return;
+  const W = CS.dw || {}; if (W.tmp || W.drag || W.menu || document.querySelector(".csDtx")) return;   // never in the middle of a drawing
+  if (!csMktOpen(CS.m)) return;
+  const sym = CS.sym, tf = CS.tf, m = CS.m; CS.liveBusy = 1;
+  google.script.run.withSuccessHandler(d => {
+    CS.liveBusy = 0;
+    if (!d || d.err || CS.sym !== sym || CS.tf !== tf || d.tf !== tf || !CS.d || !Array.isArray(d.t) || !d.t.length) return;
+    const W2 = CS.dw || {}; if (W2.tmp || W2.drag || W2.menu || document.querySelector(".csDtx")) return;
+    const n0 = CS.d.t.length, add = d.t.length - n0; let r = null;
+    try { r = CS.charts[0] && CS.charts[0].chart.timeScale().getVisibleLogicalRange(); } catch (e) {}
+    if (r && add > 0 && r.to >= n0 - 2) r = { from: r.from + add, to: r.to + add };   // looking at the newest candles: keep looking at them
+    CS.liveAt = Date.now(); csDraw(d, r);
+  }).withFailureHandler(() => { CS.liveBusy = 0; }).getChartData(window.DASH2_KEY || "", sym, m, tf);
+}
+setInterval(csLiveTick, CS_LIVE_MS);
 /* ---- saved chart layouts (\u{1f4be}): indicators + their settings + colours + candle period, a list per person ---- */
 const csTfN = k => ({ "1d": "Daily", "1wk": "Weekly", "1mo": "Monthly" })[k] || (CS_TF.find(x => x[0] === k) || [0, k || ""])[1];
 function csTpl() {
