@@ -28,9 +28,16 @@ html,body{margin:0;height:100%;background:#0b1220;color:#e5e9f2;font-family:Inte
 (function () {
   const Q = new URLSearchParams(location.search), TG = window.Telegram && Telegram.WebApp;
   try { if (TG) { TG.ready(); TG.expand(); if (TG.setHeaderColor) TG.setHeaderColor("#0f172a"); if (TG.setBackgroundColor) TG.setBackgroundColor("#0b1220"); } } catch (e) {}
-  const B = Q.get("b") || "", X = Q.get("x") || "", INIT = (TG && TG.initData) || "";
+  /* 21-Dec-2026: opened from the 📈 link after a share name (t.me/<bot>?startapp=…): the call comes as base64url JSON */
+  let SP = null;
+  try { const sp = (TG && TG.initDataUnsafe && TG.initDataUnsafe.start_param) || Q.get("tgWebAppStartParam") || "";
+    if (sp) { let s = sp.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; SP = JSON.parse(decodeURIComponent(escape(atob(s)))); } } catch (e) { SP = null; }
+  const P = SP || {};
+  const B = P.b || Q.get("b") || "", X = P.x || Q.get("x") || "", INIT = (TG && TG.initData) || "";
   const API = /^[A-Za-z0-9_-]{20,}$/.test(X) ? "https://script.google.com/macros/s/" + X + "/exec" : "";
-  window.TGC = { B, API, INIT, sym: Q.get("s") || "", m: Q.get("m") === "us" ? "us" : "in", tf: Q.get("tf") || "",
+  window.TGC = SP ? { B, API, INIT, sym: String(P.s || ""), m: "in", tf: String(P.f || ""),
+      lv: Array.isArray(P.l) ? P.l.slice(0, 4).map(x => typeof x === "number" && isFinite(x) ? x : null) : null, k: Number(P.k) || 0, ty: String(P.y || "").toUpperCase() }
+    : { B, API, INIT, sym: Q.get("s") || "", m: Q.get("m") === "us" ? "us" : "in", tf: Q.get("tf") || "",
     lv: Q.get("lv") ? Q.get("lv").split(",").map(x => x === "" || isNaN(x) ? null : Number(x)) : null,
     k: Number(Q.get("k")) || 0, ty: (Q.get("ty") || "").toUpperCase() };
   /* the page helpers the chart code uses */

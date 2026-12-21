@@ -1,6 +1,7 @@
 /*
  * Moltrix Calls — 3 Telegram bots: Moltrix Pulse (Intraday), Moltrix Orbit (Swing), Moltrix Edge (F&O)  (17-Dec-2026)
- *  20-Dec-2026: every call / update / Swing alert carries a "📈 Chart" button (Telegram Mini App tg-chart.html; candles via doGet).
+ *  20-Dec-2026: every call / update / Swing alert carries a "📈 Chart" button (Telegram Mini App tg-chart.html; candles via doGet);
+ *  21-Dec-2026: a 📈 link after the share name instead, once the bot's Main Mini App is switched on in BotFather.
  *
  *  Moltrix Pulse (Intraday) : A-grade Intraday (India) calls of the Moltrix screener + Entry / T1 / T2 / SL / Square-off updates
  *  Moltrix Edge (F&O)       : A-grade F&O Screener option calls (BUY CE / PE) + T1 / T2 / SL / close updates
@@ -369,18 +370,19 @@ const isOpt = e => e.kind === "opt";
 function callTitle(e) {
   return isOpt(e) ? "BUY " + e.sym + " " + e.strike + " " + e.type : (e.side === -1 ? "SELL " : "BUY ") + e.sym;
 }
-function newCallText(e) {
-  if (isOpt(e)) return "📋 <b>" + esc(callTitle(e)) + "</b>" + (e.exp ? " · exp " + esc(e.exp) : "") +
+function newCallText(e, b) {
+  const ic = b ? chartIcon(b, callChart(b, e)) : "";
+  if (isOpt(e)) return "📋 <b>" + esc(callTitle(e)) + "</b>" + ic + (e.exp ? " · exp " + esc(e.exp) : "") +
     "\nPremium: " + n2(e.entry) + "\nSL: " + n2(e.sl) + "\nT1: " + n2(e.t1) + " · T2: " + n2(e.t2) +
     "\n🕒 " + hmOfUnix(e.t) + " IST" + FOOT;
-  return (e.side === -1 ? "🔻" : "⚡") + " <b>" + esc(callTitle(e)) + "</b> · Intraday" +
+  return (e.side === -1 ? "🔻" : "⚡") + " <b>" + esc(callTitle(e)) + "</b>" + ic + " · Intraday" +
     "\nEntry: " + n2(e.entry) + "\nSL: " + n2(e.sl) + "\nT1: " + n2(e.t1) + " · T2: " + n2(e.t2) +
     "\n🕒 " + hmOfUnix(e.t) + " IST · square-off 15:15" + FOOT;
 }
 // what each new status means; null = no message
-function updateText(e, prev) {
+function updateText(e, prev, b) {
   const st = e.status, at = e.endAt ? " · " + esc(e.endAt) : "", r = e.r != null ? " (" + (e.r >= 0 ? "+" : "") + e.r + "R)" : "";
-  const head = "<b>" + esc(callTitle(e)) + "</b>";
+  const head = "<b>" + esc(callTitle(e)) + "</b>" + (b ? chartIcon(b, callChart(b, e)) : "");
   if (st === "ACTIVE" && prev === "PENDING") return "▶️ " + head + " · entry " + n2(e.entry) + " reached";
   if (st === "ACTIVE · T1") return "🎯 " + head + " · T1 " + n2(e.t1) + " hit – book profit / move SL to entry (T2 " + n2(e.t2) + " next)";
   if (st === "T2") return "🎯🎯 " + head + " · T2 " + n2(e.t2) + " hit" + at + r;
@@ -420,13 +422,13 @@ function relayCalls() {
       const k = e.key, prev = S[k];
       if (prev === undefined) {
         S[k] = e.status;
-        if (!first && e.day === today && tok(b)) broadcast(b, newCallText(e), chartKb(b, [callChart(b, e)]));
+        if (!first && e.day === today && tok(b)) broadcast(b, newCallText(e, b), chartBtn(b, [callChart(b, e)]));
         return;
       }
       if (prev === e.status) return;
       S[k] = e.status;
-      const t = updateText(e, prev);
-      if (t && tok(b)) broadcast(b, t, chartKb(b, [callChart(b, e)]));
+      const t = updateText(e, prev, b);
+      if (t && tok(b)) broadcast(b, t, chartBtn(b, [callChart(b, e)]));
     });
     const keep = Utilities.formatDate(new Date(Date.now() - 4 * 86400000), "Asia/Kolkata", "yyyy-MM-dd");
     Object.keys(S).forEach(k => { if (k.slice(0, 10) < keep) delete S[k]; });
@@ -492,14 +494,14 @@ function swingCheck() {
   if (!before) return;                                                       // first read: nothing old is posted
   const fresh = buy.filter(x => before.indexOf(x.code) < 0);
   const dd = esc(String(j.dataDate || j.date).replace(/\s*\|.*$/, "").replace(/^Data Date:\s*/i, ""));
-  const one = x => "📈 <b>" + esc(x.code) + "</b> · Swing watch" + (x.fo === "F&O" ? " · F&O" : "") +
+  const one = x => "📈 <b>" + esc(x.code) + "</b>" + chartIcon("swing", { s: x.code, tf: "1d" }) + " · Swing watch" + (x.fo === "F&O" ? " · F&O" : "") +
     "\nCMP: " + n2(x.cmp) + "\nCAR Rating: " + esc(x.car) + "\nDiff from 200 DMA: " + (x.diff == null ? "NOT FOUND" : Number(x.diff).toFixed(2)) +
     "\nRSI D / W / M: " + [x.d, x.w, x.m].map(v => v == null ? "NOT FOUND" : Number(v).toFixed(1)).join(" / ");
   if (!fresh.length) return;
   const sw = x => ({ t: x.code, s: x.code, tf: "1d" });
-  if (fresh.length <= 8) fresh.forEach(x => broadcast("swing", one(x) + "\n🗓️ Data: " + dd + FOOT, chartKb("swing", [sw(x)])));
+  if (fresh.length <= 8) fresh.forEach(x => broadcast("swing", one(x) + "\n🗓️ Data: " + dd + FOOT, chartBtn("swing", [sw(x)])));
   else broadcast("swing", "📈 <b>" + fresh.length + " new Swing watch stocks</b> (CAR Rating Buy)\n🗓️ Data: " + dd + "\n\n" +
-    fresh.map(x => "• <b>" + esc(x.code) + "</b> " + n2(x.cmp) + " · " + esc(x.car) + (x.fo === "F&O" ? " · F&O" : "")).join("\n") + FOOT, chartKb("swing", fresh.map(sw)));
+    fresh.map(x => "• <b>" + esc(x.code) + "</b>" + chartIcon("swing", { s: x.code, tf: "1d" }) + " " + n2(x.cmp) + " · " + esc(x.car) + (x.fo === "F&O" ? " · F&O" : "")).join("\n") + FOOT, chartBtn("swing", fresh.map(sw)));
 }
 
 // ================= Orbit: daily Fundamentals list (17-Dec-2026) =================
@@ -519,7 +521,7 @@ function fundDaily() {
   const builtDay = ist(new Date(j.built)).date;
   if (builtDay !== n.date && n.hm < "10:30") return;          // wait for today's run
   pSet("FUND_SENT", n.date);
-  const T = fundTexts(j, builtDay !== n.date), kb = chartKb("swing", j.list.filter(x => x && x.sym && !x.err).map(x => ({ t: x.sym, s: x.sym, tf: "1d" })));
+  const T = fundTexts(j, builtDay !== n.date), kb = chartBtn("swing", j.list.filter(x => x && x.sym && !x.err).map(x => ({ t: x.sym, s: x.sym, tf: "1d" })));
   T.forEach((t, i) => broadcast("swing", t, i === T.length - 1 ? kb : null));
 }
 function fundTexts(j, old) {
@@ -527,7 +529,7 @@ function fundTexts(j, old) {
   const head = "🔬 <b>Fundamentals · Volume + Turnover</b>\n🗓️ Data: " + dd + " · " + j.list.length + " shares" +
     (old ? "\n⚠️ Today's list is not ready - this is the list of " + Utilities.formatDate(new Date(j.built), "Asia/Kolkata", "dd-MMM-yyyy") : "") + "\n";
   if (!j.list.length) return [head + "\nNo share is in both Volume and Turnover lists today." + FOOT];
-  const line = (x, i) => (i + 1) + ". <b>" + esc(x.sym) + "</b>" + (x.name ? " <i>" + esc(String(x.name).slice(0, 28)) + "</i>" : "") +
+  const line = (x, i) => (i + 1) + ". <b>" + esc(x.sym) + "</b>" + (x.err ? "" : chartIcon("swing", { s: x.sym, tf: "1d" })) + (x.name ? " <i>" + esc(String(x.name).slice(0, 28)) + "</i>" : "") +
     (x.err ? "\n    NOT FOUND (" + esc(x.err) + ")" :
       "\n    ₹" + n2(x.price) + " · Score " + (typeof x.score === "number" ? x.score.toFixed(1) : "NOT FOUND") +
       " · Coverage " + (typeof x.coverage === "number" ? x.coverage + "%" : "NOT FOUND") + "\n    " + esc(x.verdict || "NOT FOUND"));
@@ -635,3 +637,29 @@ function chartData(sym, m, tf) {
   try { const st = JSON.stringify(o); if (st.length < 95000) cache.put(ck, st, o.intra ? 60 : 300); } catch (y) {}
   return o;
 }
+
+// 21-Dec-2026: a 📈 link right after the share name opens the chart (instead of a separate button under the message).
+// It is a Telegram "Main Mini App" link (t.me/<bot>?startapp=…), so each bot needs its Mini App switched on once in BotFather
+// (Bot Settings → Configure Mini App → URL https://mishrachemist.github.io/tg-chart.html). Until Telegram reports that
+// (getMe: has_main_web_app), the old "📈 Chart" button is sent instead.
+function botInfo(b) {
+  const c = CacheService.getScriptCache(), ck = "BOTME2_" + b, hit = c.get(ck);
+  if (hit) { try { return JSON.parse(hit); } catch (x) {} }
+  let o = { u: "", main: false };
+  try { const r = UrlFetchApp.fetch("https://api.telegram.org/bot" + tok(b) + "/getMe", { muteHttpExceptions: true });
+    const j = JSON.parse(r.getContentText()); if (j && j.ok && j.result) o = { u: j.result.username || "", main: !!j.result.has_main_web_app }; } catch (x) {}
+  try { c.put(ck, JSON.stringify(o), o.main ? 21600 : 600); } catch (x) {}
+  return o;
+}
+function chartLink(b, o) {
+  const x = chartExecId(); if (!x || !o || !o.s || !tok(b)) return "";
+  const me = botInfo(b); if (!me.main || !me.u) return "";
+  const q = { b, s: o.s, f: o.tf || "15m", x };
+  if (o.lv) q.l = o.lv.map(v => v == null || isNaN(v) ? null : Math.round(Number(v) * 100) / 100);
+  if (o.k) { q.k = Number(o.k); q.y = String(o.ty || ""); }
+  const p = Utilities.base64EncodeWebSafe(Utilities.newBlob(JSON.stringify(q)).getBytes()).replace(/=+$/, "");
+  return p.length <= 512 ? "https://t.me/" + me.u + "?startapp=" + p : "";
+}
+function chartIcon(b, o) { const u = chartLink(b, o); return u ? ' <a href="' + u + '">📈</a>' : ""; }
+// the buttons only when the 📈 link cannot be made (Mini App not switched on yet)
+function chartBtn(b, list) { return list.length && chartLink(b, list[0]) ? null : chartKb(b, list); }
