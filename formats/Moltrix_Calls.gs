@@ -497,8 +497,8 @@ function swingCheck() {
     "\nRSI D / W / M: " + [x.d, x.w, x.m].map(v => v == null ? "NOT FOUND" : Number(v).toFixed(1)).join(" / ");
   if (!fresh.length) return;
   const sw = x => ({ t: x.code, s: x.code, tf: "1d" });
-  if (fresh.length <= 8) fresh.forEach(x => broadcast("swing", one(x) + "\n📅 Data: " + dd + FOOT, chartKb("swing", [sw(x)])));
-  else broadcast("swing", "📈 <b>" + fresh.length + " new Swing watch stocks</b> (CAR Rating Buy)\n📅 Data: " + dd + "\n\n" +
+  if (fresh.length <= 8) fresh.forEach(x => broadcast("swing", one(x) + "\n🗓️ Data: " + dd + FOOT, chartKb("swing", [sw(x)])));
+  else broadcast("swing", "📈 <b>" + fresh.length + " new Swing watch stocks</b> (CAR Rating Buy)\n🗓️ Data: " + dd + "\n\n" +
     fresh.map(x => "• <b>" + esc(x.code) + "</b> " + n2(x.cmp) + " · " + esc(x.car) + (x.fo === "F&O" ? " · F&O" : "")).join("\n") + FOOT, chartKb("swing", fresh.map(sw)));
 }
 
@@ -524,7 +524,7 @@ function fundDaily() {
 }
 function fundTexts(j, old) {
   const dd = esc(String(j.dataDate || "").replace(/\s*\|.*$/, "").replace(/^Data Date:\s*/i, "") || "NOT FOUND");
-  const head = "🔬 <b>Fundamentals · Volume + Turnover</b>\n📅 Data: " + dd + " · " + j.list.length + " shares" +
+  const head = "🔬 <b>Fundamentals · Volume + Turnover</b>\n🗓️ Data: " + dd + " · " + j.list.length + " shares" +
     (old ? "\n⚠️ Today's list is not ready - this is the list of " + Utilities.formatDate(new Date(j.built), "Asia/Kolkata", "dd-MMM-yyyy") : "") + "\n";
   if (!j.list.length) return [head + "\nNo share is in both Volume and Turnover lists today." + FOOT];
   const line = (x, i) => (i + 1) + ". <b>" + esc(x.sym) + "</b>" + (x.name ? " <i>" + esc(String(x.name).slice(0, 28)) + "</i>" : "") +
