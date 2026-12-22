@@ -896,7 +896,7 @@ const COMPANY_TC_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approo
 const COMPANY_TC_ITEM = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/company-logo-tc.png";
 function coKey() { try { return "companyProfile:" + (account ? accountEmail(account) : ""); } catch (e) { return "companyProfile:"; } }
 function coClean(v, max) { return String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max); }
-const CO_PCT_MIN = 50, CO_PCT_MAX = 300;
+const CO_PCT_MIN = 50, CO_PCT_MAX = 600;
 function coPct(v) { v = Math.round(+v); return v >= CO_PCT_MIN && v <= CO_PCT_MAX ? v : 100; }
 function coApply(o) {
   o = o || {};
@@ -997,7 +997,7 @@ function coStatus(msg, ok) {
 document.addEventListener("click", async e => {
   const b = e.target && e.target.closest && e.target.closest("#coLogoBtn, #coLogoClear, #coTcBtn, #coTcClear, #coSaveBtn, .coSizeBtn");
   if (!b) return;
-  if (b.classList.contains("coSizeBtn")) {   // 22-Dec-2026: logo size on the PDF, - / + 10 % (50 - 300 %)
+  if (b.classList.contains("coSizeBtn")) {   // 22-Dec-2026: logo size on the PDF, - / + 10 % (50 - 600 %)
     const k = b.dataset.k === "tcs" ? "tcs" : "ls";
     COMPANY[k] = Math.min(CO_PCT_MAX, Math.max(CO_PCT_MIN, COMPANY[k] + (+b.dataset.d || 0)));
     companySaveLocal(); companyPreview();
