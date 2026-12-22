@@ -1033,13 +1033,16 @@ function coDrawLogo(doc, x, y, maxW, maxH, forTc) {   // forTc: the Test Certifi
   if (!img) return false;
   try {
     const ratio = (iw && ih) ? iw / ih : maxW / maxH;
+    const fit = (bw, bh) => { let w = bw, h = w / ratio; if (h > bh) { h = bh; w = h * ratio; } return [w, h]; };
+    const h100 = fit(maxW, maxH)[1];
     const pct = forTc ? COMPANY.tcs : COMPANY.ls;   // 22-Dec-2026: size set in Company details (100 % = as before)
     if (pct && pct !== 100) {
       maxW *= pct / 100; maxH *= pct / 100;
       const pw = doc.internal.pageSize.getWidth();
       if (x + maxW > pw - x) maxW = Math.max(10, pw - 2 * x);   // never off the page
     }
-    let w = maxW, h = w / ratio; if (h > maxH) { h = maxH; w = h * ratio; }
+    const [w, h] = fit(maxW, maxH);
+    if (h !== h100) y = Math.max(Math.min(y, 3), y - (h - h100) / 2);   // bigger / smaller around the same middle, so it does not slide down onto the text below
     doc.addImage(img, /^data:image\/jpe?g/i.test(img) ? "JPEG" : "PNG", x, y, w, h);
     return true;
   } catch (e) { return false; }   // a bad image must never break a report
