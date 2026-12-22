@@ -897,6 +897,43 @@ const COMPANY_TC_ITEM = "https://graph.microsoft.com/v1.0/me/drive/special/appro
 function coKey() { try { return "companyProfile:" + (account ? accountEmail(account) : ""); } catch (e) { return "companyProfile:"; } }
 function coClean(v, max) { return String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max); }
 const CO_PCT_MIN = 50, CO_PCT_MAX = 600;
+// 22-Dec-2026: empty (white / transparent) margins around an uploaded logo are cut off before it is printed,
+// so the logo itself fills its place at the top of the report instead of sitting small and low inside a blank frame.
+const coTrimmed = {};   // original data URL -> { url, w, h }
+function coTrimImg(url) {
+  return new Promise(res => {
+    if (!url || typeof Image === "undefined" || typeof document === "undefined") return res(null);
+    const im = new Image();
+    im.onerror = () => res(null);
+    im.onload = () => {
+      try {
+        const W = im.naturalWidth, H = im.naturalHeight; if (!W || !H) return res(null);
+        const c = document.createElement("canvas"); c.width = W; c.height = H;
+        const g = c.getContext("2d"); g.drawImage(im, 0, 0);
+        const d = g.getImageData(0, 0, W, H).data;
+        const ink = i => d[i + 3] > 24 && !(d[i] > 238 && d[i + 1] > 238 && d[i + 2] > 238);
+        let x0 = W, y0 = H, x1 = -1, y1 = -1;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (ink((y * W + x) * 4)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        if (x1 < 0) return res(null);
+        const p = 2; x0 = Math.max(0, x0 - p); y0 = Math.max(0, y0 - p); x1 = Math.min(W - 1, x1 + p); y1 = Math.min(H - 1, y1 + p);
+        const w = x1 - x0 + 1, h = y1 - y0 + 1;
+        if (w >= W - 2 && h >= H - 2) return res(null);   // nothing to cut
+        const o = document.createElement("canvas"); o.width = w; o.height = h;
+        o.getContext("2d").drawImage(c, x0, y0, w, h, 0, 0, w, h);
+        res({ url: o.toDataURL("image/png"), w: w, h: h });
+      } catch (e) { res(null); }
+    };
+    im.src = url;
+  });
+}
+async function coTrimLogos() {
+  for (const [k, kw, kh] of [["logo", "lw", "lh"], ["tc", "tcw", "tch"]]) {
+    const src = COMPANY[k]; if (!src) continue;
+    if (!(src in coTrimmed)) coTrimmed[src] = await coTrimImg(src);
+    const t = coTrimmed[src];
+    if (t && COMPANY[k] === src) { COMPANY[k + "Print"] = t.url; COMPANY[kw + "P"] = t.w; COMPANY[kh + "P"] = t.h; COMPANY[k + "PrintOf"] = src; }
+  }
+}
 function coPct(v) { v = Math.round(+v); return v >= CO_PCT_MIN && v <= CO_PCT_MAX ? v : 100; }
 function coApply(o) {
   o = o || {};
@@ -906,6 +943,7 @@ function coApply(o) {
   COMPANY.logo = okImg(o.logo); COMPANY.lw = COMPANY.logo ? (+o.lw || 0) : 0; COMPANY.lh = COMPANY.logo ? (+o.lh || 0) : 0;
   COMPANY.tc = okImg(o.tc); COMPANY.tcw = COMPANY.tc ? (+o.tcw || 0) : 0; COMPANY.tch = COMPANY.tc ? (+o.tch || 0) : 0;
   COMPANY.ls = coPct(o.ls); COMPANY.tcs = coPct(o.tcs);
+  coTrimLogos();
   if (typeof window.reportLogoRefresh === "function") window.reportLogoRefresh();   // show / hide the "Logo on report" switches
 }
 function companyLoadLocal() {
@@ -913,7 +951,7 @@ function companyLoadLocal() {
   try { const o = JSON.parse(localStorage.getItem(coKey()) || "null"); if (o) coApply(o); } catch (e) {}
   companyFillForm();
 }
-function companySaveLocal() { try { localStorage.setItem(coKey(), JSON.stringify(COMPANY)); } catch (e) { /* storage full: reports still work in this session */ } }
+function companySaveLocal() { try { const o = {}; for (const k in COMPANY) if (!/Print|PrintOf|[wh]P$/.test(k)) o[k] = COMPANY[k]; localStorage.setItem(coKey(), JSON.stringify(o)); } catch (e) { /* storage full: reports still work in this session */ } }
 async function coFetchImg(url, h) {   // a logo file from OneDrive as a data URL ("" when there is none)
   const r = await fetch(url, { headers: h });
   if (!r.ok) return "";
@@ -972,6 +1010,7 @@ async function companyLogoFromFile(file, which) {
   const im = await coProcessImage(file);
   if (which === "tc") { COMPANY.tc = im.url; COMPANY.tcw = im.w; COMPANY.tch = im.h; }
   else { COMPANY.logo = im.url; COMPANY.lw = im.w; COMPANY.lh = im.h; }
+  coTrimLogos();
 }
 function companyFillForm() {
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
@@ -1029,8 +1068,12 @@ function coTag(x) { const n = COMPANY.short || COMPANY.name; return (n ? n + "  
 function coDrawLogo(doc, x, y, maxW, maxH, forTc) {   // forTc: the Test Certificate logo if one was added, else the main logo   // logo fitted inside the box, keeping its shape; prints nothing when there is no logo
   if (!reportLogoOn()) return false;   // "Logo on report" switched off
   const useTc = forTc && COMPANY.tc;
-  const img = useTc ? COMPANY.tc : COMPANY.logo, iw = useTc ? COMPANY.tcw : COMPANY.lw, ih = useTc ? COMPANY.tch : COMPANY.lh;
-  if (!img) return false;
+  const k = useTc ? "tc" : "logo", src = COMPANY[k];
+  if (!src) return false;
+  const cut = COMPANY[k + "PrintOf"] === src;   // the same logo with its empty margins cut off (coTrimLogos)
+  const img = cut ? COMPANY[k + "Print"] : src;
+  const iw = cut ? COMPANY[(useTc ? "tcw" : "lw") + "P"] : (useTc ? COMPANY.tcw : COMPANY.lw);
+  const ih = cut ? COMPANY[(useTc ? "tch" : "lh") + "P"] : (useTc ? COMPANY.tch : COMPANY.lh);
   try {
     const ratio = (iw && ih) ? iw / ih : maxW / maxH;
     const fit = (bw, bh) => { let w = bw, h = w / ratio; if (h > bh) { h = bh; w = h * ratio; } return [w, h]; };
