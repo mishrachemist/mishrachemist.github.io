@@ -56,6 +56,8 @@ const signIn = p => p.evaluate(() => { account = { username: ALLOWED_EMAILS[0], 
   await p.evaluate(() => window.openGames && window.openGames()); await p.waitForTimeout(2500);
   const games = await p.evaluate(() => { const o = document.getElementById("gamesOverlay"); return !!o && !o.classList.contains("hidden"); });
   const errlog = await p.evaluate(() => { window.mzErr("Test", "sample error"); document.querySelector('[data-drawer-action="errlog"]').click(); const b = document.getElementById("mzErrBox"); const ok = !!b && /sample error/.test(b.textContent); if (b) b.remove(); return ok; });
+  const pdfPrev = await p.evaluate(async () => { try { const d = new jspdf.jsPDF(); d.text("Moltrix", 20, 20); d.addPage(); await renderPdfPagesAsImages(d, "t.pdf"); return document.querySelectorAll("#pdfPages canvas").length; } catch (e) { return String(e); } });   // phone preview (pdf.js)
+  if (pdfPrev !== 2) fails.push("A: PDF preview on the phone did not draw 2 pages: " + pdfPrev);
   if (!errlog) fails.push("A: error log did not show the sample error");
   if (!games) fails.push("A: games did not open");
   if (n < 50) fails.push("A: only " + n + " menu items found");

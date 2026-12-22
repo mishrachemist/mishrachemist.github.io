@@ -557,27 +557,22 @@ let _pdfjsLoading = null;
 function loadPdfJs() {
   if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
   if (_pdfjsLoading) return _pdfjsLoading;
-  _pdfjsLoading = new Promise((resolve, reject) => {
-    const sc = document.createElement("script");
-    sc.src = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js";
-    sc.integrity = "sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e"; sc.crossOrigin = "anonymous";
-    sc.onload = () => {
-      if (!window.pdfjsLib) { reject(new Error("pdf.js not available")); return; }
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
-      // 09-Dec-2026 security (CVE-2024-4367): a crafted PDF (e.g. an uploaded calibration certificate) could run its own
-      // script inside Moltrix when pdf.js may build font code with eval. Every PDF is now opened with isEvalSupported off.
-      const lib = window.pdfjsLib, safe = Object.create(lib);
-      Object.defineProperty(safe, "getDocument", { value: src => {
-        const o = (typeof src === "string" || src instanceof URL) ? { url: String(src) }
-          : (src instanceof ArrayBuffer || ArrayBuffer.isView(src)) ? { data: src } : Object.assign({}, src);
-        o.isEvalSupported = false;
-        return lib.getDocument(o);
-      } });
-      window.pdfjsLib = safe;
-      resolve(safe);
-    };
-    sc.onerror = () => { _pdfjsLoading = null; reject(new Error("Couldn't load the PDF viewer (no internet?)")); };
-    document.head.appendChild(sc);
+  // 22-Dec-2026: pdf.js 6.5.438 from this site (vendor/, saved by the service worker, so the preview also works offline);
+  // until then 3.11.174 from a CDN. This version has no eval in its font code any more (CVE-2024-4367).
+  const dir = new URL("vendor/pdfjs-6.5.438/", document.baseURI).href;
+  _pdfjsLoading = import(dir + "pdf.min.mjs").then(lib => {
+    lib.GlobalWorkerOptions.workerSrc = dir + "pdf.worker.min.mjs";
+    const files = { wasmUrl: dir + "wasm/", standardFontDataUrl: dir + "standard_fonts/", iccUrl: dir + "iccs/" };   // scanned pictures (JPEG 2000 / JBIG2), fonts not inside the PDF
+    window.pdfjsLib = Object.assign({}, lib, { getDocument: src => {
+      const o = (typeof src === "string" || src instanceof URL) ? { url: String(src) }
+        : (src instanceof ArrayBuffer || ArrayBuffer.isView(src)) ? { data: src } : src;
+      return lib.getDocument(Object.assign({}, files, o));
+    } });
+    return window.pdfjsLib;
+  }).catch(e => {
+    _pdfjsLoading = null;
+    try { console.error("pdf.js", e); } catch (x) {}
+    throw new Error("Couldn't load the PDF viewer (no internet, or this browser is too old - update Chrome / Android System WebView)");
   });
   return _pdfjsLoading;
 }
