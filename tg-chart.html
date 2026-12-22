@@ -18,6 +18,7 @@ html,body{margin:0;height:100%;background:#0b1220;color:#e5e9f2;font-family:Inte
 #csCard{padding-bottom:20px!important;width:100%!important;height:100%!important;max-height:none!important;border-radius:0!important;border:0!important;box-shadow:none!important}
 #csWlB,#csTpB,#csRsr,#csWl{display:none!important}
 #tgMsg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;line-height:1.5;color:#cbd5e1}
+#tgWm{position:fixed;inset:0;z-index:10001;pointer-events:none;overflow:hidden;opacity:.13;user-select:none}#tgWm div{position:absolute;left:-50%;width:200%;transform:rotate(-24deg);white-space:nowrap;font:700 15px/1 system-ui,sans-serif;color:#94a3b8;letter-spacing:.04em}
 #tgNote{position:fixed;left:0;right:0;bottom:0;z-index:10000;padding:3px 8px 5px;font-size:10.5px;color:#64748b;text-align:center;pointer-events:none}
 </style>
 </head>
@@ -1306,6 +1307,11 @@ document.addEventListener("click", e => { const pop = $("csPop"); if (pop && pop
   /* ✕ closes the Telegram window */
   const close = () => { try { if (window.Telegram && Telegram.WebApp && Telegram.WebApp.initData) { Telegram.WebApp.close(); return; } } catch (e) {} history.back(); };
   window.csClose = close;
+  /* 22-Dec-2026: the viewer's Telegram name + id faintly across the chart - a screenshot shows whose chart it was
+     (the bot messages themselves are protected: no forward / save, screenshots blocked on Android) */
+  try { const u = window.Telegram && Telegram.WebApp && Telegram.WebApp.initDataUnsafe && Telegram.WebApp.initDataUnsafe.user;
+    if (u && u.id) { const tag = [u.first_name, u.last_name].filter(Boolean).join(" ").slice(0, 30) + " · " + u.id, w = document.createElement("div"); w.id = "tgWm";
+      const row = Array(12).fill(tag).join("        "); w.innerHTML = Array.from({ length: 14 }, (x, i) => `<div style="top:${i * 120 - 300}px">${lgEsc(row)}</div>`).join(""); document.body.appendChild(w); } } catch (e) {}
   csOpen(C.sym, C.m, C.lv);
   try { $("csX").onclick = close; } catch (e) {}
 })();
