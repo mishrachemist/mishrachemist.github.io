@@ -303,7 +303,7 @@ function save_(L) { PropertiesService.getScriptProperties().setProperty("access"
     const me = accountEmail(account), owners = [me].concat(ALLOWED_EMAILS.filter(x => x !== me));
     const code = SCRIPT_CODE(owners, VIEWER_EMAILS, TEAM_REVOKE_EMAILS);
     try { await navigator.clipboard.writeText(code); st.textContent = "✅ Script code copied (owners: " + owners.join(", ") + ") - paste it over the code of your Apps Script, then Deploy → New version. " +
-      "The key stays in Project Settings → Script Properties → ADMIN_KEY" + (getKey() ? " (the key saved on this device: " + getKey() + ")" : "") + "."; }
+      "The key stays in Project Settings → Script Properties → ADMIN_KEY."; }
     catch (e) {
       const ta = document.createElement("textarea"); ta.value = code; ta.style.cssText = "width:100%;height:160px;font-size:11px;";
       st.textContent = "Copy this code:"; st.after(ta); ta.select();

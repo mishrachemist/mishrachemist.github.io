@@ -10,6 +10,10 @@ c = h.index("/* ---- drawing tools on the chart"); d = h.index("</script>", c)
 for name in ("function lgEsc", "function lg("):
     if name in h[a:b] or name in h[c:d]: pass
 code = h[a:b] + "\n" + h[c:d]
+# 22-Dec-2026 security: the chart library comes from this site (vendor/), not from unpkg.com
+LIB = '''"https:" + "/" + "/unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"'''
+assert LIB in code, "chart library address changed in the dashboards - check vendor/lightweight-charts"
+code = code.replace(LIB, '"vendor/lightweight-charts-4.1.3/lightweight-charts.standalone.production.js"')
 page = open(sys.argv[0].replace("tg-chart-build.py", "tg-chart-shell.html"), encoding="utf-8").read()
 out = page.replace("/*__CHART_CODE__*/", code.replace("</script", "<\\/script"))
 open(sys.argv[0].replace("tools/tg-chart-build.py", "tg-chart.html"), "w", encoding="utf-8").write(out)

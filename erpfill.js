@@ -2469,12 +2469,13 @@
     if (!data) { panel().querySelector("#mzfBody").innerHTML = `<div>Press <b>Open Moltrix</b>, pick the date there and press <b>Send to ERP</b>.<br><span style="color:#8ea3c4;font-size:12px">On the phone: Moltrix app → <b>Copy for ERP</b> → here press <b>Paste</b>.</span></div>`; return; }
     const b = panel().querySelector("#mzfBody"), mode = data.mode, s = store(mode === "qc" ? QC_DONE_KEY : DONE_KEY);
     if (mode === "indent" || mode === "req") {
+      const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");   // the data can be pasted: never as HTML
       const done = store(IRQ_DONE_KEY)[data.id], o = data.opts || {};
       b.innerHTML = `<div style="margin-bottom:6px"><b>${irqCfg(mode).name}</b> · ${data.items.length} item(s) · one voucher` +
-        (mode === "indent" ? `<br><span style="color:#8ea3c4;font-size:11px">Series ${o.series || "IR"} · QAD-SMS · cost ${o.cost} · Priority ${o.priority} · Required ${o.reqDate} · Purpose "${o.purpose}"</span>`
-          : `<br><span style="color:#8ea3c4;font-size:11px">Series 3O · MATERIAL ISSUES · QAD-SMS · ${o.godown} · cost ${o.cost} · Remark "${o.remark}"</span>`) + `</div>` +
-        data.items.map(it => `<div style="margin:1px 0">${it.code} · ${String(it.name || "").replace(/</g, "&lt;")} · <b>${it.qty}</b> ${it.um || ""}${mode === "indent" ? " · rate: ERP's" + (it.rate ? ` (if none: ${it.rate})` : "") : ""}</div>`).join("") +
-        (done ? `<div style="margin-top:6px;color:#9be7a0">Already saved as ${done} - Start would make a second voucher.</div>` : "") +
+        (mode === "indent" ? `<br><span style="color:#8ea3c4;font-size:11px">Series ${esc(o.series || "IR")} · QAD-SMS · cost ${esc(o.cost)} · Priority ${esc(o.priority)} · Required ${esc(o.reqDate)} · Purpose "${esc(o.purpose)}"</span>`
+          : `<br><span style="color:#8ea3c4;font-size:11px">Series 3O · MATERIAL ISSUES · QAD-SMS · ${esc(o.godown)} · cost ${esc(o.cost)} · Remark "${esc(o.remark)}"</span>`) + `</div>` +
+        data.items.map(it => `<div style="margin:1px 0">${esc(it.code)} · ${esc(it.name)} · <b>${esc(it.qty)}</b> ${esc(it.um || "")}${mode === "indent" ? " · rate: ERP's" + (it.rate ? ` (if none: ${esc(it.rate)})` : "") : ""}</div>`).join("") +
+        (done ? `<div style="margin-top:6px;color:#9be7a0">Already saved as ${esc(done)} - Start would make a second voucher.</div>` : "") +
         `<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="mzfTrial" ${Object.keys(store(IRQ_DONE_KEY)).length ? "" : "checked"}> Trial - fill everything but don't Save (look at it, then press Back in the ERP)</label>` +
         `<div style="margin-top:8px"><button data-a="start" style="background:#d4a017;color:#10213a;border:0;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer">Start</button>
          <span style="color:#8ea3c4;font-size:11px"> Start on the ${irqCfg(mode).tab} screen. Keep this tab in front.</span></div>`;
@@ -2730,6 +2731,9 @@
     MZF.busy = false; STOP = false; renderData();
   }
   function takeData(d, how) {
+    // 22-Dec-2026 security: the data (it can also be pasted) is shown in this panel inside the ERP page - refuse anything with HTML in it
+    const html = x => typeof x === "string" ? /<[a-z!\/?]/i.test(x) : !!x && typeof x === "object" && Object.entries(x).some(([k, y]) => html(k) || html(y));
+    if (html(d)) { log("This data has HTML code in it, so it was not loaded - press the button in Moltrix again.", "err"); return false; }
     if (MZF.busy) { log("Still busy - wait for the current run to finish.", "err"); return false; }
     data = d;
     if (data.mode === "grnmulti") log(`Received GRN Multi (pending weighbridge slips ${data.from} to ${data.to}) from Moltrix${how}.`, "h");

@@ -24,6 +24,8 @@ jobs:
         run: |
           node tools/stamp.mjs
           git diff --exit-code index.html || { echo "::error::js/css changed without 'node tools/stamp.mjs'"; exit 1; }
+      - name: Security check (keys, page policies, outside scripts)
+        run: node tools/security-check.mjs
       - name: Gold / silver page reader
         run: node tests/bullion-parse.test.mjs
       - name: Playwright (uses the runner's Chrome)
