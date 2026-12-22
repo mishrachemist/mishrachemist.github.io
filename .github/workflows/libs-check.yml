@@ -1,0 +1,44 @@
+# 22-Dec-2026 - monthly check of the libraries kept inside Moltrix (PDF, Excel, chart, OCR, Microsoft sign-in ...) against the
+# npm list of known security flaws (tools/libs-check.mjs). A flaw -> the issue "⚠️ Moltrix library check" (GitHub e-mails the
+# owner); it is closed by itself once the check is clean. Dependabot does not see these files.
+name: Moltrix library check
+
+on:
+  schedule:
+    - cron: "17 4 1 * *"   # 1st of the month, 09:47 IST
+  push:
+    branches: [main]
+    paths: ["vendor/**", "tools/libs-check.mjs", ".github/workflows/libs-check.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: moltrix-libs
+  cancel-in-progress: true
+
+jobs:
+  libs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          code=0; node tools/libs-check.mjs || code=$?
+          title="⚠️ Moltrix library check"
+          num=$(gh issue list -R "$REPO" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // ""')
+          if [ "$code" = "2" ]; then
+            if [ -n "$num" ]; then gh issue comment "$num" -R "$REPO" --body-file libs-report.md; else gh issue create -R "$REPO" --title "$title" --body-file libs-report.md; fi
+          elif [ "$code" = "0" ] && [ -n "$num" ]; then
+            gh issue close "$num" -R "$REPO" --comment "No known flaw any more."
+          fi
+          exit $code
