@@ -888,7 +888,7 @@ let SIGNATURE_IMG = "";
    Nothing about any company is kept in this code. Each person enters their own company name, short name,
    address, CM/L licence no. and logo once. It is saved in their own OneDrive (Apps folder: company.json and
    company-logo.png) and remembered on the phone. Reports print only what has been entered here. ===== */
-const COMPANY = { name: "", short: "", address: "", cml: "", logo: "", lw: 0, lh: 0, tc: "", tcw: 0, tch: 0 };   // logo = top of every report, tc = Test Certificate letterhead
+const COMPANY = { name: "", short: "", address: "", cml: "", logo: "", lw: 0, lh: 0, tc: "", tcw: 0, tch: 0, ls: 100, tcs: 100 };   // ls / tcs = logo size on the PDF in % (22-Dec-2026)   // logo = top of every report, tc = Test Certificate letterhead
 const COMPANY_JSON_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/company.json:/content";
 const COMPANY_LOGO_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/company-logo.png:/content";
 const COMPANY_LOGO_ITEM = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/company-logo.png";
@@ -896,6 +896,8 @@ const COMPANY_TC_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approo
 const COMPANY_TC_ITEM = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/company-logo-tc.png";
 function coKey() { try { return "companyProfile:" + (account ? accountEmail(account) : ""); } catch (e) { return "companyProfile:"; } }
 function coClean(v, max) { return String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max); }
+const CO_PCT_MIN = 50, CO_PCT_MAX = 300;
+function coPct(v) { v = Math.round(+v); return v >= CO_PCT_MIN && v <= CO_PCT_MAX ? v : 100; }
 function coApply(o) {
   o = o || {};
   COMPANY.name = coClean(o.name, 120); COMPANY.short = coClean(o.short, 30);
@@ -903,6 +905,7 @@ function coApply(o) {
   const okImg = v => (typeof v === "string" && /^data:image\/(png|jpe?g);base64,/i.test(v) && v.length < 450000) ? v : "";
   COMPANY.logo = okImg(o.logo); COMPANY.lw = COMPANY.logo ? (+o.lw || 0) : 0; COMPANY.lh = COMPANY.logo ? (+o.lh || 0) : 0;
   COMPANY.tc = okImg(o.tc); COMPANY.tcw = COMPANY.tc ? (+o.tcw || 0) : 0; COMPANY.tch = COMPANY.tc ? (+o.tch || 0) : 0;
+  COMPANY.ls = coPct(o.ls); COMPANY.tcs = coPct(o.tcs);
   if (typeof window.reportLogoRefresh === "function") window.reportLogoRefresh();   // show / hide the "Logo on report" switches
 }
 function companyLoadLocal() {
@@ -938,7 +941,7 @@ async function companySaveCloud() {
   const token = await getToken(); if (!token) throw new Error("not signed in");
   const h = { Authorization: "Bearer " + token };
   let r = await fetch(COMPANY_JSON_URL, { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, h),
-    body: JSON.stringify({ name: COMPANY.name, short: COMPANY.short, address: COMPANY.address, cml: COMPANY.cml, lw: COMPANY.lw, lh: COMPANY.lh, tcw: COMPANY.tcw, tch: COMPANY.tch }) });
+    body: JSON.stringify({ name: COMPANY.name, short: COMPANY.short, address: COMPANY.address, cml: COMPANY.cml, lw: COMPANY.lw, lh: COMPANY.lh, tcw: COMPANY.tcw, tch: COMPANY.tch, ls: COMPANY.ls, tcs: COMPANY.tcs }) });
   if (!r.ok) throw new Error("OneDrive save failed (" + r.status + ")");
   for (const [img, putUrl, itemUrl] of [[COMPANY.logo, COMPANY_LOGO_URL, COMPANY_LOGO_ITEM], [COMPANY.tc, COMPANY_TC_URL, COMPANY_TC_ITEM]]) {
     if (img) {
@@ -981,20 +984,32 @@ function companyPreview() {
     if (im) { if (url) { im.src = url; im.style.display = ""; } else { im.removeAttribute("src"); im.style.display = "none"; } }
     if (no) no.style.display = url ? "none" : "";
   });
+  [["coLogoSizeRow", "coLogoSize", COMPANY.logo, COMPANY.ls], ["coTcSizeRow", "coTcSize", COMPANY.tc || COMPANY.logo, COMPANY.tcs]].forEach(([rid, vid, url, pct]) => {
+    const row = document.getElementById(rid), v = document.getElementById(vid);
+    if (row) row.style.display = url ? "flex" : "none";
+    if (v) v.textContent = pct + "%";
+  });
 }
 function coStatus(msg, ok) {
   const el = document.getElementById("coStatus"); if (!el) return;
   el.textContent = msg; el.style.color = ok === false ? "#e0584b" : (ok ? "#3fae6a" : "var(--muted)");
 }
 document.addEventListener("click", async e => {
-  const b = e.target && e.target.closest && e.target.closest("#coLogoBtn, #coLogoClear, #coTcBtn, #coTcClear, #coSaveBtn");
+  const b = e.target && e.target.closest && e.target.closest("#coLogoBtn, #coLogoClear, #coTcBtn, #coTcClear, #coSaveBtn, .coSizeBtn");
   if (!b) return;
+  if (b.classList.contains("coSizeBtn")) {   // 22-Dec-2026: logo size on the PDF, - / + 10 % (50 - 300 %)
+    const k = b.dataset.k === "tcs" ? "tcs" : "ls";
+    COMPANY[k] = Math.min(CO_PCT_MAX, Math.max(CO_PCT_MIN, COMPANY[k] + (+b.dataset.d || 0)));
+    companySaveLocal(); companyPreview();
+    coStatus("Logo size " + COMPANY[k] + "%. Tap \"Save company details\" to keep it on every phone / PC.", null);
+    return;
+  }
   if (b.id === "coLogoBtn") { const inp = document.getElementById("coLogoInput"); if (inp) inp.click(); return; }
   if (b.id === "coTcBtn") { const inp = document.getElementById("coTcInput"); if (inp) inp.click(); return; }
   if (b.id === "coTcClear") { COMPANY.tc = ""; COMPANY.tcw = 0; COMPANY.tch = 0; companyPreview(); coStatus("Test Certificate logo removed. Tap \"Save company details\" to keep this.", null); return; }
   if (b.id === "coLogoClear") { COMPANY.logo = ""; COMPANY.lw = 0; COMPANY.lh = 0; companyPreview(); coStatus("Logo removed. Tap \"Save company details\" to keep this.", null); return; }
   const val = id => { const el = document.getElementById(id); return el ? el.value : ""; };
-  coApply({ name: val("coName"), short: val("coShort"), address: val("coAddress"), cml: val("coCml"), logo: COMPANY.logo, lw: COMPANY.lw, lh: COMPANY.lh, tc: COMPANY.tc, tcw: COMPANY.tcw, tch: COMPANY.tch });
+  coApply({ name: val("coName"), short: val("coShort"), address: val("coAddress"), cml: val("coCml"), logo: COMPANY.logo, lw: COMPANY.lw, lh: COMPANY.lh, tc: COMPANY.tc, tcw: COMPANY.tcw, tch: COMPANY.tch, ls: COMPANY.ls, tcs: COMPANY.tcs });
   companySaveLocal(); companyFillForm();
   coStatus("Saving ...", null);
   try { await companySaveCloud(); coStatus("✅ Saved. Reports now print these details - and nothing else about the company.", true); }
@@ -1018,6 +1033,12 @@ function coDrawLogo(doc, x, y, maxW, maxH, forTc) {   // forTc: the Test Certifi
   if (!img) return false;
   try {
     const ratio = (iw && ih) ? iw / ih : maxW / maxH;
+    const pct = forTc ? COMPANY.tcs : COMPANY.ls;   // 22-Dec-2026: size set in Company details (100 % = as before)
+    if (pct && pct !== 100) {
+      maxW *= pct / 100; maxH *= pct / 100;
+      const pw = doc.internal.pageSize.getWidth();
+      if (x + maxW > pw - x) maxW = Math.max(10, pw - 2 * x);   // never off the page
+    }
     let w = maxW, h = w / ratio; if (h > maxH) { h = maxH; w = h * ratio; }
     doc.addImage(img, /^data:image\/jpe?g/i.test(img) ? "JPEG" : "PNG", x, y, w, h);
     return true;
