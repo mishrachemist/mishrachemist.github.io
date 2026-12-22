@@ -155,7 +155,7 @@ function uiHiDict() {
     // 26-Nov-2026: newer screens (Settings, cloud sync, background scan, App Access tiles, Market, Stock, AOP ...)
     "Switch Account": "अकाउंट बदलें", "Games": "गेम्स", "Lock Log": "लॉक लॉग", "Night mode": "नाइट मोड",
     "☁️ Cloud auto sync": "☁️ क्लाउड ऑटो सिंक", "🕗 Scheduled sync at fixed times": "🕗 तय समय पर सिंक",
-    "ERP": "ईआरपी", "AOP": "एओपी", "Market": "मार्केट", "IND MKT": "भारत मार्केट", "US MKT": "US मार्केट", "INTRADAY": "इंट्राडे",
+    "ERP": "ईआरपी", "AOP": "एओपी", "Market": "मार्केट", "IND MKT": "भारत मार्केट", "US MKT": "US मार्केट",
     "← Back to Market Menu": "← मार्केट मेनू पर वापस", "← Back to Stock Menu": "← स्टॉक मेनू पर वापस",
     "← Back to AOP Menu": "← एओपी मेनू पर वापस", "← Back to Element Menu": "← एलिमेंट मेनू पर वापस",
     "🔔 Background scan": "🔔 बैकग्राउंड स्कैन", "ON": "चालू", "OFF": "बंद",

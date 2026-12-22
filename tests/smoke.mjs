@@ -3,7 +3,7 @@
 // Microsoft sign-in is replaced by a stub (no real login). Fails (exit 1) on any page error. Part A: website as a signed-in owner, every menu item clicked, games opened.
 // Part B: the Android app's bridge mocked (fake NSE / Yahoo data): F&O option chain, Screener, Log.
 // Part C: Moltrix Sheet - formulas incl. Google-style ones, saving to a mocked OneDrive, .xlsx out and in.
-// Part D: the phone saves its F&O / Intraday screener results to (mocked) OneDrive, the website shows them.
+// Part D: the phone saves its F&O Screener results to (mocked) OneDrive, the website shows them.
 import fs from "node:fs";
 import { EXCEL_CASES } from "./excel-cases.mjs";
 import { createRequire } from "node:module";
@@ -129,7 +129,6 @@ const NATIVE_MOCK = (today) => {
       const sym = (/symbol=([^&]+)/.exec(path) || [])[1];
       if (/contract-info/.test(path)) return reply(id, 200, JSON.stringify({ expiryDates: ({ NIFTY: [today, "24-Nov-2026"], BANKNIFTY: ["25-Nov-2026", "30-Dec-2026"], FINNIFTY: ["25-Nov-2026"], MIDCPNIFTY: ["25-Nov-2026"] })[decodeURIComponent(sym)] || ["25-Nov-2026", "30-Dec-2026"] }));
       if (/option-chain-v3/.test(path)) return reply(id, 200, JSON.stringify(chain(decodeURIComponent(sym), decodeURIComponent((/expiry=([^&]+)/.exec(path) || [])[1]), window.__bump)));
-      if (/index=NIFTY%20500$/.test(path)) return reply(id, 404, "");   // like NSE on 03-Dec-2026: the Intraday screener must fall back
       // 12-Dec-2026 Order Block → Big players: OI spurts + bulk / block deals
       if (/live-analysis-oi-spurts-underlyings/.test(path)) { const D = []; for (let n = 1; n < 60; n++) D.push({ symbol: "STK" + n, latestOI: 100000 + n * 900, prevOI: 100000, changeInOI: n * 900, volume: 5000 }); return reply(id, 200, JSON.stringify({ data: D })); }
       if (/snapshot-capital-market-largedeal/.test(path)) return reply(id, 200, JSON.stringify({ as_on_date: "19-Nov-2026", BULK_DEALS_DATA: [{ date: "19-Nov-2026", symbol: "STK2", clientName: "SOME FUND", buySell: "BUY", qty: "1500000", watp: "590.5" }], BLOCK_DEALS_DATA: [{ date: "19-Nov-2026", symbol: "STK5", clientName: "OTHER FUND", buySell: "SELL", qty: "800000", watp: "690" }] }));
@@ -172,31 +171,14 @@ const NATIVE_MOCK = (today) => {
   console.log("B app: screener Greeks", JSON.stringify(gk));
   // 18-Dec-2026: day-end summary JPG for the bots (made from today's ⭐ calls in the Log)
   const sj = await p.evaluate(async () => { const T = mzFno._test, d = "2026-11-20", t = Date.parse("2026-11-20T05:00:00Z") / 1000;
-    const rows = T.sumRows("fno", d).concat([
+    const rows = T.sumRows(d).concat([
       { e: { kind: "opt", sym: "RELIANCE", strike: 1500, type: "CE", exp: "25-Nov-2026", t, entry: 32.5, sl: 26, t1: 39, t2: 45.5, status: "T2" }, s: 1, lot: 500, exit: 45.5, traded: true, amt: 16250, pl: 6500 },
       { e: { kind: "opt", sym: "NIFTY", strike: 25600, type: "PE", exp: "24-Nov-2026", t, entry: 120, sl: 98, t1: 142, t2: 164, status: "SL" }, s: 1, lot: 75, exit: 98, traded: true, amt: 9000, pl: -1650 },
       { e: { kind: "opt", sym: "INFY", strike: 1600, type: "CE", exp: "25-Nov-2026", t, entry: 21, sl: 17, t1: 25, t2: 29, status: "NOT WATCHED" }, s: 1, lot: null, exit: null, traded: true, amt: null, pl: null }]);
-    const j = await T.sumJpg("fno", d, rows); return { n: j.n, pl: j.pl, jpg: j.url.startsWith("data:image/jpeg"), len: j.url.length, url: j.url }; });
+    const j = await T.sumJpg(d, rows); return { n: j.n, pl: j.pl, jpg: j.url.startsWith("data:image/jpeg"), len: j.url.length, url: j.url }; });
   if (!sj.jpg || sj.n !== 3 || sj.pl !== 4850) fails.push("B: day-end summary JPG " + JSON.stringify({ n: sj.n, pl: sj.pl, jpg: sj.jpg }));
   if (process.env.SUM_OUT) fs.writeFileSync(process.env.SUM_OUT, Buffer.from(sj.url.split(",")[1], "base64"));
   console.log("B app: day-end summary JPG", sj.n, "rows, net", sj.pl, ",", Math.round(sj.len * 0.75 / 1024), "KB");
-  const si = await p.evaluate(async () => { const T = mzFno._test, d = "2026-11-20", t = Date.parse("2026-11-20T05:00:00Z") / 1000;
-    const rows = [{ e: { kind: "stock", sym: "TATASTEEL", side: 1, t, entry: 150, sl: 148, t1: 152, t2: 154, status: "T2" }, s: 1, exit: 154, traded: true, pct: 2.6667 },
-      { e: { kind: "stock", sym: "HDFCBANK", side: -1, t, entry: 1000, sl: 1012, t1: 988, t2: 976, status: "SL" }, s: -1, exit: 1012, traded: true, pct: -1.2 },
-      { e: { kind: "stock", sym: "ITC", side: 1, t, entry: 400, sl: 396, t1: 404, t2: 408, status: "EXPIRED" }, s: 1, exit: null, traded: false, pct: 0 }];
-    const j = await T.sumJpg("intra", d, rows); return { n: j.n, pl: Math.round(j.pl * 100) / 100, url: j.url }; });
-  if (si.n !== 3 || si.pl !== 1.47) fails.push("B: Intraday day-end summary JPG " + JSON.stringify({ n: si.n, pl: si.pl }));
-  if (process.env.SUM_OUT) fs.writeFileSync(process.env.SUM_OUT.replace(/\.jpg$/, "_intra.jpg"), Buffer.from(si.url.split(",")[1], "base64"));
-  // 18-Dec-2026: evalStock on 1-minute candles (live watch of ⭐ calls): entry window = 3 × 15 min of time
-  const ev1 = await p.evaluate(() => { const ev = mzFno._test.logEvalStock, t0 = Date.parse("2026-11-20T04:30:00Z") / 1000;   // 10:00 IST
-    const e = { kind: "stock", mkt: "in", side: 1, day: "2026-11-20", t: t0, entry: 101, sl: 99, t1: 103, t2: 105 };
-    const flat = n => Array.from({ length: n }, (_, i) => ({ t: t0 + i * 60, o: 100, h: 100.5, l: 99.6, c: 100 }));
-    const a = ev(e, flat(40), 60).status, b = ev(e, flat(46), 60).status;
-    const run = flat(10).concat([{ t: t0 + 600, o: 100, h: 101.2, l: 100, c: 101 }, { t: t0 + 660, o: 101, h: 103.1, l: 101, c: 103 }]);
-    const c = ev(e, run, 60).status, d = ev(e, run.concat([{ t: t0 + 720, o: 103, h: 103, l: 98.9, c: 99 }]), 60);
-    return [a, b, c, d.status, d.endAt]; });
-  if (ev1.join() !== "PENDING,EXPIRED,ACTIVE · T1,T1,10:12") fails.push("B: 1-minute evalStock " + ev1.join());
-  console.log("B app: 1-minute evalStock", ev1.join(" | "));
   const hd = await p.evaluate(() => [mzFno._test.hdISO("26-Jan-2027"), mzFno._test.hdISO("5-Mar-2027"), mzFno._test.hdISO("2027-01-26")]);
   if (hd.join() !== "2027-01-26,2027-03-05,") fails.push("B: NSE holiday date " + JSON.stringify(hd));
   const wc = await p.evaluate(() => typeof mzFno.bgWatch === "function" && typeof mzFno.watchCount() === "number");
@@ -219,32 +201,18 @@ const NATIVE_MOCK = (today) => {
     return await mzWidgetProd();
   });
   if (!wp || wp.mt !== 90 || wp.heats !== 3 || wp.days.length !== 7 || wp.days[6].mt !== 90 || (wp.yMt !== 42 && new Date().getDate() !== 1)) fails.push("B: production widget " + JSON.stringify(wp));
-  // Intraday: its own Screener (NIFTY 500 share calls) + Log, the F&O screen hidden
-  await p.evaluate(() => { document.getElementById("backToMarketMenuBtn").click(); localStorage.setItem("intraTab", "scr"); document.querySelector('#marketSubNav [data-submkt="intra"]').click(); });
-  await p.waitForTimeout(6000);
-  const isc = await p.evaluate(() => { const S = mzIntra._test.scr, r = document.getElementById("intraRoot"), f = document.getElementById("fnoRoot");
-    return { u: S.universe, n: S.list.length, err: S.err, vis: !!r && !r.classList.contains("hidden"), fnoHidden: !f || f.classList.contains("hidden"), optInLog: mzIntra._test.logLoad().some(e => e.kind === "opt"), stockInFno: mzFno._test.logLoad().some(e => e.kind === "stock") }; });
-  if (!(isc.u > 0 && isc.n > 0) || isc.err || !isc.vis || !isc.fnoHidden || isc.optInLog || isc.stockInFno) fails.push("B: intraday screener " + JSON.stringify(isc));
-  await p.evaluate(() => document.querySelector('[data-itab="log"]').click()); await p.waitForTimeout(1500);
-  const ilg = await p.evaluate(() => (document.getElementById("intraLogView") || {}).textContent || "");
-  if (!/India · BUY/.test(ilg) || !/USA · SELL/.test(ilg)) fails.push("B: intraday log view");
-  // 📊 Study: closed calls with their checks
+  // 22-Dec-2026: Intraday is gone - no tile, no module, and the F&O log view with its 📊 Study still works
+  await p.evaluate(() => { document.getElementById("backToMarketMenuBtn").click(); document.querySelector('#marketSubNav [data-submkt="fno"]').click(); });
   const st = await p.evaluate(async () => {
     const t = Math.floor(Date.parse("2026-11-19T05:00:00Z") / 1000), L = [];
-    for (let i = 0; i < 24; i++) L.push({ key: "k" + i, kind: "stock", mkt: i % 3 ? "in" : "us", side: i % 4 ? 1 : -1, sym: "S" + i, day: "2026-11-19", t: t + i * 900, entry: 100, sl: 99, t1: 101, t2: 102,
-      status: ["SL", "T1", "T2", "SQ OFF"][i % 4], r: [-1, 1, 2, 0.3][i % 4], final: true, score: 6 + (i % 5), ck: { vwap: 1, ema: 1, st: 1, rsi: i % 2, macd: i % 3 ? 1 : 0, nifty: null }, rsi: 56 + i % 18, rv: 1 + (i % 4) * 0.6, risk: 0.3 + (i % 5) * 0.4 });
-    mzIntra._test.logSave(L);
-    document.querySelector('[data-itab="scr"]').click(); await new Promise(r => setTimeout(r, 300)); document.querySelector('[data-itab="log"]').click(); await new Promise(r => setTimeout(r, 1500));
-    return (document.getElementById("intraLogView") || {}).textContent || "";
-  });
-  if (!/Study/.test(st) || !/Each check/.test(st) || !/RSI ✗/.test(st) || !/Entry time/.test(st)) fails.push("B: intraday study view " + st.slice(0, 200));
+    for (let i = 0; i < 24; i++) L.push({ key: "k" + i, kind: "opt", src: i % 3 ? "scr" : "chain", sym: "S" + i, strike: 100, type: i % 2 ? "CE" : "PE", day: "2026-12-19", t: t + i * 900, entry: 100, sl: 90, t1: 110, t2: 120, pk: i % 4 === 0,
+      status: ["SL", "T1", "T2", "SQ OFF"][i % 4], r: [-1, 1, 2, 0.3][i % 4], final: true, score: 6 + (i % 5), dte: i % 9, ck: { vwap: 1, ema: 1, st: 1, rsi: i % 2, macd: i % 3 ? 1 : 0 } });
+    mzFno._test.logSave(L.concat({ key: "old", kind: "stock", sym: "OLDSHARE", day: "2026-12-19", t }));
+    document.querySelector('#fnoRoot [data-ftab="log"]').click(); await new Promise(r => setTimeout(r, 1500));
+    return { txt: (document.getElementById("fnoLogView") || {}).textContent || "", tile: !!document.querySelector('[data-submkt="intra"]'), mod: !!window.mzIntra }; });
+  if (st.tile || st.mod || /OLDSHARE|Intraday/i.test(st.txt)) fails.push("B: Intraday is still there " + JSON.stringify({ tile: st.tile, mod: st.mod }));
+  if (!/Study/.test(st.txt) || !/Each check/.test(st.txt) || !/RSI ✗/.test(st.txt) || !/Entry time/.test(st.txt)) fails.push("B: F&O study view " + st.txt.slice(0, 200));
   errs.forEach(e => fails.push("B: " + e));
-  await p.evaluate(() => document.querySelector('[data-itab="us"]').click()); await p.waitForTimeout(6000);
-  const us = await p.evaluate(() => { const S = mzIntra._test.usScr, v = document.getElementById("usScrView"); return { u: S.universe, n: S.list.length, err: S.err, src: S.src, vis: !!v && !v.classList.contains("hidden"), txt: (v && v.textContent || "").slice(0, 200) }; });
-  if (!(us.u > 0 && us.n > 0) || us.err || !us.vis || !/S&P 500/.test(us.txt)) fails.push("B: USA screener " + JSON.stringify(us));
-  const isrc = await p.evaluate(() => mzIntra._test.scr.src);
-  if (isrc !== "SECURITIES IN F&O") fails.push("B: intraday list fallback " + isrc);
-  console.log(`B app: intraday ${isc.n}/${isc.u} from ${isrc}, USA ${us.n}/${us.u}`);
   console.log(`B app: gamma toggle ${gw}, option chain ${chain ? "PCR " + chain.pcr.toFixed(2) + " · max pain " + chain.mp + " · " + chain.sig : "none"}, screener ${sc.n}/${sc.u}, log ${lg}, widget ${wm ? wm.n + " indices" : "none"} / prod ${wp ? wp.mt + " MT " + wp.heats + " heats" : "none"}, ${errs.length} page errors`);
   await ctx.close();
 }
@@ -336,12 +304,13 @@ const NATIVE_MOCK = (today) => {
     const { p, errs, ctx } = await newPage(NATIVE_MOCK);
     await graphRelay(p, false);
     await p.evaluate(() => localStorage.setItem("fnoTab", "scr"));
-    await openMkt(p, "fno"); await p.waitForTimeout(1500); await p.evaluate(() => document.querySelector('#fnoRoot [data-ftab="scr"]').click()); await p.waitForTimeout(9000);
+    await openMkt(p, "fno"); await p.waitForTimeout(1500);
+    await p.evaluate(() => { const a = account; setInterval(() => { account = a; }, 100); });   // the page's own sign-in check clears the test account while it loads
+    await p.evaluate(() => document.querySelector('#fnoRoot [data-ftab="scr"]').click()); for (let i = 0; i < 60 && !relayBody; i++) await p.waitForTimeout(500);   // saved about 2 s after the scan and its log check
     if (process.env.DBG) console.log(await p.evaluate(() => { const S = mzFno._test.scr; return JSON.stringify({ n: S.list.length, at: S.at, err: S.err, go: S.list.filter(x => x.a && x.a.go).length, w: S.list.filter(x => x.a && x.a.signal === "WATCH").length, sig: S.list.slice(0, 5).map(x => x.a && x.a.signal) }); }), (relayBody || "").slice(0, 300));
-    await p.evaluate(() => localStorage.setItem("intraTab", "scr")); await openMkt(p, "intra"); await p.waitForTimeout(9000);
     let R = null; try { R = JSON.parse(relayBody || "null"); } catch (e) {}
-    const got = R ? { fno: (R.packs.fno || { list: [] }).list.length, intra: (R.packs.intra || { list: [] }).list.length, lf: R.logs.fno.length, li: R.logs.intra.length } : null;
-    if (!got || !got.fno || !got.intra) fails.push("D: phone did not save the screeners " + JSON.stringify(got));
+    const got = R ? { fno: (R.packs.fno || { list: [] }).list.length, lf: R.logs.fno.length, intra: !!(R.packs.intra || R.packs.us || R.logs.intra) } : null;
+    if (!got || !got.fno || got.intra) fails.push("D: phone did not save the Screener " + JSON.stringify(got));
     errs.forEach(e => fails.push("D1: " + e));
     console.log("D phone → OneDrive: " + JSON.stringify(got) + ", " + (relayBody || "").length + " bytes");
     await ctx.close();
@@ -350,26 +319,16 @@ const NATIVE_MOCK = (today) => {
   {
     const { p, errs, ctx } = await newPage(null);
     await graphRelay(p, true);
-    await p.evaluate(() => { localStorage.setItem("fnoTab", "chain"); localStorage.setItem("intraTab", "scr"); });
+    await p.evaluate(() => { localStorage.setItem("fnoTab", "chain"); });
     await openMkt(p, "fno"); await p.waitForTimeout(2500);
     const f = await p.evaluate(() => { const r = document.getElementById("fnoRoot"), v = document.getElementById("fnoScrView");
       return { note: (r.querySelector(".relayNote") || {}).textContent || "", cards: v ? v.querySelectorAll(".sCard").length : -1, chainTab: !!r.querySelector('[data-ftab="chain"]'), btn: (v && v.querySelector('[data-act="scan"]') || {}).textContent }; });
     await p.evaluate(() => document.querySelector('#fnoRoot [data-ftab="log"]').click()); await p.waitForTimeout(800);
     const fl = await p.evaluate(() => (document.getElementById("fnoLogView") || {}).textContent || "");
-    await openMkt(p, "intra"); await p.waitForTimeout(2500);
-    const i = await p.evaluate(() => { const v = document.getElementById("intraScrView"); return { cards: v ? v.querySelectorAll(".sCard").length : -1, note: (document.querySelector("#intraRoot .relayNote") || {}).textContent || "" }; });
-    await p.evaluate(() => document.querySelector('[data-itab="log"]').click()); await p.waitForTimeout(800);
-    const il = await p.evaluate(() => (document.getElementById("intraLogView") || {}).textContent || "");
     if (!/From the phone/.test(f.note) || f.cards < 1 || f.chainTab || !/Reload/.test(f.btn || "")) fails.push("D: website F&O " + JSON.stringify(f));
     if (!/Screener · BUY CE/.test(fl) || /🗑/.test(fl)) fails.push("D: website F&O log " + fl.slice(0, 120));
-    if (i.cards < 1 || !/From the phone/.test(i.note)) fails.push("D: website Intraday " + JSON.stringify(i));
-    if (!/India · BUY/.test(il)) fails.push("D: website Intraday log");
     errs.forEach(e => fails.push("D2: " + e));
-    console.log(`D website: F&O ${f.cards} card(s), Intraday ${i.cards} card(s), "${f.note.slice(0, 60)}"`);
-    if (process.env.SHOT) {   // a picture of the website's Intraday view (the test page's access-check screen moved aside)
-      await p.evaluate(() => { document.querySelector('[data-itab="scr"]').click(); [...document.querySelectorAll("body *")].filter(e => /Access denied/.test(e.textContent || "") && getComputedStyle(e).position === "fixed").forEach(e => e.style.display = "none"); });
-      await p.waitForTimeout(500); await p.locator("#intraRoot").screenshot({ path: process.env.SHOT.replace(".png", "-relay.png") });
-    }
+    console.log(`D website: F&O ${f.cards} card(s), "${f.note.slice(0, 60)}"`);
     await ctx.close();
   }
 }
@@ -530,11 +489,11 @@ const NATIVE_MOCK = (today) => {
   const ob = await p.evaluate(() => { const S = mzOb._test.S, r = document.getElementById("obRoot");
     return { n: S.stocks.length, err: S.err, at: !!S.at, lines: S.stocks.filter(s => s.line && s.line.some(v => v != null)).length, bull: mzOb._test.ranks(1).length, bear: mzOb._test.ranks(-1).length,
       secs: mzOb._test.sectors().map(x => x.name).join(","), vis: !!r && !r.classList.contains("hidden"), up: r.querySelector('[data-k="up"]').textContent, dn: r.querySelector('[data-k="dn"]').textContent,
-      tiles: r.querySelectorAll(".obTile").length, rows: r.querySelectorAll(".obRow").length, intraHidden: !document.getElementById("intraRoot") || document.getElementById("intraRoot").classList.contains("hidden") }; });
+      tiles: r.querySelectorAll(".obTile").length, rows: r.querySelectorAll(".obRow").length }; });
   const bp = await p.evaluate(() => { const S = mzOb._test.S; return { buy: mzOb._test.bigRanks(1).length, sell: mzOb._test.bigRanks(-1).length, oi: S.stocks.filter(s => s.bp && s.bp.type).length, dl: S.stocks.filter(s => s.bp && s.bp.dl).length, deals: S.stocks.filter(s => s.bp && s.bp.dn).length, src: (document.querySelector('#obRoot [data-k="bpsrc"]') || {}).textContent, rows: document.querySelectorAll("#obRoot .obBpRow").length }; });
   if (!(bp.buy > 0 && bp.oi > 50 && bp.dl > 50 && bp.deals === 2 && bp.rows > 0 && !/OI NOT FOUND/.test(bp.src))) fails.push("H: big players " + JSON.stringify(bp));
   console.log("H big players: " + JSON.stringify(bp));
-  if (!(ob.n === 60 && ob.at && !ob.err && ob.lines > 50 && ob.bull > 0 && ob.bear > 0 && ob.vis && ob.tiles === 60 && ob.rows > 0 && /BANK/.test(ob.secs) && /OTHERS/.test(ob.secs) && ob.intraHidden)) fails.push("H: order block scan " + JSON.stringify(ob));
+  if (!(ob.n === 60 && ob.at && !ob.err && ob.lines > 50 && ob.bull > 0 && ob.bear > 0 && ob.vis && ob.tiles === 60 && ob.rows > 0 && /BANK/.test(ob.secs) && /OTHERS/.test(ob.secs))) fails.push("H: order block scan " + JSON.stringify(ob));
   await p.screenshot({ path: "/tmp/ob-app.png", fullPage: true }).catch(() => {});
   await p.evaluate(() => { const i = document.getElementById("obQ"); i.value = "stk1"; i.dispatchEvent(new Event("input", { bubbles: true })); i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   await p.waitForTimeout(800);

@@ -157,10 +157,10 @@ function doPost(e) {
         if (!it) throw new Error("not in the access list: " + email);
         it.hide = h;
         save_(L);
-      } else if (action === "dash") {           // the owner's Market dashboard links (India / USA / Intraday), shared with every account
+      } else if (action === "dash") {           // the owner's Market dashboard links (India / USA), shared with every account
         let d = {}; try { d = JSON.parse(String(p.dash || "{}")); } catch (x) { throw new Error("bad links"); }
         const ok = {};
-        ["ind", "us", "intra"].forEach(function (k) {
+        ["ind", "us"].forEach(function (k) {
           const u = String(d[k] || "");
           if (!u) return;
           if (!/^https:\\/\\/script\\.google\\.com\\/macros\\/s\\/[A-Za-z0-9_-]{30,}\\/exec(\\?[A-Za-z0-9_=&.%-]*)?$/.test(u) || u.length > 400) throw new Error("not a dashboard link: " + k);

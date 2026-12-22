@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <title>Moltrix · background screener</title>
 <!-- Opened only by the Moltrix Android app's background Screener (ScrService, every 15 min on weekdays).
-     Runs the same screener code as F&O → Screener and Intraday → Screener (js/fno.js: F&O, then Intraday), then Market → Order Block (js/order-block.js), and reports back to the app. -->
+     Runs the same screener code as F&O → Screener (js/fno.js), then Market → Order Block (js/order-block.js), and reports back to the app. -->
 </head>
 <body>
 <script>
@@ -26,7 +26,7 @@
       if (!window.mzOb || !window.mzOb.bgScan) return Promise.resolve({ err: "code did not load" });
       return window.mzOb.bgScan().then(null, function (e) { return { err: String((e && e.message) || e) }; });
     };
-    // 18-Dec-2026: one scan = F&O + Intraday screeners, then Order Block; r.watch = ⭐ calls of today still open (the Android app
+    // 18-Dec-2026: one scan = F&O Screener, then Order Block; r.watch = ⭐ calls of today still open (the Android app
     // then keeps this page and calls mzWatch() every minute, and mzBgRun() again at the next 15-minute slot)
     var run = function () {
       return window.mzFno.bgScan().then(function (r) {

@@ -3,7 +3,7 @@
    sector lines = average of that sector's F&O stocks), order-block zones + liquidity levels ranked into the strongest
    bullish and bearish setups, stock tiles grouped by sector, search, and a chart of each stock with its zones.
    Data: NSE's F&O list (live price / % change) and NSE's sector index lists through the Moltrix Android app, Yahoo 5-min
-   candles (5 days) for the lines and zones - the same phone bridge as F&O / Intraday (js/fno.js → window.mzMkt).
+   candles (5 days) for the lines and zones - the same phone bridge as F&O (js/fno.js → window.mzMkt).
    The website (no phone app) shows the phone's last scan, saved to the signed-in user's OneDrive (app folder, ob_relay.json).
    Missing data stays missing (NOT FOUND), never guessed. Mechanical rules only - not investment advice. ===== */
 (function orderBlockModule() {
@@ -501,8 +501,8 @@
     t.textContent = S.err ? "⚠️ " + S.err : S.at ? `${S.stocks.length} ${T_("stocks")} · ${tTime(S.at)}${S.quoteAt > S.at ? " · " + T_("prices") + " " + tTime(S.quoteAt) : ""}${nb ? ` · ${nb} ${T_("candles")} ${NF}` : ""}` : (S.stocks.length ? "" : "…");
     renderProgress();
   }
-  // 🔔 Background scan: the same switch as F&O / Intraday (the app's ScrAlarm every 15 min on weekdays) - scr-bg.html runs
-  // F&O, Intraday and then this Order Block scan, and saves it on the phone + for the website
+  // 🔔 Background scan: the same switch as F&O (the app's ScrAlarm every 15 min on weekdays) - scr-bg.html runs
+  // F&O and then this Order Block scan, and saves it on the phone + for the website
   const bgOk = () => !!(window.MoltrixApp && typeof MoltrixApp.scrBg === "function");
   function renderBg() {
     const b = q1("bg"); if (!b) return;

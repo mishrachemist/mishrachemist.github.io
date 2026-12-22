@@ -312,8 +312,8 @@
       out.rates_as_on = D.updated || null;
       out.news = (D.news || []).slice(0, 5).map(n => n.t);
     } else out.gold_silver = "NOT FOUND";
-    // F&O log = option calls only; Intraday log = share calls only (BUY / SELL)
-    for (const [ls, k, what] of [["fnoSigLog", "fno_signals", "F&O"], ["intraSigLog", "intraday_signals", "Intraday"]]) {
+    // F&O log = option calls only
+    for (const [ls, k, what] of [["fnoSigLog", "fno_signals", "F&O"]]) {
       let L = []; try { L = JSON.parse(localStorage.getItem(ls) || "[]"); } catch (e) {}
       if (L.length) {
         const lastDay = L[L.length - 1].day;
@@ -322,7 +322,7 @@
       } else out[k] = "NOT FOUND on this device (the " + what + " screener runs in the Moltrix phone app)";
     }
     const mantra = $("mkNoteText"); if (mantra && mantra.textContent.trim()) out.todays_mantra = mantra.textContent.trim();
-    out.dashboards = "Market Health India / USA are Google Sheet pages: open them with open_screen marketdash/ind, marketdash/us (their numbers cannot be read); marketdash/intra = Intraday Screener (NIFTY 500 share calls), marketdash/fno = F&O (option chain + option-call Screener)";
+    out.dashboards = "Market Health India / USA are Google Sheet pages: open them with open_screen marketdash/ind, marketdash/us (their numbers cannot be read); marketdash/fno = F&O (option chain + option-call Screener)";
     return out;
   }
 

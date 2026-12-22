@@ -1,27 +1,27 @@
 /*
- * Moltrix Calls — 3 Telegram bots: Moltrix Pulse (Intraday), Moltrix Orbit (Swing), Moltrix Edge (F&O)  (17-Dec-2026)
+ * Moltrix Calls — 2 Telegram bots: Moltrix Orbit (Swing), Moltrix Edge (F&O)  (17-Dec-2026)
+ *  22-Dec-2026: Moltrix Pulse (Intraday) removed; its bot gets no messages and gives no answers any more.
  *  20-Dec-2026: every call / update / Swing alert carries a "📈 Chart" button (Telegram Mini App tg-chart.html; candles via doGet);
  *  21-Dec-2026: a 📈 link after the share name instead, once the bot's Main Mini App is switched on in BotFather.
  *
- *  Moltrix Pulse (Intraday) : A-grade Intraday (India) calls of the Moltrix screener + Entry / T1 / T2 / SL / Square-off updates
  *  Moltrix Edge (F&O)       : A-grade F&O Screener option calls (BUY CE / PE) + T1 / T2 / SL / close updates
  *  Moltrix Orbit (Swing)    : stocks newly in the V5 PRO "V&T breakout screen" list with CAR Rating "Buy…" (alert only, no SL / target)
  *
- *  18-Dec-2026: Pulse = ⭐ Pick Intraday calls, Edge = ⭐ Pick F&O calls (shares + indices); after the market (about 15:45) each
- *  bot also gets a day-end summary JPG (made on the phone: callsum_intra.jpg / callsum_fno.jpg in the OneDrive app folder).
+ *  18-Dec-2026: Edge = ⭐ Pick F&O calls (shares + indices); after the market (about 15:45) it also gets a day-end
+ *  summary JPG (made on the phone: callsum_fno.jpg in the OneDrive app folder).
  *  Calls come from the phone: after every Moltrix scan the phone saves scr_relay.json in OneDrive (Moltrix app folder).
  *  This script reads it every 5 minutes (weekdays 09:10–16:30 IST), and at once when the phone pings the web app (18-Dec-2026:
- *  the phone watches the ⭐ calls every minute and pings on a new call or any entry / T1 / T2 / SL / square-off). The only file
+ *  the phone watches the ⭐ calls every minute and pings on a new call or any T1 / T2 / SL / square-off). The only file
  *  written to OneDrive is calls_ping.json (this web app's address + the ping key, for the phone).
  *  Anyone can ask to join a bot (/start); the owner gets Approve / Reject buttons in that bot. Each bot is approved separately.
  *  Approved users cannot forward or save the calls (protect_content).
  *
  *  Script properties (Project Settings → Script properties):
- *    TG_INTRA, TG_SWING, TG_FNO  = the three BotFather tokens
+ *    TG_SWING, TG_FNO  = the two BotFather tokens
  *  Everything else (owner, Microsoft sign-in, users) is saved by the script itself.
  *
- *  Setup: 1) paste this file, Save   2) add the 3 tokens   3) run setup once (allow permissions)
- *         4) send  /link CODE  (code from the setup log) to each of the 3 bots
+ *  Setup: 1) paste this file, Save   2) add the 2 tokens   3) run setup once (allow permissions)
+ *         4) send  /link CODE  (code from the setup log) to each of the 2 bots
  *         5) send  /login  to any one bot and sign in with the Moltrix Microsoft account
  */
 
@@ -38,7 +38,7 @@ const FOOT = "\n<i>Educational only · not investment advice</i>";
 
 // ---------- disclaimer (17-Dec-2026): shown on /start and /disclaimer; a new user must tap "I agree" before the request goes to the owner
 const DISC_EN = "⚠️ <b>Disclaimer</b>\n" +
-  "Moltrix Pulse, Moltrix Orbit and Moltrix Edge are for educational and study purposes only.\n" +
+  "Moltrix Orbit and Moltrix Edge are for educational and study purposes only.\n" +
   "• The owner of these bots is not registered with SEBI as an Investment Adviser or Research Analyst.\n" +
   "• Calls are made automatically by a screener (software). They are not investment advice and not a recommendation to buy or sell any share or option.\n" +
   "• Trading in shares, futures and options is risky. You can lose part or all of your money, and F&amp;O losses can be bigger than the amount invested.\n" +
@@ -48,7 +48,7 @@ const DISC_EN = "⚠️ <b>Disclaimer</b>\n" +
   "• The owner is not responsible for any profit or loss from the use of these calls.\n" +
   "By using this bot, you accept these terms.";
 const DISC_HI = "⚠️ <b>अस्वीकरण (Disclaimer)</b>\n" +
-  "Moltrix Pulse, Moltrix Orbit और Moltrix Edge केवल शैक्षिक और अध्ययन के उद्देश्य से हैं।\n" +
+  "Moltrix Orbit और Moltrix Edge केवल शैक्षिक और अध्ययन के उद्देश्य से हैं।\n" +
   "• इन बॉट्स के मालिक SEBI में Investment Adviser या Research Analyst के रूप में पंजीकृत नहीं हैं।\n" +
   "• कॉल एक स्क्रीनर (सॉफ़्टवेयर) द्वारा अपने-आप बनते हैं। ये निवेश सलाह नहीं हैं और किसी शेयर या ऑप्शन को खरीदने या बेचने की सिफ़ारिश नहीं हैं।\n" +
   "• शेयर, फ़्यूचर्स और ऑप्शंस में ट्रेडिंग जोखिम भरी है। आपका कुछ या पूरा पैसा डूब सकता है। F&amp;O में नुकसान लगाई गई रक़म से भी ज़्यादा हो सकता है।\n" +
@@ -61,7 +61,6 @@ const ABOUT_SHORT = "Educational screener alerts only. Not SEBI registered. Not 
 const descOf = b => BOTS[b].name + " - " + BOTS[b].about + "\n\n⚠️ For educational purposes only. The owner is not SEBI registered. Calls are made by a screener and are not investment advice. Trading is risky - you can lose money. No fee, no paid service.\n\nAccess only after the owner approves. Press Start.";
 
 const BOTS = {
-  intra: { prop: "TG_INTRA", name: "Moltrix Pulse", about: "Intraday: ⭐ Pick calls on NSE shares with live updates and a day-end summary." },
   swing: { prop: "TG_SWING", name: "Moltrix Orbit", about: "Swing: new CAR Rating 'Buy' stocks of the V&T breakout screen." },
   fno:   { prop: "TG_FNO",   name: "Moltrix Edge", about: "F&O: ⭐ Pick option calls (BUY CE / PE) with live updates and a day-end summary." }
 };
@@ -148,8 +147,8 @@ function setup() {
     out.push(BOTS[b].name + ": OK  @" + me.result.username);
   });
   // so the first read posts nothing old
-  pDel("SENT_intra"); pDel("SENT_fno"); pDel("RELAY_T"); pDel("SWING_LAST"); pDel("SWING_AT");
-  out.push("", "Now send this to EACH of the 3 bots:   /link " + code, "Then send  /login  to any one bot.");
+  pDel("SENT_fno"); pDel("RELAY_T"); pDel("SWING_LAST"); pDel("SWING_AT");
+  out.push("", "Now send this to EACH of the 2 bots:   /link " + code, "Then send  /login  to any one bot.");
   Logger.log(out.join("\n"));
   return out.join("\n");
 }
@@ -359,37 +358,29 @@ function msToken() {
   return r.access_token;
 }
 
-// ================= Intraday + F&O calls from the phone's scan file =================
+// ================= F&O calls from the phone's scan file =================
 function n2(v) {   // 2 decimals with Indian commas (no Intl - not sure in every Apps Script runtime)
   if (v == null || v === "" || isNaN(v)) return "NOT FOUND";
   const neg = Number(v) < 0, s = Math.abs(Number(v)).toFixed(2), i = s.split(".")[0], d = s.split(".")[1];
   const last3 = i.slice(-3), rest = i.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
   return (neg ? "-" : "") + (rest ? rest + "," : "") + last3 + "." + d;
 }
-const isOpt = e => e.kind === "opt";
-function callTitle(e) {
-  return isOpt(e) ? "BUY " + e.sym + " " + e.strike + " " + e.type : (e.side === -1 ? "SELL " : "BUY ") + e.sym;
-}
+const callTitle = e => "BUY " + e.sym + " " + e.strike + " " + e.type;
 function newCallText(e, b) {
   const ic = b ? chartIcon(b, callChart(b, e)) : "";
-  if (isOpt(e)) return "📋 <b>" + esc(callTitle(e)) + "</b>" + ic + (e.exp ? " · exp " + esc(e.exp) : "") +
+  return "📋 <b>" + esc(callTitle(e)) + "</b>" + ic + (e.exp ? " · exp " + esc(e.exp) : "") +
     "\nPremium: " + n2(e.entry) + "\nSL: " + n2(e.sl) + "\nT1: " + n2(e.t1) + " · T2: " + n2(e.t2) +
     "\n🕒 " + hmOfUnix(e.t) + " IST" + FOOT;
-  return (e.side === -1 ? "🔻" : "⚡") + " <b>" + esc(callTitle(e)) + "</b>" + ic + " · Intraday" +
-    "\nEntry: " + n2(e.entry) + "\nSL: " + n2(e.sl) + "\nT1: " + n2(e.t1) + " · T2: " + n2(e.t2) +
-    "\n🕒 " + hmOfUnix(e.t) + " IST · square-off 15:15" + FOOT;
 }
 // what each new status means; null = no message
 function updateText(e, prev, b) {
   const st = e.status, at = e.endAt ? " · " + esc(e.endAt) : "", r = e.r != null ? " (" + (e.r >= 0 ? "+" : "") + e.r + "R)" : "";
   const head = "<b>" + esc(callTitle(e)) + "</b>" + (b ? chartIcon(b, callChart(b, e)) : "");
-  if (st === "ACTIVE" && prev === "PENDING") return "▶️ " + head + " · entry " + n2(e.entry) + " reached";
   if (st === "ACTIVE · T1") return "🎯 " + head + " · T1 " + n2(e.t1) + " hit – book profit / move SL to entry (T2 " + n2(e.t2) + " next)";
   if (st === "T2") return "🎯🎯 " + head + " · T2 " + n2(e.t2) + " hit" + at + r;
   if (st === "T1") return "✅ " + head + " · closed after T1" + at + r;
   if (st === "SL") return "❌ " + head + " · SL " + n2(e.sl) + " hit" + at + r;
-  if (st === "SQ OFF") return "⏹ " + head + " · squared off" + (isOpt(e) && e.lastP != null ? " at " + n2(e.lastP) : "") + r;
-  if (st === "EXPIRED") return "⌛ " + head + " · entry not reached - call cancelled";
+  if (st === "SQ OFF") return "⏹ " + head + " · squared off" + (e.lastP != null ? " at " + n2(e.lastP) : "") + r;
   if (st === "NOT WATCHED") return "ℹ️ " + head + " · premium not tracked after the call - closed without result";
   return null;
 }
@@ -415,8 +406,9 @@ function relayCalls() {
   if (j && Array.isArray(j.holidays) && j.holidays.length) pSet("NSE_HOL", j.holidays);   // NSE trading holidays, read on the phone
   if (!j || !j.logs || Number(pGet("RELAY_T", 0)) === j.t) return;
   const today = ist().date;
-  [["intra", "intra"], ["fno", "fno"]].forEach(([w, b]) => {
-    const L = (j.logs[w] || []).filter(e => e && e.key && e.ag === true && (w === "fno" ? isOpt(e) : !isOpt(e) && e.mkt !== "us"));
+  ["fno"].forEach(w => {
+    const b = w;
+    const L = (j.logs[w] || []).filter(e => e && e.key && e.ag === true && e.kind === "opt");
     const first = P.getProperty("SENT_" + w) === null, S = pGet("SENT_" + w, {});
     L.forEach(e => {
       const k = e.key, prev = S[k];
@@ -461,17 +453,18 @@ function pingFile() {
 const SUM_URL = w => "https://graph.microsoft.com/v1.0/me/drive/special/approot:/callsum_" + w + ".jpg:/content";
 function sendSummaries(j) {
   const S = (j && j.sum) || {}, today = ist().date;
-  [["intra", "intra"], ["fno", "fno"]].forEach(([w, b]) => {
+  ["fno"].forEach(w => {
+    const b = w;
     const s = S[w];
     // 18-Dec-2026: sent once per making - the phone's "📊 Send now" makes it again (new time "at"), which is sent again
-    const sk = today + "|" + (s.at || "");
+    const sk = today + "|" + (s && s.at || "");
     if (!s || s.day !== today || !(s.n > 0) || !tok(b) || String(pGet("SUM_" + w, "")) === sk || (!s.at && pGet("SUM_" + w, "") === today)) return;
     const r = graphGet(SUM_URL(w));
     if (r.getResponseCode() !== 200) throw new Error(BOTS[b].name + " JPG: OneDrive HTTP " + r.getResponseCode());
     const blob = r.getBlob().setContentType("image/jpeg").setName(w + "_summary_" + today + ".jpg");
     const pl = Number(s.pl);
     broadcastPhoto(b, blob, "📊 <b>" + esc(BOTS[b].name) + "</b> · day-end summary · " + esc(today.split("-").reverse().join("-")) +
-      "\n" + s.n + " call(s) · net " + (pl > 0 ? "+" : "") + (w === "fno" ? "₹" + n2(pl) + " on 1 lot each" : pl.toFixed(2) + " % (sum of calls)") + " · charges not included" + FOOT);
+      "\n" + s.n + " call(s) · net " + (pl > 0 ? "+" : "") + "₹" + n2(pl) + " on 1 lot each" + " · charges not included" + FOOT);
     pSet("SUM_" + w, sk);
   });
 }
@@ -556,8 +549,8 @@ function chartUrl(b, o) {
   return CHART_PAGE + "?" + Object.keys(q).map(k => k + "=" + encodeURIComponent(q[k])).join("&");
 }
 function callChart(b, e) {
-  const s = isOpt(e) ? (e.idx || CHART_IX[String(e.sym).toUpperCase()] ? "@" + e.sym : e.sym) : e.sym;
-  return isOpt(e) ? { t: "📈 Chart · " + e.sym, s, tf: "15m", k: e.strike, ty: e.type } : { t: "📈 Chart · " + e.sym, s, tf: "15m", lv: [e.entry, e.sl, e.t1, e.t2] };
+  const s = e.idx || CHART_IX[String(e.sym).toUpperCase()] ? "@" + e.sym : e.sym;
+  return { t: "📈 Chart · " + e.sym, s, tf: "15m", k: e.strike, ty: e.type };
 }
 // the buttons (Telegram: at most 100; here 3 a row, 60 at most); null when the web app address is not known
 function chartKb(b, list) {
