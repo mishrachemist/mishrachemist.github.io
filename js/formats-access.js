@@ -104,6 +104,29 @@ function doPost(e) {
       if (role !== "none" && (r.hide || []).indexOf("marketdash") < 0) r.dash = role === "owner" ? dash_() : mine_(dash_(), me.email);   // Market dashboard links - not to an account whose Market tile is hidden
       return out_(r);
     }
+    // SOP / WI list for granted accounts (09-Dec-2026): the owner's app puts a gzip copy here ("sopput"), every allowed account reads it ("soplist")
+    if (action === "sopput") {
+      if (role !== "owner") return out_({ ok: false, error: "owner only" });
+      const gz = String(p.gz || ""), tag = String(p.tag || "").slice(0, 200);
+      if (!gz || gz.length > 5000000 || !/^[A-Za-z0-9+\\/=]+$/.test(gz)) return out_({ ok: false, error: "bad data" });
+      const ss = sheet_().getParent();
+      const sh = ss.getSheetByName("SOP") || ss.insertSheet("SOP");
+      sh.clear();
+      const parts = []; for (let i = 0; i < gz.length; i += 45000) parts.push(["x" + gz.slice(i, i + 45000)]);
+      sh.getRange(1, 1, parts.length, 1).setValues(parts);
+      sh.getRange(1, 2).setValue("x" + tag);
+      if (!sh.isSheetHidden()) sh.hideSheet();
+      return out_({ ok: true, parts: parts.length });
+    }
+    if (action === "soplist") {
+      if (role === "none") return out_({ ok: false, error: "not allowed" });
+      const sh = sheet_().getParent().getSheetByName("SOP");
+      if (!sh || sh.getLastRow() < 1) return out_({ ok: false, error: "the SOP / WI list is not shared yet" });
+      const tag = String(sh.getRange(1, 2).getValue() || "").slice(1);
+      if (p.tag && String(p.tag) === tag) return out_({ ok: true, same: true, tag: tag });
+      const gz = sh.getRange(1, 1, sh.getLastRow(), 1).getValues().map(function (r) { return String(r[0]).slice(1); }).join("");
+      return out_({ ok: true, tag: tag, gz: gz });
+    }
     if (action === "log") {
       rate_(me.email);
       sheet_().appendRow([new Date(), safe_(me.email), safe_(me.name), role, safe_(String(p.event || "").slice(0, 40)), safe_(String(p.device || "").slice(0, 120)),
@@ -160,6 +183,7 @@ function who_(token) {
   const ck = "id" + sha_(token);
   const hit = cache.get(ck);
   if (hit) return JSON.parse(hit);
+  many_();   // 22-Dec-2026 security: not more than 120 new sign-in checks a minute
   const r = UrlFetchApp.fetch("https://graph.microsoft.com/v1.0/me?$select=displayName,mail,userPrincipalName",
     { headers: { Authorization: "Bearer " + token }, muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw new Error("sign in again");
@@ -172,6 +196,12 @@ function who_(token) {
   const me = { email: email, name: String(j.displayName || "") };
   cache.put(ck, JSON.stringify(me), 600);
   return me;
+}
+
+function many_() {
+  const c = CacheService.getScriptCache(), k = "many" + Math.floor(Date.now() / 60000), n = parseInt(c.get(k) || "0", 10);
+  if (n >= 120) throw new Error("too many requests - try again in a minute");
+  c.put(k, String(n + 1), 120);
 }
 
 function role_(email) {

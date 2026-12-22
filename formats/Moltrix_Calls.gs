@@ -587,7 +587,11 @@ function doGet(e) {
   const q = (e && e.parameter) || {}, out = o => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
   if (!q.chart) return out({ err: "no" });
   try {
-    if (!tgWho(q.b, q.a)) return out({ err: "Open the chart from the Moltrix bot (only approved users)", sym: q.s, tf: q.tf });
+    const who = tgWho(q.b, q.a);
+    if (!who) return out({ err: "Open the chart from the Moltrix bot (only approved users)", sym: q.s, tf: q.tf });
+    const rc = CacheService.getScriptCache(), rk = "RL" + who + "_" + Math.floor(Date.now() / 60000), rn = Number(rc.get(rk) || 0);   // 22-Dec-2026: at most 90 chart calls a minute per user
+    if (rn >= 90) return out({ err: "Too many requests - wait a minute", sym: q.s, tf: q.tf });
+    rc.put(rk, String(rn + 1), 120);
     return out(chartData(q.s, q.m, q.tf));
   } catch (x) { return out({ err: String(x && x.message || x), sym: q.s, tf: q.tf }); }
 }
