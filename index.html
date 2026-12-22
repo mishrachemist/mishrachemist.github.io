@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/npm/@azure/msal-browser@5.16.0/ https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/ https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/ https://cdn.jsdelivr.net/npm/exceljs@4.4.0/ https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1/ blob:; worker-src 'self' blob: https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1/; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://moltrix-relay.mishrachemist.workers.dev https://get.geojs.io https://cdn.jsdelivr.net/npm/@tesseract.js-data/ https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1/ https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "c13c702406"; const APP_BUILT = "2026.12.22.2029";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "3eae8dae1c"; const APP_BUILT = "2026.12.22.2052";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -514,6 +514,37 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
     .gmFull #dmMsgMiner{ height:min(22vh, 110px) !important; }
   }
 </style>
+<style>
+  /* ===== Ball Jump + Diamond Mine: keypad-phone pixel look (22-Dec-2026). .gmRetro is set by js/games-ball-mine.js ===== */
+  .gmRetro{ font-family:"MzPixel","Courier New",monospace !important; background:#0d0a14 !important; }
+  .gmRetro canvas{ image-rendering:pixelated; }
+  .gmRetro .gmHud{ background:none !important; gap:7px; }
+  .gmRetro .gmHud .pill{ background:#1c1826 !important; border:2px solid #0a0810 !important; border-radius:0 !important; box-shadow:inset 0 0 0 2px #5d6b86 !important; color:#fff !important; text-shadow:none !important;
+    font-size:10px !important; font-weight:400 !important; letter-spacing:0 !important; padding:8px 9px !important; line-height:14px; }
+  .gmRetro .gmHud button{ border:2px solid #0a0810 !important; border-radius:0 !important; background:#38435c !important; box-shadow:inset 2px 2px 0 #7f90b3, inset -2px -2px 0 #222a3c !important; color:#fff !important; font-size:12px !important; font-weight:400 !important; height:34px; min-width:36px; }
+  .gmRetro .gmSnd::before{ content:""; display:block; width:16px; height:16px; margin:auto; background:currentColor; clip-path:polygon(0 31%,25% 31%,56% 6%,56% 94%,25% 69%,0 69%,0 31%,69% 31%,81% 31%,81% 69%,69% 69%,69% 31%); }
+  .gmRetro .gmSnd.off{ color:#7d879c !important; } .gmRetro .gmSnd.off::before{ clip-path:polygon(0 31%,25% 31%,56% 6%,56% 94%,25% 69%,0 69%); }
+  .gmRetro .gmMsg{ background:rgba(13,10,20,.72) !important; }
+  .gmRetro .gmMsg .big{ font-size:clamp(20px, 4.6vw, 38px) !important; font-weight:400; letter-spacing:0 !important; color:#ffcf1f; text-shadow:3px 3px 0 #a8390b, 6px 6px 0 #1a1420 !important; animation:none; }
+  .gmRetro .gmMsg > div:not(.big):not(.gmLv){ font-family:inherit; font-size:10px; font-weight:400; line-height:1.8; color:#fff; text-shadow:1px 1px 0 #1a1420; }
+  .gmRetro .gmMsg > button, .gmRetro .gmLv button{ font-weight:400 !important; letter-spacing:0; border-radius:0 !important; border:2px solid #0a0810 !important; }
+  .gmRetro .gmMsg > button{ font-size:13px !important; padding:13px 26px !important; background:#ffb21f !important; color:#1a1420 !important; box-shadow:inset 3px 3px 0 #ffe79a, inset -3px -3px 0 #b8620a !important; animation:none; }
+  .gmRetro .gmLv{ gap:6px; align-items:center; font-size:10px; line-height:1.7; }
+  .gmRetro .gmLv button{ font-size:10px !important; min-width:36px; padding:9px 7px !important; background:#38435c !important; color:#fff !important; box-shadow:inset 2px 2px 0 #7f90b3, inset -2px -2px 0 #222a3c !important; }
+  .gmRetro .gmLv b{ font-weight:400; color:#ffcf1f; }
+  .gmRetro .gmMsg > button:active, .gmRetro .gmLv button:active, .gmRetro .gmHud button:active{ transform:translateY(2px); filter:brightness(.85); }
+  .gmRetro .gmCtl button, .gmRetro .mineCtl .dpad button{ border-radius:10px !important; border:2px solid #0a0810 !important; background:#38435c !important; color:#fff !important; text-shadow:none !important;
+    box-shadow:inset 3px 3px 0 #7f90b3, inset -3px -3px 0 #222a3c !important; font-weight:400; }
+  .gmRetro .gmCtl button.on, .gmRetro .gmCtl button:active{ transform:translateY(2px); background:#2a3347 !important; box-shadow:inset 3px 3px 0 #1c2333, inset -3px -3px 0 #55637f !important; }
+  .gmRetro .mineCtl .dpad .c{ font-size:9px; }
+  .gmRetro .ballCtl .jump{ background:#e8432e !important; font-size:12px; letter-spacing:0; box-shadow:inset 4px 4px 0 #ff9a7a, inset -4px -4px 0 #96200f !important; }
+  .gmRetro .mineCtl .bombBtn{ background:#e8772e !important; box-shadow:inset 3px 3px 0 #ffc08a, inset -3px -3px 0 #96450f !important; }
+  .gmRetro .mineCtl .bombBtn span{ font-size:10px; margin-top:5px; }
+  .gmRetro:has(.gmMsg:not(.hidden)) .gmCtl{ visibility:hidden; }   /* title / pause screens: only their own buttons */
+  .gmRetro #bjLvBtns{ max-width:450px; }
+  .gmRetro #ballClose, .gmRetro #mineClose, .gmRetro #dmRestart{ font-family:system-ui, sans-serif !important; font-size:18px !important; line-height:1; }
+  @media (orientation: landscape) and (max-height: 600px){ .gmRetro #dmMsgMiner{ height:min(20vh, 90px) !important; } .gmRetro .gmMsg{ gap:9px !important; padding-top:52px !important; } .gmRetro .gmMsg .big{ font-size:22px !important; } }
+</style>
 <div id="ballOverlay" class="gmOv gmFull hidden" role="dialog" aria-label="Ball Jump">
   <div class="gmHud">
     <button type="button" id="ballClose" aria-label="Close">✕</button>
@@ -561,7 +592,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   </div>
 </div>
 
-<script type="text/plain" class="mzLazy" data-src="js/games-ball-mine.js?v=149429cee4"></script>
+<script type="text/plain" class="mzLazy" data-src="js/games-ball-mine.js?v=c3ef7421bb"></script>
 
 <header>
   <button id="hamburgerBtn" title="Menu">☰</button>

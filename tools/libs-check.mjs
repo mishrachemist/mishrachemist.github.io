@@ -3,7 +3,7 @@
 // The versions are read from the app itself (vendor/<name>-<version>/, jszip.min.js, cdn.jsdelivr.net links) and asked from the
 // npm advisory service. Writes libs-report.md and exits 2 when a flaw is found, 1 when the check itself could not be done.
 import fs from "node:fs";
-const NAMES = { pdfjs: "pdfjs-dist", univer: "@univerjs/core", baloo2: "@fontsource/baloo-2", kalam: "@fontsource/kalam" };   // folder name -> npm name where they differ
+const NAMES = { pdfjs: "pdfjs-dist", univer: "@univerjs/core", baloo2: "@fontsource/baloo-2", kalam: "@fontsource/kalam", "press-start-2p": "@fontsource/press-start-2p" };   // folder name -> npm name where they differ
 // looked at by hand: the flaw cannot be used in Moltrix ("package@version GHSA-id": reason)
 const ACCEPTED = {};
 const libs = {}, add = (n, v) => { (libs[n] = libs[n] || new Set()).add(v); };
