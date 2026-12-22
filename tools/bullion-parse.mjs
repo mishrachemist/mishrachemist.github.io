@@ -51,7 +51,7 @@ function fromDataBlock(html, txt) {
   const chOf = label => { const seg = (chBlock.split(label)[1] || "");
     const rows = [...seg.matchAll(/(1 day|1 week|1 month|1 year) from ₹ ?([\d,]+(?:\.\d+)?) [▲▼•]? ?([+\-−]?[\d.]+)%/g)].slice(0, 4);
     return rows.length === 4 ? rows.map(r => ({ price: num(r[2]), pct: num(r[3]) })) : null; };
-  const chG = chOf("Gold 24 Carat"), chS = chOf("Silver 999");
+  const chG = chOf(/Gold 24 [CK]arat/), chS = chOf("Silver 999");
   let dates = null;
   if (st) { const t = st.date, y = t.getUTCFullYear(), mo = t.getUTCMonth(), dd = t.getUTCDate();
     dates = [new Date(Date.UTC(y, mo, dd - 1)), new Date(Date.UTC(y, mo, dd - 7)), new Date(Date.UTC(y, mo - 1, dd)), new Date(Date.UTC(y - 1, mo, dd))].map(iso); }
@@ -60,18 +60,30 @@ function fromDataBlock(html, txt) {
     const card = (txt.split(metal === "gold" ? "Gold 24 Carat Rate card" : "Silver 999 Rate card")[1] || "").slice(0, 400);
     const c = /([+\-−][\d,]+(?:\.\d+)?) \(([+\-−]?[\d.]+)%\) today/.exec(card);
     const price = row[unit];
+    // 22-Dec-2026 layout: "Gold 24 Karat … Yesterday ₹124,860 ▼ −660 · −0.53%"
+    const y = new RegExp((metal === "gold" ? "Gold 24 [CK]arat" : "Silver 999") + " Fine .{0,200}?Yesterday ₹ ?([\\d,]+(?:\\.\\d+)?) [▲▼•●]? ?([+\\-−]?[\\d,]+(?:\\.\\d+)?) · ([+\\-−]?[\\d.]+)%").exec(txt);
+    if (y) return { price, chg: num(y[2]), pct: num(y[3]), yest: num(y[1]) };
     return { price, chg: c ? num(c[1]) : null, pct: c ? num(c[2]) : num(d[metal] && d[metal].pct) };
   };
   // commodity exchange (futures): "Gold · India commodity exchange · ₹ per 10 g ₹ 124,465 ▲ +2,193 (+1.79%) Low … High … Previous close …"
   const liveAt = (txt.match(/Commodity exchange rates for India and the US, (\d{1,2} \w{3} \d{4}), (\d{1,2}:\d{2})/) || []);
-  const liveTime = liveAt[1] ? liveAt[1].replace(/ \d{4}$/, "") + ", " + liveAt[2] : "";
+  const liveAt2 = /Live exchange rates (\d{1,2} \w{3}) \d{4}, (\d{1,2}:\d{2})/.exec(txt);
+  const liveTime = liveAt2 ? liveAt2[1] + ", " + liveAt2[2] : liveAt[1] ? liveAt[1].replace(/ \d{4}$/, "") + ", " + liveAt[2] : "";
   const live = [["Gold · India commodity exchange", "Gold · India MCX", "₹/10 g"], ["Silver · India commodity exchange", "Silver · India MCX", "₹/kg"],
     ["Gold · US commodity exchange", "Gold · US Comex", "$/oz"], ["Silver · US commodity exchange", "Silver · US Comex", "$/oz"]].map(([lab, name, unit]) => {
+    // 22-Dec-2026 layout: "Gold · ₹ per 10 g India Commodity Exchange ₹ 123,868 ▼ −719 (−0.58%) … Low … High … Previous close …"
+    const [mt, ct] = lab.split(" · "), N = "([\\d,]+(?:\\.\\d+)?)";
+    const q = new RegExp(mt + " · [₹$] per [\\w ]{1,12}? " + ct + " [₹$] ?" + N + " [▲▼•●]? ?([+\\-−]?[\\d,]+(?:\\.\\d+)?) \\(([+\\-−]?[\\d.]+)%\\) .{0,40}?Low " + N + " High " + N + " Previous close " + N, "i").exec(txt);
+    if (q) return { name, unit, price: num(q[1]), chg: num(q[2]), pct: num(q[3]), high: num(q[5]), low: num(q[4]), prev: num(q[6]), time: liveTime };
     const r = new RegExp(lab + " · [^·]*? [₹$] ?([\\d,]+(?:\\.\\d+)?) [▲▼•]? ?([+\\-−]?[\\d,]+(?:\\.\\d+)?) \\(([+\\-−]?[\\d.]+)%\\) Low ([\\d,]+(?:\\.\\d+)?) High ([\\d,]+(?:\\.\\d+)?) Previous close ([\\d,]+(?:\\.\\d+)?)").exec(txt);
     return r ? { name, unit, price: num(r[1]), chg: num(r[2]), pct: num(r[3]), high: num(r[5]), low: num(r[4]), prev: num(r[6]), time: liveTime } : null;
   }).filter(Boolean);
   const newsSeg = (txt.split("Bullions News")[2] || txt.split("Bullions News")[1] || "").split("About India")[0].split("Advertisement")[0];
   const news = [...newsSeg.matchAll(/(.{12,160}?) (\d{1,2} \w{3} \d{4})/g)].map(n => ({ t: n[1].trim(), d: n[2] })).filter(n => /gold|silver|bullion|fed|dollar|rate/i.test(n.t)).slice(0, 8);
+  // the headlines' own page addresses (22-Dec-2026)
+  const norm = t => plainText(t).toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const links = [...html.matchAll(/<a\b[^>]*href=["'](https:\/\/bullions\.co\.in\/news\/\d{4}\/\d\d\/[a-z0-9-]+\/?)["'][^>]*>([\s\S]*?)<\/a>/gi)].map(a => [a[1], norm(a[2])]);
+  news.forEach(n => { const k = norm(n.t), l = k && links.find(a => a[1].includes(k)); if (l) n.u = l[0]; });
   const g24 = gold.find(x => x.k === 24), s999 = silver.find(x => x.p === 999) || silver[0];
   return {
     updated: st ? st.text : String(d.stamp || ""), silverUpdated: st ? st.text : String(d.stamp || ""),

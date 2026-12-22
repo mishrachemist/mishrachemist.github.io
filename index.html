@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/npm/@azure/msal-browser@5.16.0/ https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/ https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/ https://cdn.jsdelivr.net/npm/exceljs@4.4.0/ https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1/ blob:; worker-src 'self' blob: https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1/; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://moltrix-relay.mishrachemist.workers.dev https://get.geojs.io https://cdn.jsdelivr.net/npm/@tesseract.js-data/ https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1/ https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "f42a2bbb6b"; const APP_BUILT = "2026.12.22.2200";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "df36e6e15d"; const APP_BUILT = "2026.12.22.2313";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -226,6 +226,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 <link rel="stylesheet" href="css/app-2.css?v=241fc10b15">
 <link rel="stylesheet" href="css/sheet.css?v=5674a841f3">
 <link rel="stylesheet" href="css/notes.css?v=18ace55621">
+<link rel="stylesheet" href="css/bullion.css?v=3c5bb0275e">
 </head>
 
 <body>
@@ -3398,7 +3399,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   </div>
 </div>
 
-<script src="js/app-01.js?v=7f9e91bdb4"></script>
+<script src="js/app-01.js?v=636e7e4c67"></script>
 <script src="js/app-02.js?v=de429b1645"></script>
 <script src="js/app-03.js?v=47d76611a0"></script>
 <script src="js/app-04.js?v=e05ef5cc1b"></script>
@@ -3610,36 +3611,10 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   .bxPanelBox .u .up{ color:#22c55e; } .bxPanelBox .u .dn{ color:#ef4444; } .bxPanelBox .u .fl{ color:#cbd5e1; }
   @media (max-width:360px){ .bxPanelBox .p{ font-size:17px; } .bxBars{ width:46px; } }
   .bxUp{ color:#22c55e !important; } .bxDn{ color:#ef4444 !important; }
-  #bxPanel{ max-width:760px; margin:0 auto; }
-  #bxPanel .bxHero{ border-radius:16px; padding:14px 16px; color:#fff; margin-bottom:10px; }
-  #bxPanel .bxHero.gold{ background:linear-gradient(150deg,#14100a 0%,#2b2010 60%,#4a3510 100%); }
-  #bxPanel .bxHero.silver{ background:linear-gradient(150deg,#2f343b 0%,#5f6771 60%,#8f979f 100%); }
-  #bxPanel .bxHero small{ display:block; font:600 12px "Poppins",sans-serif; opacity:.85; }
-  #bxPanel .bxHero b{ display:block; font:800 30px/1.2 "Poppins",sans-serif; margin:4px 0; }
-  #bxPanel .bxHero.gold b{ color:#ffd55c; }
-  #bxPanel .bxChips{ display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
-  #bxPanel .bxChips button{ border:1px solid #cbd5e1; background:var(--card); color:var(--ink); border-radius:999px; padding:5px 11px; font:700 12px "Poppins",sans-serif; cursor:pointer; }
-  #bxPanel .bxChips button.on{ background:var(--navy); color:#fff; border-color:var(--navy); }
-  #bxPanel .bxBox{ background:var(--card); border-radius:14px; padding:12px; margin:10px 0; box-shadow:0 2px 8px rgba(0,0,0,.08); }
-  #bxPanel .bxBox h3{ margin:0 0 8px; font:800 14px "Poppins",sans-serif; color:var(--ink); }
-  #bxPanel .bxChartWrap{ position:relative; height:240px; }
-  #bxPanel .bxStats{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:8px; text-align:center; font-size:12px; color:var(--muted); }
-  #bxPanel .bxStats b{ display:block; font-size:13.5px; color:var(--ink); }
-  #bxPanel table.bxTbl{ width:100%; border-collapse:collapse; font-size:13px; }
-  #bxPanel table.bxTbl th, #bxPanel table.bxTbl td{ padding:7px 6px; border-bottom:1px solid rgba(128,128,128,.2); text-align:right; color:var(--ink); }
-  #bxPanel table.bxTbl th:first-child, #bxPanel table.bxTbl td:first-child{ text-align:left; }
-  #bxPanel table.bxTbl th{ font-size:11.5px; color:var(--muted); font-weight:700; }
-  #bxPanel table.bxTbl tr.on td{ background:rgba(201,162,39,.16); font-weight:700; }
-  #bxPanel .bxLive{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-  #bxPanel .bxLive > div{ border:1px solid rgba(128,128,128,.25); border-radius:12px; padding:9px; font-size:11.5px; color:var(--muted); }
-  #bxPanel .bxLive b{ display:block; font-size:16px; color:var(--ink); margin:2px 0; }
-  #bxPanel .bxNews div{ padding:7px 0; border-bottom:1px solid rgba(128,128,128,.18); font-size:13px; color:var(--ink); }
-  #bxPanel .bxNews small{ display:block; color:var(--muted); font-size:11px; }
-  #bxPanel .bxFoot{ font-size:11.5px; color:var(--muted); margin:10px 2px 18px; line-height:1.5; }
 </style>
 <script src="js/market-health.js?v=59f9c7213a"></script>
 <script src="js/risk-ticker.js?v=3a1d09459e"></script>
-<script src="js/gold-silver.js?v=5b2ff6f97a"></script>
+<script src="js/gold-silver.js?v=4fb508b704"></script>
 <script src="js/phone-back.js?v=7c0eecf992"></script>
 <script>
 /* ===== Menu → "Download Android App": the APK kept on the site next to index.html as SMS-Reports.apk ===== */

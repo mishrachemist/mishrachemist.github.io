@@ -159,6 +159,11 @@ function uiHiDict() {
     "← Back to Market Menu": "← मार्केट मेनू पर वापस", "← Back to Stock Menu": "← स्टॉक मेनू पर वापस",
     "← Back to AOP Menu": "← एओपी मेनू पर वापस", "← Back to Element Menu": "← एलिमेंट मेनू पर वापस",
     "🔔 Background scan": "🔔 बैकग्राउंड स्कैन", "ON": "चालू", "OFF": "बंद",
+    // 22-Dec-2026: Market → Gold / Silver
+    "Gold rate in India today": "भारत में आज सोने का भाव", "Silver rate in India today": "भारत में आज चाँदी का भाव", "Find your rate": "अपना भाव देखें", "Your rate": "आपका भाव",
+    "Karat and hallmark": "कैरेट और हॉलमार्क", "Weight": "वज़न", "The rate through time": "समय के साथ भाव", "Rate chart: India": "भाव का चार्ट: भारत", "The gold karat drawer": "सोना - हर कैरेट का भाव", "The silver purity drawer": "चाँदी - हर शुद्धता का भाव",
+    "Hide the full table": "पूरी तालिका छिपाएँ", "Show the full table": "पूरी तालिका दिखाएँ", "Change & distance from peak": "बदलाव और शिखर से दूरी", "Change by period": "अवधि के अनुसार बदलाव", "Where are we against the peak": "शिखर से हम कहाँ हैं",
+    "Gold vs Silver Ratio": "सोना-चाँदी अनुपात", "Grams of silver for one gram of gold": "एक ग्राम सोने के बदले चाँदी (ग्राम)", "Live exchange rates": "एक्सचेंज के लाइव भाव", "Purity and hallmarks": "शुद्धता और हॉलमार्क", "Gold news": "सोने की खबरें", "Silver news": "चाँदी की खबरें",
     // 12-Dec-2026: Market → Order Block
     "ORDER BLOCK": "ऑर्डर ब्लॉक", "BULLISH": "बुलिश", "BEARISH": "बेयरिश", "Bullish": "बुलिश", "Bearish": "बेयरिश",
     "Sector flow": "सेक्टर फ़्लो", "Order blocks": "ऑर्डर ब्लॉक", "Stocks": "स्टॉक्स", "stocks": "स्टॉक्स", "Search": "खोजें",

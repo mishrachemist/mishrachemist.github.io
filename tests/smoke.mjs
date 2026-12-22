@@ -61,6 +61,15 @@ const signIn = p => p.evaluate(() => { account = { username: ALLOWED_EMAILS[0], 
   if (!errlog) fails.push("A: error log did not show the sample error");
   if (!games) fails.push("A: games did not open");
   if (n < 50) fails.push("A: only " + n + " menu items found");
+  // 22-Dec-2026: Market → Gold / Silver inside page: only the opened metal's data, chart, drawer, change of purity
+  const gs = await p.evaluate(async () => {
+    const U = a => ({ g1: a, g10: a * 10, g100: a * 100, kg: a * 1000, oz: a * 31.1, tola: a * 11.664 }), h = b => Array.from({ length: 800 }, (_, i) => [new Date(Date.now() - (799 - i) * 864e5).toISOString().slice(0, 10), b * (1 + Math.sin(i / 40) / 10)]);
+    bxDebug.set({ fetchedAt: new Date().toISOString(), updated: "Tuesday, 22 Dec 2026 11:05 PM", gold: [Object.assign({ k: 24 }, U(12420)), Object.assign({ k: 22 }, U(11385))], silver: [Object.assign({ p: 999, name: "Fine" }, U(146)), Object.assign({ p: 925, name: "Sterling" }, U(135))],
+      live: [{ name: "Gold · India MCX", unit: "₹/10 g", price: 123868, chg: -719, pct: -0.58, high: 124946, low: 123344, prev: 124587, time: "22 Dec, 23:05" }], news: [{ t: "Silver test", d: "22 Dec 2026", u: "javascript:alert(1)" }], hist: { gold: h(124200), silver: h(146000) } });
+    const out = {}; for (const m of ["gold", "silver"]) { bxDebug.open(m); await new Promise(r => setTimeout(r, 200)); const b = document.getElementById("bxBody");
+      b.querySelector(`.bnPurs [data-p="${m === "gold" ? 22 : 925}"]`).click(); out[m] = { your: b.querySelector(".bnYour .bnPrice").textContent, ch: b.querySelectorAll("#bxChart .ln, #bxRatio .ln").length, ex: b.querySelectorAll(".bnEx").length, news: b.querySelectorAll(".bnNews").length, js: b.querySelectorAll('a[href^="javascript"]').length, chg: b.querySelectorAll(".bnChg em").length }; }
+    document.getElementById("bxBack").click(); return out; });
+  if (JSON.stringify(gs) !== JSON.stringify({ gold: { your: "₹113,850", ch: 2, ex: 1, news: 0, js: 0, chg: 4 }, silver: { your: "₹135,000", ch: 2, ex: 0, news: 1, js: 0, chg: 4 } })) fails.push("Gold / Silver page " + JSON.stringify(gs));
   errs.forEach(e => fails.push("A: " + e));
   console.log(`A website: ${n} menu items clicked, games ${games ? "open" : "NOT open"}, error log ${errlog ? "ok" : "NOT ok"}, ${errs.length} page errors`);
   await ctx.close();
