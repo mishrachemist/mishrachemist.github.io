@@ -139,12 +139,16 @@ function csLib(cb) {
   s.onerror = () => { CS.lib = null; $("csMsg").textContent = "Chart library could not load (internet / unpkg.com blocked)."; };
   document.head.appendChild(s);
 }
+/* 22-Dec-2026: day / night chart (☀️ / 🌙 in the header), remembered on this device */
+let CS_DAY = false; try { CS_DAY = localStorage.getItem("csDay2") === "1"; } catch (e) {}
+function csTheme() { const ov = $("csOv"); if (ov) ov.classList.toggle("csDay", CS_DAY); const b = $("csDn"); if (b) { b.textContent = CS_DAY ? "\u{1f319}" : "\u2600\ufe0f"; b.title = CS_DAY ? "Night chart" : "Day chart"; } }
+function csDayToggle() { CS_DAY = !CS_DAY; try { localStorage.setItem("csDay2", CS_DAY ? "1" : "0"); } catch (e) {} csTheme(); csRedraw(); }
 function csOpen(sym, m, lv) {
   CS.sym = sym; CS.m = m; CS.lv = lv;
   let ov = $("csOv");
   if (!ov) {
     ov = document.createElement("div"); ov.id = "csOv";
-    ov.innerHTML = `<div id="csCard"><div id="csHead"><span id="csTitle"></span><span id="csTfW"><button id="csTfB" title="Candle period"></button><div id="csTfs"></div></span><button id="csDwB" title="Drawing tools: lines, channels, pitchforks, Fibonacci, Gann, patterns, positions, shapes, text">&#9999;&#65039;<span class="csBt"> Draw</span></button><button id="csTpB" title="Saved chart layouts (indicators + settings)">&#128190;<span class="csBt"> Layouts</span></button><button id="csFx" title="Indicators">ƒx<span class="csBt"> Indicators</span></button><button id="csWlB" title="Watchlist">☰<span class="csBt"> Watchlist</span></button><button id="csX" title="Close (Esc)">✕</button></div>` +
+    ov.innerHTML = `<div id="csCard"><div id="csHead"><span id="csTitle"></span><span id="csTfW"><button id="csTfB" title="Candle period"></button><div id="csTfs"></div></span><button id="csDn" title="Day / night chart"></button><button id="csDwB" title="Drawing tools: lines, channels, pitchforks, Fibonacci, Gann, patterns, positions, shapes, text">&#9999;&#65039;<span class="csBt"> Draw</span></button><button id="csTpB" title="Saved chart layouts (indicators + settings)">&#128190;<span class="csBt"> Layouts</span></button><button id="csFx" title="Indicators">ƒx<span class="csBt"> Indicators</span></button><button id="csWlB" title="Watchlist">☰<span class="csBt"> Watchlist</span></button><button id="csX" title="Close (Esc)">✕</button></div>` +
       `<div id="csMsg" class="src"></div><div id="csWrap"><div id="csBox"></div><div id="csInd"></div><div id="csCfg"></div><div id="csWl"></div></div><div id="csFoot" class="src"></div></div>`;
     document.body.appendChild(ov);
     ov.addEventListener("click", e => { if (e.target === ov) csClose(); });
@@ -152,7 +156,7 @@ function csOpen(sym, m, lv) {
     { let off = false; try { off = localStorage.getItem("cs_nolab") === "1"; } catch (e) {} $("csWrap").classList.toggle("csNoLab", off); }
     $("csFx").onclick = () => { const p = $("csInd"); p.style.display = p.style.display === "block" ? "none" : "block"; $("csCfg").style.display = "none"; if (p.style.display === "block") csPanel(); };
     $("csWlB").onclick = () => csWlShow(!$("csWl").classList.contains("on"), true);
-    $("csDwB").onclick = () => csDwToggle();
+    $("csDwB").onclick = () => csDwToggle(); $("csDn").onclick = () => csDayToggle(); csTheme();
     $("csTpB").onclick = () => { const p = $("csCfg"); if (p.style.display === "block" && $("csTpL")) p.style.display = "none"; else csTpl(); };
     document.addEventListener("keydown", e => { if (e.key === "Escape" && $("csOv") && $("csOv").style.display !== "none") { if ($("csCfg").style.display === "block") { const c = $("csCfgC"); if (c) c.click(); else $("csCfg").style.display = "none"; } else if ($("csInd").style.display === "block") $("csInd").style.display = "none"; else csClose(); } });
     window.addEventListener("resize", csFit);
@@ -309,9 +313,9 @@ function csDraw(d, keepRange) {
   const box = $("csBox"), ph = (box.clientWidth < 600 ? 70 : panes.length > 2 ? 84 : 104);
   const mk = (id, h, last) => { const el = document.createElement("div"); el.className = "csPane"; el.style.height = h ? h + "px" : ""; if (!h) el.style.flex = "1"; box.appendChild(el);
     const lab = document.createElement("div"); lab.className = "csLab"; el.appendChild(lab);
-    const ch = LC.createChart(el, { width: el.clientWidth || box.clientWidth, height: el.clientHeight || h || 200, layout: { background: { color: "#0b1220" }, textColor: "#cbd5e1", fontSize: 11 },
-      grid: { vertLines: { color: "#152036" }, horzLines: { color: "#152036" } }, rightPriceScale: { borderColor: "#24324d", minimumWidth: 66 },
-      timeScale: { borderColor: "#24324d", timeVisible: intra, secondsVisible: false, visible: last, rightOffset: 3 }, crosshair: { mode: 0 } });
+    const ch = LC.createChart(el, { width: el.clientWidth || box.clientWidth, height: el.clientHeight || h || 200, layout: { background: { color: "transparent" }, textColor: CS_DAY ? "#334155" : "#cbd5e1", fontSize: 11 },   /* the pane's graph paper shows through */
+      grid: { vertLines: { visible: false }, horzLines: { visible: false } }, rightPriceScale: { borderColor: CS_DAY ? "#94a3b8" : "#24324d", minimumWidth: 66 },
+      timeScale: { borderColor: CS_DAY ? "#94a3b8" : "#24324d", timeVisible: intra, secondsVisible: false, visible: last, rightOffset: 3 }, crosshair: { mode: 0 } });
     const o = { id, el, lab, chart: ch, s0: null, sers: [] }; CS.charts.push(o);
     /* every line / histogram of this pane is remembered, so the eye icon can hide and show an indicator without redrawing */
     ["addLineSeries", "addHistogramSeries"].forEach(fn => { const orig = ch[fn].bind(ch); ch[fn] = op => { const s = orig(op); s.__vis = !(op && op.visible === false); o.sers.push(s); return s; }; });
@@ -560,7 +564,7 @@ function csLeg(i, T, O, H, L, C, V) {
     ".csWlAdd{display:flex;gap:4px;padding:6px}.csWlAdd input{flex:1;min-width:0;background:#0f172a;border:1px solid #334155;color:#e5e9f2;border-radius:6px;padding:4px 6px;font-size:12.5px;text-transform:uppercase}.csWlAdd button,.csWlCur{background:#111c30;border:1px solid #334155;color:#e5e9f2;border-radius:6px;cursor:pointer;font-size:12px;padding:3px 7px}.csWlCur{margin:0 6px 6px;display:block}" +
     ".csWlR{display:flex;align-items:center;gap:6px;padding:7px 8px;border-top:1px solid #152036;cursor:pointer}.csWlR:hover{background:#111c30}.csWlR.on{background:#13213a}.csWlN{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.csWlP{font-variant-numeric:tabular-nums}.csWlP.up{color:#10b981}.csWlP.dn{color:#ef4444}" +
     ".csWlD{background:transparent;border:0;cursor:pointer;opacity:.45;font-size:12px;padding:0 2px}.csWlD:hover{opacity:1}" +
-    ".csWm{position:absolute;right:70px;top:46px;z-index:2;width:clamp(96px,16%,170px);height:auto;opacity:1;pointer-events:none;user-select:none}.csLab{position:absolute;left:6px;top:3px;z-index:3;font-size:11px;color:#94a3b8;pointer-events:none;white-space:normal;max-width:calc(100% - 84px);line-height:1.35;text-shadow:0 0 3px #0b1220}" +
+    "/* 22-Dec-2026: graph-paper background (fine 10 px squares, bold 50 px) and a day / night toggle */.csPane{background-color:#0b1220;background-image:linear-gradient(rgba(56,189,248,.17) 1px,transparent 1px),linear-gradient(90deg,rgba(56,189,248,.17) 1px,transparent 1px),linear-gradient(rgba(56,189,248,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(56,189,248,.07) 1px,transparent 1px);background-size:50px 50px,50px 50px,10px 10px,10px 10px}#csDn{background:transparent;border:1px solid #334155;color:#e5e9f2;border-radius:8px;padding:4px 8px;cursor:pointer;font-size:13px;white-space:nowrap}#csOv.csDay #csCard{background:#f1f5f9;border-color:#cbd5e1;color:#0f172a}#csOv.csDay .csPane{background-color:#fffef8;background-image:linear-gradient(rgba(2,132,199,.30) 1px,transparent 1px),linear-gradient(90deg,rgba(2,132,199,.30) 1px,transparent 1px),linear-gradient(rgba(2,132,199,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(2,132,199,.12) 1px,transparent 1px)}#csOv.csDay #csX,#csOv.csDay #csFx,#csOv.csDay #csWlB,#csOv.csDay #csDwB,#csOv.csDay #csTpB,#csOv.csDay #csDn,#csOv.csDay #csTfB{background:#fff;border-color:#cbd5e1;color:#0f172a}#csOv.csDay #csFx{color:#0369a1}#csOv.csDay #csDwB.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}#csOv.csDay .csLab{color:#475569;text-shadow:0 0 3px #fff,0 0 2px #fff}#csOv.csDay .csChip{background:rgba(255,255,255,.9);border-color:#cbd5e1;color:#1e293b}#csOv.csDay .csEye,#csOv.csDay .csGear,#csOv.csDay .csCol{color:#475569}#csOv.csDay .src,#csOv.csDay #csFoot,#csOv.csDay #csMsg{color:#475569}#csOv.csDay .csWm{background:#0f172a;border-radius:10px;padding:4px 6px}#csOv.csDay .csDt{background:rgba(255,255,255,.96);border-color:#cbd5e1}#csOv.csDay .csDt button{color:#0f172a}#csOv.csDay .csDt button:hover{background:#e2e8f0}#csOv.csDay .csDt button.on{background:#1d4ed8;color:#fff}.csWm{position:absolute;right:70px;top:46px;z-index:2;width:clamp(96px,16%,170px);height:auto;opacity:1;pointer-events:none;user-select:none}.csLab{position:absolute;left:6px;top:3px;z-index:3;font-size:11px;color:#94a3b8;pointer-events:none;white-space:normal;max-width:calc(100% - 84px);line-height:1.35;text-shadow:0 0 3px #0b1220}" +
     "#csInd{display:none;position:absolute;right:0;top:0;bottom:0;width:min(330px,100%);overflow:auto;z-index:5;background:#0f172a;border:1px solid #334155;border-radius:10px;padding:8px 10px;box-sizing:border-box;font-size:13px}" +
     ".csIh{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}.csIh button{background:transparent;border:1px solid #334155;color:#e5e9f2;border-radius:6px;padding:2px 8px;cursor:pointer}" +
     ".csIg{margin:8px 0 2px;color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:.04em}.csIr{display:flex;align-items:center;gap:6px;padding:3px 0;cursor:pointer}.csIr span{flex:1}" +
@@ -858,7 +862,7 @@ function csDwRender() {
   const fmtT = t => { const dt = new Date(t * 1000); return isNaN(dt) ? "" : dt.toISOString().slice(0, 10); };
   all.forEach(([d, i]) => {
     if (d.h && i >= 0) return;
-    const col = d.c || CS_DCOL[d.k] || "#facc15", g = E("g", {}, root), sel = i === W.sel, lw = sel ? 2.4 : 1.6, hit = i >= 0;
+    const col0 = d.c || CS_DCOL[d.k] || "#facc15", col = CS_DAY && /^#(e5e7eb|e5e9f2|94a3b8|fde047|facc15)$/i.test(col0) ? ({ "#facc15": "#ca8a04", "#fde047": "#ca8a04", "#94a3b8": "#475569" }[col0.toLowerCase()] || "#1f2937") : col0, g = E("g", {}, root), sel = i === W.sel, lw = sel ? 2.4 : 1.6, hit = i >= 0;
     const P = (d.k === "atext" ? [] : d.p).map(q => ({ x: c.x(q.t), y: c.y(q.v), t: q.t, v: q.v }));
     if (P.some(q => q.x === null || q.y === null || !isFinite(q.x) || !isFinite(q.y))) return;
     const A = P[0], B = P[1] || P[0], C3 = P[2], N = P.length;
@@ -868,7 +872,7 @@ function csDwRender() {
     const pl = (pts, ex, closed, fop) => { const s = pts.map(q => q.x.toFixed(1) + "," + q.y.toFixed(1)).join(" "), tag = closed ? "polygon" : "polyline";
       E(tag, Object.assign({ points: s, stroke: col, "stroke-width": lw, fill: closed ? col : "none", "fill-opacity": fop === undefined ? 0.12 : fop, "stroke-linejoin": "round", "stroke-linecap": "round" }, ex || {}), g); H(tag, { points: s }, closed); };
     const pa = (dd, ex, fill) => { E("path", Object.assign({ d: dd, stroke: col, "stroke-width": lw, fill: fill ? col : "none", "fill-opacity": 0.12 }, ex || {}), g); H("path", { d: dd }, fill); };
-    const txt = (x, y, s, cc, anc, ex) => { const t = E("text", Object.assign({ x, y, fill: cc || col, "font-size": 11, "text-anchor": anc || "start", "dominant-baseline": "middle", "paint-order": "stroke", stroke: "#0b1220", "stroke-width": 3, "stroke-linejoin": "round", "pointer-events": "none" }, ex || {}), g); t.textContent = s; return t; };
+    const txt = (x, y, s, cc, anc, ex) => { const t = E("text", Object.assign({ x, y, fill: cc || col, "font-size": 11, "text-anchor": anc || "start", "dominant-baseline": "middle", "paint-order": "stroke", stroke: CS_DAY ? "#ffffff" : "#0b1220", "stroke-width": 3, "stroke-linejoin": "round", "pointer-events": "none" }, ex || {}), g); t.textContent = s; return t; };
     const box = (x, y, s, bg, fg, anc, hitIt) => { const lines = String(s).split("\n").slice(0, 8), w = Math.max(...lines.map(l => l.length)) * 6.4 + 14, h = lines.length * 15 + 8;
       const bx = anc === "end" ? x - w : anc === "middle" ? x - w / 2 : x; E("rect", { x: bx, y: y - h / 2, width: w, height: h, rx: 5, fill: bg, stroke: bg === "transparent" ? "none" : "#0b1220", "stroke-width": 1, "pointer-events": "none" }, g);
       lines.forEach((l, k) => { const t = E("text", { x: bx + 7, y: y - h / 2 + 11.5 + k * 15, fill: fg || "#fff", "font-size": 12, "dominant-baseline": "middle", "pointer-events": "none" }, g); t.textContent = l; });
