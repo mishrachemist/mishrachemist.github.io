@@ -1065,6 +1065,10 @@ document.addEventListener("change", async e => {
 /* ---- helpers the reports use ---- */
 function coCmlText() { return /^\s*CM\s*\/\s*L/i.test(COMPANY.cml) ? COMPANY.cml : "CM/L- " + COMPANY.cml; }
 function coTag(x) { const n = COMPANY.short || COMPANY.name; return (n ? n + "  \u00b7  " : "") + x; }   // "ABC  ·  QAD - SMS"
+function coPrintLogo() {   // 22-Dec-2026: the report logo as printed - empty margins cut off when that is ready ({ url, w, h } or null)
+  const src = COMPANY.logo; if (!src) return null;
+  return COMPANY.logoPrintOf === src ? { url: COMPANY.logoPrint, w: COMPANY.lwP, h: COMPANY.lhP } : { url: src, w: COMPANY.lw, h: COMPANY.lh };
+}
 function coDrawLogo(doc, x, y, maxW, maxH, forTc) {   // forTc: the Test Certificate logo if one was added, else the main logo   // logo fitted inside the box, keeping its shape; prints nothing when there is no logo
   if (!reportLogoOn()) return false;   // "Logo on report" switched off
   const useTc = forTc && COMPANY.tc;

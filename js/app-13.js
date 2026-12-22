@@ -563,7 +563,9 @@ function snWrap(g, text, maxW) {
 }
 async function snLogo() {   // company logo from Get Started > Company details (none if not added)
   if (!COMPANY.logo || !reportLogoOn()) return null;
-  return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = COMPANY.logo; });
+  if (typeof coTrimLogos === "function") { try { await coTrimLogos(); } catch (e) {} }   // empty margins cut off (22-Dec-2026)
+  const L = (typeof coPrintLogo === "function" && coPrintLogo()) || { url: COMPANY.logo };
+  return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = L.url; });
 }
 // blocks: {cards:[{label,value,tone}]} | {text} | {image: canvas} | {table:[[...]]} | {calendar:{cells,legend}}
 async function snRender(title, subtitle, blocks) {
@@ -573,7 +575,11 @@ async function snRender(title, subtitle, blocks) {
   const inner = SN_W - 2 * SN_PAD;
   let y = SN_PAD;
   const logo = await snLogo();
-  if (logo) { let lw = 420, lh = lw * logo.naturalHeight / logo.naturalWidth; if (lh > 140) { lh = 140; lw = lh * logo.naturalWidth / logo.naturalHeight; } g.drawImage(logo, SN_PAD, y, lw, lh); y += lh + 30; }
+  if (logo) {   // size: Get Started > Company details "Size on PDF" (100 % = 420 x 140 box), never wider than the note
+    const pct = (COMPANY.ls || 100) / 100, bw = Math.min(420 * pct, SN_W - 2 * SN_PAD), bh = 140 * pct;
+    let lw = bw, lh = lw * logo.naturalHeight / logo.naturalWidth; if (lh > bh) { lh = bh; lw = lh * logo.naturalWidth / logo.naturalHeight; }
+    g.drawImage(logo, SN_PAD, y, lw, lh); y += lh + 30;
+  }
   g.fillStyle = "#111"; g.textAlign = "center"; g.textBaseline = "alphabetic";
   g.font = snFont(52, true); g.fillText(title, SN_W / 2, y + 50); y += 72;
   if (subtitle) { g.font = snFont(34, false); g.fillStyle = "#333"; g.fillText(subtitle, SN_W / 2, y + 36); y += 60; }

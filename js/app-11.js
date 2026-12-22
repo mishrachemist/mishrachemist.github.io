@@ -922,8 +922,9 @@ async function psvXlsx() {
     const BOX = { top: thin, left: thin, bottom: thin, right: thin };
     const F3 = "0.000", PCT = "0.00%";
     let logoId = null;
-    if (COMPANY.logo && reportLogoOn()) {
-      const m = /^data:image\/(png|jpe?g);base64,(.+)$/i.exec(COMPANY.logo);
+    const PL = COMPANY.logo && reportLogoOn() ? ((typeof coPrintLogo === "function" && coPrintLogo()) || { url: COMPANY.logo, w: COMPANY.lw, h: COMPANY.lh }) : null;
+    if (PL) {
+      const m = /^data:image\/(png|jpe?g);base64,(.+)$/i.exec(PL.url);
       if (m) logoId = wb.addImage({ base64: m[2], extension: m[1].toLowerCase() === "png" ? "png" : "jpeg" });
     }
     const blocks = PSV_SECTIONS.map(sec => ({ sec, rows: psvBlockRows(sec) }));
@@ -942,7 +943,7 @@ async function psvXlsx() {
       Object.assign(cell(2, 1), { value: COMPANY.name || "" });
       cell(2, 1).font = { bold: true, size: 14 }; cell(2, 1).alignment = { horizontal: "center", vertical: "middle" };
       if (logoId !== null) {
-        const iw = COMPANY.lw || 171, ih = COMPANY.lh || 38, k = Math.min(180 / iw, 36 / ih);
+        const iw = PL.w || 171, ih = PL.h || 38, k = Math.min(180 / iw, 36 / ih);
         ws.addImage(logoId, { tl: { col: b + 0.1, row: 0.1 }, ext: { width: Math.round(iw * k), height: Math.round(ih * k) } });
       }
       ws.mergeCells(`${col(0)}3:${col(9)}3`);
