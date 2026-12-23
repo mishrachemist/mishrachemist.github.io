@@ -62,7 +62,7 @@
     return (await bgMsal.acquireTokenSilent({ scopes: ["Files.ReadWrite", "User.Read"], account: a })).accessToken;
   }
   const relayPack = S => ({ at: S.at, universe: S.universe, src: S.src || "", total: S.total, err: S.err || "", nifty: S.nifty || null,
-    list: S.list.filter(x => x.a && (x.a.go || x.a.signal === "WATCH")).map(x => ({ q: x.q, a: x.a, opt: x.opt || null, pick: x.pick || null, isPick: !!x.isPick })),
+    list: S.list.filter(x => x.a && (x.a.go || x.a.signal === "WATCH")).map(x => ({ q: x.q, a: x.a, opt: x.opt || null, pick: x.pick || null, isPick: !!x.isPick, two: x.two || null, isTwo: !!x.isTwo })),
     idx: (S.idx || []).map(x => ({ q: x.q, a: x.a, opt: x.opt || null, pick: x.pick || null, isPick: !!x.isPick, exp: x.exp || "", err: x.err || "" })) });
   async function relayPush() {
     if (!native()) return;
@@ -70,10 +70,9 @@
     delete P.intra; delete P.us;   // Intraday removed (22-Dec-2026)
     { const S = SC.fno; if (S.at && S.at >= ((P.fno && P.fno.at) || 0)) P.fno = relayPack(S); }
     try { localStorage.setItem(RELAY_KEY, JSON.stringify(P)); } catch (e) {}
-    // each call carries ag = ⭐ Pick: Moltrix Edge posts only those
-    const withAg = L => L.map(e => Object.assign({}, e, { ag: !!e.pk }));
+    // ag = ⭐ Pick call, ag2 = ⭐⭐ call (23-Dec-2026): Moltrix Edge posts only those
+    const withAg = L => L.map(e => Object.assign({}, e, { ag: !!e.pk && !e.ds, ag2: !!e.ds }));
     let sum = null; try { sum = JSON.parse(localStorage.getItem("callSumMeta") || "null"); } catch (e) {}
-    if (sum) sum.intra = { n: 0 };   // the Moltrix Calls script up to version 9 needs this entry
     let holidays = null; try { holidays = await nseHolidays(); } catch (e) {}
     const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: withAg(logLoad()) }, sum, holidays });
     const tok = await relayToken();
@@ -542,26 +541,19 @@
     try { if (localStorage.getItem("fnoLogFresh") === "2026-12-18") return; logSave(logLoad().filter(e => e.day >= "2026-12-18")); localStorage.setItem("fnoLogFresh", "2026-12-18"); } catch (e) {}
   })();
   const ckOf = chk => Object.fromEntries((chk || []).map(x => [x.k || x.name, x.ok === true ? 1 : x.ok === false ? 0 : null]));   // what each check said, for the 📊 Study
-  // ---------- A-grade (09-Dec-2026, from the study of the 03–09 Dec logs) ----------
-  // Every call is still made and logged as before; A-grade only marks the calls that did best in that study, so the two can be
-  // compared over the next weeks.
-  // F&O (Screener calls): signal 10:00–14:00 IST and the RSI check ✓.
+  // the time + RSI rule of the ⭐ Pick (from the study of the 03–09 Dec logs); the separate "A-grade" mark was removed on 23-Dec-2026
   const AG = { FNO_FROM: "10:00", FNO_TO: "14:00" };
-  function aGrade(e) {
-    if (!e || !e.ck || !e.t || e.src !== "scr") return false;
-    const hm = istHM(new Date(e.t * 1000)); return hm >= AG.FNO_FROM && hm < AG.FNO_TO && e.ck.rsi === 1;
-  }
-  const rowA = (S, x) => !!(x && x.a && x.a.go === "now") && aGrade({ src: "scr", t: Math.floor((S.at || Date.now()) / 1000), ck: ckOf(x.a.chk) });
-  const AG_BADGE = ' <b class="fOk agB" title="A-grade">A</b>';
+  const timeRsi = (S, x) => { const hm = istHM(new Date(S.at || Date.now())); return !!(x && x.a && x.a.go === "now") && hm >= AG.FNO_FROM && hm < AG.FNO_TO && ckOf(x.a.chk).rsi === 1; };
   function logAdd(e) {
     if (!e.entry || !e.sl || e.entry === e.sl) return;
-    const L = logLoad(), day = istDate(new Date(e.t * 1000)), key = `${day}|opt|${e.sym}|${e.strike}${e.type}${e.src === "chain" ? "|chain" : ""}`;
-    if (L.some(x => x.key === key)) return;          // one call per option strike per day
+    const L = logLoad(), day = istDate(new Date(e.t * 1000)), key = `${day}|opt|${e.sym}|${e.strike}${e.type}${e.src === "chain" ? "|chain" : ""}${e.ds ? "|2" : ""}`;
+    if (L.some(x => x.key === key)) return;          // one call per option strike per day (a ⭐⭐ call is kept beside its ⭐ call, with its own targets)
     L.push(Object.assign({ key, day, status: "ACTIVE", at: Date.now() }, e));
     logSave(L);
   }
   const dayOver = day => { const m = MK.in, d = mDate(m); return day < d || (day === d && mHM(m) >= m.close); };
   const OPT_SQ = "15:15";
+  const rOf = (e, n) => e.ds ? n + 1 : n;   // profit in R at T1 (n = 1) / T2 (n = 2)
   function logWatchOptions(sym, ch) {
     const L = logLoad(); let changed = false;
     L.filter(e => e.kind === "opt" && !e.final && e.sym === sym).forEach(e => {
@@ -569,12 +561,12 @@
       const row = ch.rows.find(r => r.k === e.strike), lp = row ? ltp(e.type === "CE" ? row.ce : row.pe) : null;
       if (lp === null || !marketOpen()) return;
       e.seen = (e.seen || 0) + 1; e.lastP = lp; e.seenAt = Date.now(); changed = true;
-      if (lp <= e.sl) { Object.assign(e, e.t1hit ? { status: "T1", r: 1 } : { status: "SL", r: -1 }, { final: true, endAt: istHM() }); }
-      else if (lp >= e.t2) Object.assign(e, { status: "T2", r: 2, final: true, endAt: istHM() });
+      if (lp <= e.sl) { Object.assign(e, e.t1hit ? { status: "T1", r: rOf(e, 1) } : { status: "SL", r: -1 }, { final: true, endAt: istHM() }); }
+      else if (lp >= e.t2) Object.assign(e, { status: "T2", r: rOf(e, 2), final: true, endAt: istHM() });
       else if (lp >= e.t1) { e.t1hit = true; e.status = "ACTIVE · T1"; }
       // 21-Dec-2026 (user): option calls are squared off at 15:15 (was only after the market), at this minute's premium -
-      // the live watch then sends the square-off to Moltrix Edge at once; T1 already hit → closed as T1 (+1R)
-      if (!e.final && istHM() >= OPT_SQ) Object.assign(e, e.t1hit ? { status: "T1", r: 1 } : { status: "SQ OFF", r: Math.round((lp - e.entry) / (e.entry - e.sl) * 100) / 100 }, { final: true, endAt: istHM() });
+      // the live watch then sends the square-off to Moltrix Edge at once; T1 already hit → closed as T1
+      if (!e.final && istHM() >= OPT_SQ) Object.assign(e, e.t1hit ? { status: "T1", r: rOf(e, 1) } : { status: "SQ OFF", r: Math.round((lp - e.entry) / (e.entry - e.sl) * 100) / 100 }, { final: true, endAt: istHM() });
     });
     if (changed) logSave(L);
   }
@@ -582,7 +574,7 @@
     const L = logLoad(); let changed = false;
     L.filter(e => e.kind === "opt" && !e.final && dayOver(e.day)).forEach(e => {
       changed = true; e.final = true;
-      if (e.t1hit) Object.assign(e, { status: "T1", r: 1 });
+      if (e.t1hit) Object.assign(e, { status: "T1", r: rOf(e, 1) });
       else if (e.seen > 1 && e.lastP != null) Object.assign(e, { status: "SQ OFF", r: Math.round((e.lastP - e.entry) / (e.entry - e.sl) * 100) / 100 });
       else Object.assign(e, { status: "NOT WATCHED", r: null });
     });
@@ -617,7 +609,6 @@
     X.busy = true; renderLog();
     try { await logRefreshOptions(); logCloseOptions(); } finally { X.busy = false; renderLog(); relayQueue(); }
     if (istHM() >= SUM.AT) eodSummary().then(m => { if (m) return relayPush().then(botPing); }).catch(e => mzErrAdd("Day-end summary", String(e && e.message || e)));   // + ping: summary to the bots at once
-    agWeekly().catch(() => {});
   }
   function stats(list) {
     const done = list.filter(e => /^(SL|T1|T2|SQ OFF)$/.test(e.status));
@@ -626,7 +617,7 @@
     return { n, signals: list.length, t1: n ? t1 / n * 100 : null, t2: n ? c("T2") / n * 100 : null, sl: n ? c("SL") / n * 100 : null, sq: n ? c("SQ OFF") / n * 100 : null,
       avgR: n ? r / n : null, exp: list.filter(e => e.status === "EXPIRED").length };
   }
-  const LOG_PARTS = [["📋 Option chain · BUY CE / PE", e => e.src !== "scr"], ["🔎 Screener · BUY CE / PE", e => e.src === "scr"]];
+  const LOG_PARTS = [["📋 Option chain · BUY CE / PE", e => e.src !== "scr"], ["🔎 Screener · BUY CE / PE", e => e.src === "scr" && !e.ds], ["⭐ calls · T1 1:1 · T2 1:2", e => !!e.pk && !e.ds], ["⭐⭐ calls · T1 1:2 · T2 1:3", e => !!e.ds]];
   function renderLog() {
     const v = LV.view; if (!v || v.classList.contains("hidden")) return;
     const L = logLoad().slice().reverse(), today = istDate(), wk = istDate(new Date(Date.now() - 6 * 86400000));
@@ -638,7 +629,7 @@
         ${row("Today", K.filter(e => e.day === today))}${row("7 days", K.filter(e => e.day >= wk))}${row("All", K)}</tbody></table></div></div>`;
     };
     const cls = st => /T2|T1/.test(st) ? "fBuy" : st === "SL" ? "fSell" : /ACTIVE|PENDING/.test(st) ? "fWatch" : "fNone";
-    const item = e => `<div class="lRow"><b>${esc(e.sym)} ${esc(e.strike)} ${esc(e.type)}${aGrade(e) ? AG_BADGE : ""}${e.pk ? PK_BADGE : ""}</b><small>${esc(e.day.slice(5).split("-").reverse().join("-"))} ${esc(istHM(new Date(e.t * 1000)))}</small>
+    const item = e => `<div class="lRow"><b>${esc(e.sym)} ${esc(e.strike)} ${esc(e.type)}${e.ds ? DS_BADGE : e.pk ? PK_BADGE : ""}</b><small>${esc(e.day.slice(5).split("-").reverse().join("-"))} ${esc(istHM(new Date(e.t * 1000)))}</small>
       <span>${f2(e.entry)} · <span class="fNo">${f2(e.sl)}</span> · <span class="fOk">${f2(e.t1)} / ${f2(e.t2)}</span></span>
       <i class="${cls(e.status)}">${esc(e.status)}${e.r != null && /^(SL|T1|T2|SQ OFF)$/.test(e.status) ? ` ${e.r >= 0 ? "+" : ""}${e.r}R` : ""}</i></div>`;
     const rm = relayMode(), lb = rm ? relay.busy : LV.busy;
@@ -647,7 +638,6 @@
         ${rm ? "" : `<button type="button" data-act="logclr" class="scrGo" title="Clear">🗑</button>`}</div>
       ${!rm && native() ? sumBox() : ""}
       ${LOG_PARTS.map(part).join("")}
-      ${agWeekHtml(logLoad())}
       ${studyHtml(logLoad())}
       <div class="fBox"><div class="fHead">Calls</div>${L.slice(0, 80).map(item).join("") || "<small>-</small>"}</div>`;
     if (window.mzInfoAttach) window.mzInfoAttach(v);
@@ -658,7 +648,7 @@
   const SLOTS = [["10:30", "09:30–10:30"], ["12:00", "10:30–12:00"], ["13:30", "12:00–13:30"], ["99", "13:30–14:45"]];
   const slotOf = e => { const hm = istHM(new Date(e.t * 1000)); return (SLOTS.find(x => hm < x[0]) || SLOTS[3])[1]; };
   function studyHtml(L) {
-    const done = L.filter(e => /^(SL|T1|T2|SQ OFF)$/.test(e.status));
+    const closed = L.filter(e => /^(SL|T1|T2|SQ OFF)$/.test(e.status)), done = closed.filter(e => !e.ds);   // a ⭐⭐ call is the same option as its ⭐ call: only in its own table
     const head = `<div class="fHead">📊 Study <small>${done.length} closed call(s)</small></div>`;
     if (!done.length) return `<div class="fBox">${head}<small>No closed call yet - the study fills as calls close (⟳ Update results).</small></div>`;
     const pct = x => x === null ? "-" : x.toFixed(0) + " %";
@@ -668,12 +658,13 @@
     const groups = (key) => { const m = new Map(); done.forEach(e => { const k = key(e); if (k === undefined || k === null) return; if (!m.has(k)) m.set(k, []); m.get(k).push(e); }); return [...m.entries()]; };
     const out = [];
     out.push(table("All", [row("All closed calls", done)]));
-    const ag = done.filter(e => e.src === "scr");   // A-grade exists for these
-    if (ag.length) out.push(table("A-grade (rules of 09-Dec-2026)", [row("A-grade", ag.filter(aGrade)), row("Not A-grade", ag.filter(e => !aGrade(e)))]));
     // 18-Dec-2026: ⭐ Pick and the option's Greeks at the call (Screener calls from 18-Dec-2026 - older calls have no Greeks)
     const pkL = done.filter(e => e.src === "scr" && e.day >= PICK.FROM_DAY);
     if (pkL.length) {
       out.push(table("⭐ Pick (rules of 18-Dec-2026)", [row("⭐ Pick", pkL.filter(e => e.pk)), row("Not ⭐ Pick", pkL.filter(e => !e.pk))]));
+      // 23-Dec-2026: ⭐⭐ against the ⭐ calls of the same days - does taking out the low-volatility shares help, and do the farther targets pay?
+      const dsL = closed.filter(e => e.ds), pkS = pkL.filter(e => e.pk && !e.idx && e.hv > 0 && e.hvm > 0);
+      if (dsL.length || pkS.length) out.push(table("⭐⭐ (rules of 23-Dec-2026)", [row("⭐⭐ (T1 1:2)", dsL), row("⭐ same shares (T1 1:1)", pkS.filter(e => e.hv >= e.hvm)), row("⭐ low volatility", pkS.filter(e => e.hv < e.hvm))]));
       const pg = key => { const m = new Map(); pkL.forEach(e => { const k = key(e); if (k == null) return; if (!m.has(k)) m.set(k, []); m.get(k).push(e); }); return [...m.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1); };
       out.push(table("Theta at the call (% of premium a day)", pg(e => e.thp == null ? null : e.thp < 2 ? "a < 2 %" : e.thp < 3.5 ? "b 2–3.5 %" : e.thp < 5 ? "c 3.5–5 %" : "d ≥ 5 %").map(([k, l]) => row(k.slice(2), l))));
       out.push(table("IV / HV 20 at the call", pg(e => e.iv == null || !e.hv ? null : e.iv / e.hv < 0.9 ? "a < 0.9×" : e.iv / e.hv < 1.1 ? "b 0.9–1.1×" : e.iv / e.hv < 1.3 ? "c 1.1–1.3×" : "d ≥ 1.3×").map(([k, l]) => row(k.slice(2), l))));
@@ -692,58 +683,10 @@
     out.push(table("Days to expiry", groups(e => e.dte == null ? null : e.dte <= 2 ? "0–2" : e.dte <= 7 ? "3–7" : e.dte <= 15 ? "8–15" : "> 15").map(([k, l]) => row(k, l))));
     return `<div class="fBox">${head}${out.join("")}<small>Greyed rows: fewer than ${STUDY_MIN} closed calls - too few to judge. T1+ = T1 or T2 reached; Avg R = average profit / risk. Only calls made from 03-Dec-2026 (new rules) are counted.</small></div>`;
   }
-  // ---------- 🅰️ A-grade week by week (10-Dec-2026): is the 09-Dec rule still working? ----------
-  // Weeks are Monday-Sunday (call dates as logged). Only calls that can be A-grade are counted (Screener
-  // calls). Every Monday the phone sends one notification for the week just over.
-  const AGW = { MIN: 10, WEEKS: 6, KEY: "agWeekSent" };
-  const dPlus = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-  const monOf = iso => dPlus(iso, -((new Date(iso + "T00:00:00Z").getUTCDay() + 6) % 7));
-  function agWeek(L, mon) {
-    const sun = dPlus(mon, 6), wk = L.filter(e => e.src === "scr" && e.day >= mon && e.day <= sun);
-    const a = stats(wk.filter(aGrade)), o = stats(wk.filter(e => !aGrade(e)));
-    const open = wk.filter(aGrade).filter(e => /^(PENDING|ACTIVE)/.test(e.status)).length;
-    const verdict = a.n < AGW.MIN ? "few" : (a.avgR > 0 && (o.avgR === null || a.avgR >= o.avgR) ? "ok" : "bad");
-    return { mon, sun, a, o, open, verdict };
-  }
-  const agVerdict = v => v === "ok" ? "✅ working" : v === "bad" ? "⚠️ not working" : "too few";
-  const ddmm = iso => iso.slice(8, 10) + "-" + iso.slice(5, 7);
-  function agWeekHtml(L) {
-    const thisMon = monOf(istDate()), rows = [];
-    for (let k = 0; k < AGW.WEEKS; k++) {
-      const x = agWeek(L, dPlus(thisMon, -7 * k));
-      if (!x.a.signals && !x.o.signals) continue;
-      const r = v => v === null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(2), pc = v => v === null ? "-" : v.toFixed(0) + " %";
-      rows.push(`<tr><td>${ddmm(x.mon)} – ${ddmm(x.sun)}${k ? "" : " <small>(now)</small>"}</td><td>${x.a.n}</td><td class="fOk">${pc(x.a.t1)}</td><td>${r(x.a.avgR)}</td><td>${r(x.o.avgR)}</td>` +
-        `<td class="${x.verdict === "ok" ? "fOk" : x.verdict === "bad" ? "fNo" : ""}">${k ? agVerdict(x.verdict) : "…"}</td></tr>`);
-    }
-    return `<div class="fBox"><div class="fHead">🅰️ A-grade · week by week <small>F&O Screener calls</small></div>` +
-      (rows.length ? `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th>Week</th><th>A closed</th><th>A T1+</th><th>A Avg R</th><th>Others Avg R</th><th></th></tr></thead><tbody>${rows.join("")}</tbody></table></div>` +
-        `<small>✅ working = A-grade Avg R above 0 and not below the other calls; fewer than ${AGW.MIN} closed A-grade calls = too few to judge. A notification comes every Monday for the week just over.</small>`
-        : "<small>No calls in the last weeks.</small>") + `</div>`;
-  }
-  let agBusy = false;
-  async function agWeekly() {   // phone only: once per week, for the week just over
-    if (!native() || agBusy) return;
-    const lastMon = dPlus(monOf(istDate()), -7);
-    let sent = ""; try { sent = localStorage.getItem(AGW.KEY) || ""; } catch (e) {}
-    if (sent >= lastMon) return;
-    agBusy = true;
-    try {
-      logCloseOptions();
-      const F = agWeek(logLoad(), lastMon);
-      try { localStorage.setItem(AGW.KEY, lastMon); } catch (e) {}
-      if (!F.a.signals && !F.o.signals) return;
-      const r = v => v === null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(2) + "R";
-      const line = (nm, x) => `${nm}: ${agVerdict(x.verdict)} - ${x.a.n} A-grade closed, T1+ ${x.a.t1 === null ? "-" : x.a.t1.toFixed(0) + "%"}, Avg ${r(x.a.avgR)} (others ${r(x.o.avgR)})`;
-      const title = `🅰️ A-grade week ${ddmm(F.mon)} – ${ddmm(F.sun)}`, body = line("F&O", F);
-      try { if (window.MoltrixApp && MoltrixApp.notify) MoltrixApp.notify(title, body); } catch (e) {}
-      try { if (typeof addNotification === "function") addNotification(title + ": " + body.replace(/\n/g, " · "), "🅰️"); } catch (e) {}
-    } finally { agBusy = false; }
-  }
   function logRules() {
-    const end = `T1+ = T1 or T2 reached. R = profit / risk (SL −1R, T1 +1R, T2 +2R). Before brokerage and tax. Saved on this device (included in Backup & Restore).`;
+    const end = `T1+ = T1 or T2 reached. R = profit / risk (SL −1R; ⭐ and other calls T1 +1R, T2 +2R; ⭐⭐ calls T1 +2R, T2 +3R). Before brokerage and tax. Saved on this device (included in Backup & Restore).`;
     return `Option calls only: every Option chain BUY CE / PE and every F&O Screener BUY CE / PE is saved once per day per strike. ` +
-      `NSE gives no premium candles here, so the premium is checked each time its option chain is read (this F&O screen, a Screener scan, ⟳ Update results, the background scan); SL / T1 / T2 are judged on those readings only. Calls not seen again are NOT WATCHED and not counted. Each scan reads again every open call of the day, the ones read longest ago first. A = A-grade call. ` + end;
+      `NSE gives no premium candles here, so the premium is checked each time its option chain is read (this F&O screen, a Screener scan, ⟳ Update results, the background scan); SL / T1 / T2 are judged on those readings only. Calls not seen again are NOT WATCHED and not counted. Each scan reads again every open call of the day, the ones read longest ago first. ⭐⭐ calls are kept beside their ⭐ call with their own targets and result. ` + end;
   }
   const logClear = () => { if (confirm("Clear the whole F&O log on this device?")) { logSave([]); renderLog(); } };
 
@@ -755,7 +698,7 @@
   function watchList() {
     if (!marketOpen() || istHM() >= WATCH_UNTIL) return [];
     const d = istDate();
-    return logLoad().filter(e => e.day === d && !e.final && e.pk && /^(PENDING|ACTIVE)/.test(e.status || ""));
+    return logLoad().filter(e => e.day === d && !e.final && (e.pk || e.ds) && /^(PENDING|ACTIVE)/.test(e.status || ""));
   }
   let watchBusy = false;
   async function bgWatch() {
@@ -792,9 +735,10 @@
   // (T2 / T1 / SL level, square-off price) - brokerage, taxes and charges NOT included. Drawn as a JPG on the phone, saved in the
   // OneDrive app folder (callsum_fno.jpg); the Moltrix Calls script sends it to the bot. Once a day.
   const SUM = { AT: "15:40", KEY: "callSumDone", META: "callSumMeta" };
-  const inSum = e => !!e.pk;
-  function sumRows(day) {
-    return logLoad().filter(e => e.day === day && inSum(e)).sort((a, b) => a.t - b.t).map(e => {
+  // 23-Dec-2026: two summaries - ⭐ calls (callsum_fno.jpg) and ⭐⭐ calls (callsum_fno2.jpg)
+  const inSum = (e, two) => two ? !!e.ds : !!e.pk && !e.ds;
+  function sumRows(day, two) {
+    return logLoad().filter(e => e.day === day && inSum(e, two)).sort((a, b) => a.t - b.t).map(e => {
       const lot = e.lot > 0 ? e.lot : null, st = e.status;
       const exit = st === "T2" ? e.t2 : st === "T1" ? e.t1 : st === "SL" ? e.sl
         : st === "SQ OFF" ? e.lastP : null;
@@ -809,7 +753,7 @@
   // (index.html's mzLogoSym as a file, since an <img> / canvas cannot use the page's SVG symbols; the background scan page has none)
   const LOGO_SVG = "img/moltrix-logo-full-white.svg";
   const loadImg = src => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
-  async function sumJpg(day, rows) {
+  async function sumJpg(day, rows, two) {
     const logo = await loadImg(new URL(LOGO_SVG, location.href).href);
     const W = 1080, PAD = 28, RH = 84, TOP = 300, FOOT = 250, H = TOP + 56 + RH * rows.length + FOOT;
     const c = document.createElement("canvas"); c.width = W; c.height = H;
@@ -821,7 +765,7 @@
     const dd = day.split("-").reverse().join("-");
     if (logo) { const lw = 500, lh = lw * 335 / 747.1; g.drawImage(logo, PAD - 6, 128 - lh / 2, lw, lh); }
     txt("Moltrix Edge", W - PAD, 92, 44, "#ffffff", "700", "right");
-    txt("F&O · option calls", W - PAD, 138, 28, "#ff9a4d", "700", "right");
+    txt(two ? "⭐⭐ Double star · T1 1:2" : "⭐ Single star · T1 1:1", W - PAD, 138, 28, "#ff9a4d", "700", "right");
     txt("Day-end summary", W - PAD, 186, 26, "#b9c7dc", "400", "right");
     txt(dd + " · 1 lot each", W - PAD, 224, 26, "#b9c7dc", "400", "right");
     // columns: x = right edge for numbers (left for the first two)
@@ -882,17 +826,17 @@
       logCloseOptions();
       const meta = { day, at: Date.now() };
       const L = logLoad(); let ch = false;   // calls logged before 18-Dec's update have no lot yet
-      for (const e of L.filter(e => e.day === day && inSum(e) && !(e.lot > 0))) { const l = await lotOf(e.sym).catch(() => null); if (l) { e.lot = l; ch = true; } }
+      for (const e of L.filter(e => e.day === day && (e.pk || e.ds) && !(e.lot > 0))) { const l = await lotOf(e.sym).catch(() => null); if (l) { e.lot = l; ch = true; } }
       if (ch) logSave(L);
-      const rows = sumRows(day);
-      if (!rows.length) meta.fno = { day, n: 0 };
-      else {
-        const j = await sumJpg(day, rows);
-        await putJpg("callsum_fno.jpg", j.url);
-        meta.fno = { day, n: j.n, pl: Math.round(j.pl * 100) / 100, at: meta.at };   // at: the bot sends each making once
+      for (const [k, two] of [["fno", false], ["fno2", true]]) {
+        const rows = sumRows(day, two);
+        if (!rows.length) { meta[k] = { day, n: 0 }; continue; }
+        const j = await sumJpg(day, rows, two);
+        await putJpg(`callsum_${k}.jpg`, j.url);
+        meta[k] = { day, n: j.n, pl: Math.round(j.pl * 100) / 100, at: meta.at };   // at: the bot sends each making once
       }
       try { localStorage.setItem(SUM.META, JSON.stringify(meta)); localStorage.setItem(SUM.KEY, day); } catch (e) {}
-      sumNote(`made: F&O ${meta.fno.n} ⭐ call(s)${meta.fno.n ? " - sent to OneDrive" : " - no ⭐ call today, nothing to send"}`);
+      sumNote(`made: ⭐ ${meta.fno.n} call(s), ⭐⭐ ${meta.fno2.n} call(s)${meta.fno.n || meta.fno2.n ? " - sent to OneDrive" : " - nothing to send today"}`);
       return meta;
     } catch (e) { sumNote("⚠️ " + String(e && e.message || e)); throw e; }
     finally { sumBusy = false; }
@@ -1124,10 +1068,10 @@
   // the 📊 Study table "⭐ Pick" shows whether they work. Every other call is still made and logged as before.
   // 18-Dec-2026 (user): no daily limit - every call passing all checks is a ⭐ Pick (was at most 4 a day).
   const PICK = { SCORE_MIN: 8, THETA_MAX_PCT: 5, IV_HV_MAX: 1.3, SPREAD_MAX_PCT: 3, SL_MIN: 10, SL_MAX: 35, FROM_DAY: "2026-12-18" };
-  const PK_SHORT = { ag: "A", tm: "TIME", sc: "8+", all: "ALL", room: "ROOM", th: "Θ", iv: "IV", spr: "B/A", lv: "SL" };
+  const PK_SHORT = { ag: "TIME+RSI", tm: "TIME", sc: "8+", all: "ALL", room: "ROOM", th: "Θ", iv: "IV", spr: "B/A", lv: "SL" };
   function pickChecks(S, r) {
     const a = r.a, o = r.opt, dn = r.q.side === -1, chk = [], add = (k, name, ok, txt) => chk.push({ k, name, ok, txt });
-    add("ag", `A-grade (${AG.FNO_FROM}–${AG.FNO_TO}, RSI ✓)`, rowA(S, r), istHM(new Date(S.at || Date.now())));
+    add("ag", `Time ${AG.FNO_FROM}–${AG.FNO_TO} and RSI ✓`, timeRsi(S, r), istHM(new Date(S.at || Date.now())));
     add("sc", `Score ≥ ${PICK.SCORE_MIN}/10`, a.score >= PICK.SCORE_MIN, a.score + "/10");
     add("room", `No ${dn ? "support" : "resistance"} before the share's T1`, !a.block, a.block ? f2(a.block) : "clear");
     return optChecks(chk, add, a, o);
@@ -1146,6 +1090,18 @@
     add("spr", `Bid–ask spread ≤ ${PICK.SPREAD_MAX_PCT} % (not counted when NSE gives no bid / ask)`, o.spr == null ? null : o.spr <= PICK.SPREAD_MAX_PCT, o.spr == null ? NF : o.spr.toFixed(1) + " %");
     add("lv", "SL from the share's / index's SL (Greeks)", o.lv === "greeks", o.lv === "greeks" ? "yes" : NF);
     return { chk, ok: chk.every(x => x.ok !== false) };
+  }
+  // ---------- ⭐⭐ (23-Dec-2026, the user's rule): the ⭐ shares without the low-volatility ones, first target 1:2 ----------
+  // Low volatility = HV 20 below the middle value (median) of all shares checked in the same scan, so the line moves with the market;
+  // HV not known = not ⭐⭐. Shares only (an index's volatility cannot be set against shares). SL as the ⭐ call; T1 = 2R, T2 = 3R.
+  const TWO = { MIN_SHARES: 10 };
+  function hvMedian(list) {
+    const v = list.map(x => x.a && x.a.hv).filter(x => x > 0).sort((a, b) => a - b), n = v.length;
+    return n < TWO.MIN_SHARES ? null : n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
+  }
+  function twoOf(r, med) {
+    const o = r.opt, hv = r.a.hv, R = o.p - o.sl;
+    return { hv: hv > 0 ? hv : null, med, ok: hv > 0 && med > 0 && hv >= med, t1: tick(o.p + 2 * R), t2: tick(o.p + 3 * R) };
   }
   // ---------- index calls in the Screener + 🔔 Background scan (18-Dec-2026) ----------
   // NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY: the Option chain screen's checklist on the expiry chosen like the shares' (nearest; the next
@@ -1179,6 +1135,7 @@
     return out;
   }
   const PK_BADGE = ' <b class="fOk agB" title="⭐ Pick">⭐</b>';
+  const DS_BADGE = ' <b class="fOk agB" title="⭐⭐ T1 1:2">⭐⭐</b>';
   const callName = r => "BUY " + (r.q.side === -1 ? "PE" : "CE");
   // a phone notification for every NEW ⭐ Pick call - once per stock per day; every call still goes in the Log
   function scrNotify(S, calls) {
@@ -1191,8 +1148,8 @@
     if (!fresh.length) return;
     fresh.forEach(x => seen.syms.push(x.q.symbol));
     try { localStorage.setItem(key, JSON.stringify(seen)); } catch (e) {}
-    const one = x => `${x.q.symbol} ${x.opt.k} ${x.opt.type} · ${f2(x.opt.p)} · SL ${f2(x.opt.sl)} · T1 ${f2(x.opt.t1)} · T2 ${f2(x.opt.t2)}`;
-    try { MoltrixApp.notify(fresh.length === 1 ? `📋 BUY ${fresh[0].q.symbol} ${fresh[0].opt.k} ${fresh[0].opt.type} (⭐ Pick)` : `📋 ${fresh.length} new F&O calls`, fresh.slice(0, 6).map(one).join("\n")); } catch (e) {}
+    const one = x => `${x.q.symbol} ${x.opt.k} ${x.opt.type} · ${f2(x.opt.p)} · SL ${f2(x.opt.sl)} · ${x.isTwo ? "⭐ " : ""}T1 ${f2(x.opt.t1)} · T2 ${f2(x.opt.t2)}${x.isTwo ? ` · ⭐⭐ T1 ${f2(x.two.t1)} · T2 ${f2(x.two.t2)}` : ""}`;
+    try { MoltrixApp.notify(fresh.length === 1 ? `📋 BUY ${fresh[0].q.symbol} ${fresh[0].opt.k} ${fresh[0].opt.type} (${fresh[0].isTwo ? "⭐⭐" : "⭐ Pick"})` : `📋 ${fresh.length} new F&O calls`, fresh.slice(0, 6).map(one).join("\n")); } catch (e) {}
   }
   // the Market home-screen widget (Android app): PCR / signal / expiry of the indices + the last F&O Screener calls
   function widgetPush() {
@@ -1242,10 +1199,16 @@
         const ok = r => r.a && r.a.go === "now" && r.opt && r.opt.p && r.opt.sl;
         const live = want.filter(ok).concat((S.idx || []).filter(ok));
         live.forEach(r => { const old = L0.find(e => e.key === keyOf(r)); r.isPick = old ? !!old.pk : !!(r.pick && r.pick.ok); });
+        // ⭐⭐: decided once, when the call is first logged
+        const med = hvMedian(out);
+        live.forEach(r => { r.isTwo = false; if (!r.isPick || r.q.idx) return;
+          const old = L0.find(e => e.key === keyOf(r)), od = L0.find(e => e.key === keyOf(r) + "|2");
+          r.two = twoOf(r, med); r.isTwo = old ? !!od : r.two.ok; if (od) Object.assign(r.two, { t1: od.t1, t2: od.t2 }); });
         for (const r of live) { const o = r.opt, lot = r.isPick ? await lotOf(r.q.symbol).catch(() => null) : null;
-          logAdd({ kind: "opt", src: "scr", sym: r.q.symbol, idx: r.q.idx || undefined, lot: lot || undefined, exp: o.exp, strike: o.k, type: o.type, t: Math.floor(Date.now() / 1000), entry: o.p, sl: o.sl, t1: o.t1, t2: o.t2,
+          const E = { kind: "opt", src: "scr", sym: r.q.symbol, idx: r.q.idx || undefined, lot: lot || undefined, exp: o.exp, strike: o.k, type: o.type, t: Math.floor(Date.now() / 1000), entry: o.p, sl: o.sl, t1: o.t1, t2: o.t2,
             score: r.a.score, of: r.a.of, ck: ckOf(r.a.chk), rsi: r.a.rsi, rv: r.a.rv, ch: r.q.ch, dte: dte(o.exp),
-            pk: !!r.isPick, pc: r.pick ? ckOf(r.pick.chk) : null, iv: o.iv, hv: r.a.hv, dl: o.dl, gm: o.gm, th: o.th, thp: o.thp, lv: o.lv }); }
+            pk: !!r.isPick, pc: r.pick ? ckOf(r.pick.chk) : null, iv: o.iv, hv: r.a.hv, dl: o.dl, gm: o.gm, th: o.th, thp: o.thp, lv: o.lv, hvm: r.two && r.two.med || undefined };
+          logAdd(E); if (r.isTwo) logAdd(Object.assign({}, E, { ds: true, pk: false, t1: r.two.t1, t2: r.two.t2 })); }
         renderScr(S);
         scrNotify(S, live);
         S.evalP = logRefreshOptions().catch(() => {});
@@ -1267,11 +1230,10 @@
     setTimeout(() => { renderScr(SC.fno); }, 300);
   }
   async function bgScan() {
-    try { await agWeekly(); } catch (e) {}
     const hm = istHM();
     // 18-Dec-2026: the 15:45 wake-up (Android app) makes the day-end summary JPG for Moltrix Edge
     if (hm >= SUM.AT) {
-      try { const m = await eodSummary(); if (!m) return { skip: "after the market" }; await relayPush(); await botPing().catch(() => {}); return { skip: "day-end summary: F&O " + m.fno.n + " ⭐ call(s)" }; }
+      try { const m = await eodSummary(); if (!m) return { skip: "after the market" }; await relayPush(); await botPing().catch(() => {}); return { skip: "day-end summary: ⭐ " + m.fno.n + " · ⭐⭐ " + m.fno2.n + " call(s)" }; }
       catch (e) { mzErrAdd("Day-end summary", String(e && e.message || e)); return { err: "day-end summary: " + String(e && e.message || e) }; }
     }
     if (!marketOpen() || hm < SCR_CFG.WINDOW[0] || hm > SCR_CFG.WINDOW[1]) return { skip: "outside " + SCR_CFG.WINDOW.join("–") };
@@ -1316,7 +1278,7 @@
     q1(S, "bg").innerHTML = scrBgHtml();
     q1(S, "prog").parentNode.classList.toggle("hidden", !S.busy);
     renderScrProgress(S);
-    const calls = S.list.filter(x => x.a && x.a.go).sort((x, y) => (y.isPick ? 1 : 0) - (x.isPick ? 1 : 0)), watch = S.list.filter(x => x.a && x.a.signal === "WATCH");   // ⭐ Pick first
+    const calls = S.list.filter(x => x.a && x.a.go).sort((x, y) => ((y.isTwo ? 2 : y.isPick ? 1 : 0) - (x.isTwo ? 2 : x.isPick ? 1 : 0))), watch = S.list.filter(x => x.a && x.a.signal === "WATCH");   // ⭐⭐ first, then ⭐
     const nUp = calls.filter(x => x.q.side === 1 && x.a.go === "now").length, nDn = calls.filter(x => x.q.side === -1 && x.a.go === "now").length;
     const mk = MK[SCRS[S.w].mk];
     if (!S.busy) q1(S, "stat").textContent = S.err ? "⚠️ " + S.err : S.at ? `${istHM(new Date(S.at))} · ${S.universe} F&O · ${S.total} checked · ${nUp} BUY CE · ${nDn} BUY PE · ${mk.biasName} ${S.nifty ? S.nifty.txt : NF}${mOpen(mk) ? "" : " · market closed"}` : "";
@@ -1332,10 +1294,12 @@
             `${o.lv === "greeks" ? "" : " · SL fixed −" + FNO_CFG.SL_PCT + " %"}${o.thFrom ? ` · ${esc(o.thFrom.exp)} skipped (Θ ${o.thFrom.thp.toFixed(1)} %/day)` : ""}</div>` +
             (r.pick ? `<div class="sChips">${r.pick.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${PK_SHORT[x.k]}</span>`).join("")}</div>` : "");
       return `<div class="sCard" data-scrsym="${esc(q.symbol)}"><div class="sTop"><b>${esc(q.symbol)}</b><span>${q.lp.toFixed(2)} <small class="${q.ch >= 0 ? "fOk" : "fNo"}">${q.ch >= 0 ? "+" : ""}${q.ch.toFixed(2)} %</small></span>
-          <i class="${tagCls}">${esc(tag)} · ${a.score}/10${rowA(S, r) ? AG_BADGE : ""}${r.isPick ? PK_BADGE : ""}</i></div>
-        <div class="sChips">${chips}</div>${lv}
+          <i class="${tagCls}">${esc(tag)} · ${a.score}/10${r.isTwo ? DS_BADGE : r.isPick ? PK_BADGE : ""}</i></div>
+        <div class="sChips">${chips}</div>${lv}${a.go && r.two ? twoHtml(r) : ""}
         ${a.miss ? `<div class="sMiss">missing: ${esc(a.miss.join(", "))}</div>` : ""}</div>`;
     };
+    const twoHtml = r => r.isTwo ? `<div class="fLv sCe"><span>⭐⭐ HV ${r.two.hv.toFixed(1)} ≥ ${r.two.med.toFixed(1)}</span><span class="fOk">T1 ${f2(r.two.t1)}</span><span class="fOk">T2 ${f2(r.two.t2)}</span></div>`
+      : `<div class="sMiss">⭐⭐ ✗ ${r.two.ok ? "not at the first call" : "low volatility"}: HV ${r.two.hv == null ? NF : r.two.hv.toFixed(1)} · middle ${r.two.med == null ? NF : r.two.med.toFixed(1)}</div>`;
     // 18-Dec-2026: the 4 indices on top of the F&O Screener
     const chipsOf = P => P ? `<div class="sChips">${P.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${PK_SHORT[x.k]}</span>`).join("")}</div>` : "";
     const gkLine = (o, hv) => `<div class="sMiss">Δ ${o.dl == null ? NF : o.dl.toFixed(2)} · Γ ${o.gm == null ? NF : o.gm.toFixed(4)} · Θ ${o.th == null ? NF : o.th.toFixed(2) + " (" + o.thp.toFixed(1) + " %/day)"} · IV ${o.iv == null ? NF : o.iv.toFixed(1)} · HV ${hv == null ? NF : hv.toFixed(1)}` +
@@ -1364,9 +1328,8 @@
           `Greeks (Δ delta, Γ gamma, Θ theta a day): Black-Scholes on NSE's IV of that strike, interest ${(RISK_FREE * 100).toFixed(2)} % (RBI repo rate, 04-Dec-2026), no dividend; HV 20 = the share's own yearly volatility from its last 20 days. ` +
           `SL = the share's SL (${c.ATR_MULT} × ATR below / above the entry) turned into premium with delta + gamma, kept between −${PICK.SL_MIN} % and −${PICK.SL_MAX} %; T1 / T2 = 1R / 2R (fixed SL −${FNO_CFG.SL_PCT} % only when NSE gives no IV). Options are read for the first ${C.optTop} calls. Tap a call for its option chain. ` +
           `Indices (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY) are checked in every scan too: the Option chain checklist all ✓ = BUY CE / PE on the ATM option (expiry and theta rule as above); the index's SL = spot ∓ ${c.ATR_MULT} × ATR(14) of 15-min candles. ` +
-          `⭐ Pick (no daily limit): shares = A-grade + score ≥ ${PICK.SCORE_MIN}/10 + no resistance / support before the share's T1 + theta ≤ ${PICK.THETA_MAX_PCT} % a day + IV ≤ ${PICK.IV_HV_MAX}× HV 20 + bid–ask ≤ ${PICK.SPREAD_MAX_PCT} % (when NSE gives bid / ask) + SL from the Greeks; indices = time ${AG.FNO_FROM}–${AG.FNO_TO} + checklist all ✓ + the same theta / IV / bid–ask / SL checks. ⭐ calls get the phone notification and go to Moltrix Edge. These limits are a starting proposal, to be checked in the 📊 Study. ` +
+          `⭐ Pick (no daily limit): shares = signal ${AG.FNO_FROM}–${AG.FNO_TO} with RSI ✓ + score ≥ ${PICK.SCORE_MIN}/10 + no resistance / support before the share's T1 + theta ≤ ${PICK.THETA_MAX_PCT} % a day + IV ≤ ${PICK.IV_HV_MAX}× HV 20 + bid–ask ≤ ${PICK.SPREAD_MAX_PCT} % (when NSE gives bid / ask) + SL from the Greeks; indices = time ${AG.FNO_FROM}–${AG.FNO_TO} + checklist all ✓ + the same theta / IV / bid–ask / SL checks. ⭐⭐: the ⭐ shares (no index) without the low-volatility ones - HV 20 at or above the middle HV of all shares checked in that scan; same SL, T1 = 1:2, T2 = 1:3. ⭐ and ⭐⭐ calls get the phone notification and go to Moltrix Edge. These limits are a starting proposal, to be checked in the 📊 Study. ` +
       `Scan again every ${c.RESCAN_MIN} min while this tab is open; with 🔔 Background scan ON the app scans F&O every ${c.RESCAN_MIN} min ${c.WINDOW[0]}–${c.WINDOW[1]} on weekdays with the app closed (skipped when this tab scanned in the last 10 min) and adds the calls to the Log; a phone notification only for a new ⭐ Pick call (once per stock per day). ` +
-      `A-grade (marked A): signal ${AG.FNO_FROM}–${AG.FNO_TO} and RSI ✓. ` +
       `Delay of Yahoo data: NOT FOUND. A checklist, not a prediction; not investment advice.`;
   }
   // buttons inside a Screener / Log view
@@ -1391,9 +1354,8 @@
     hide() { state.open = false; clearTimeout(state.timer); clearTimeout(SC.fno.timer); clearTimeout(relay.timer); const r = $("fnoRoot"); if (r) r.classList.add("hidden"); },
     refresh() { if (relayMode()) { relayLoad(true); return; } if (state.tab === "scr") scan(SC.fno); else if (state.tab === "log") logUpdate(); else refresh(true); },
     bgScan,
-    _test: { hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, agWeek, agWeekHtml, agWeekly, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
+    _test: { hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, twoOf, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
       scrChecks: (bars, nb, side) => tenChecks(bars, nb, side, MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); });
-  if (native()) setTimeout(() => agWeekly().catch(() => {}), 30000);
 })();

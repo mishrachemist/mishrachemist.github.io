@@ -188,6 +188,21 @@ const NATIVE_MOCK = (today) => {
   if (!sj.jpg || sj.n !== 3 || sj.pl !== 4850) fails.push("B: day-end summary JPG " + JSON.stringify({ n: sj.n, pl: sj.pl, jpg: sj.jpg }));
   if (process.env.SUM_OUT) fs.writeFileSync(process.env.SUM_OUT, Buffer.from(sj.url.split(",")[1], "base64"));
   console.log("B app: day-end summary JPG", sj.n, "rows, net", sj.pl, ",", Math.round(sj.len * 0.75 / 1024), "KB");
+  // 23-Dec-2026: ⭐⭐ = ⭐ shares at or above the middle HV, T1 1:2 / T2 1:3, own log entry and result, own summary
+  const ds = await p.evaluate(async () => { const T = mzFno._test, keep = T.logLoad(), day = new Date(Date.now() + 19800000).toISOString().slice(0, 10), t = Math.floor(Date.now() / 1000), o = {};
+    o.med = [T.hvMedian(Array.from({ length: 11 }, (_, i) => ({ a: { hv: 20 + i } })).concat({ a: null }, { a: { hv: null } })), T.hvMedian([{ a: { hv: 30 } }])];
+    const R = hv => T.twoOf({ q: {}, a: { hv }, opt: { p: 100, sl: 80 } }, 25); o.two = [R(25), R(24.9), R(null)].map(x => [x.ok, x.t1, x.t2]);
+    const base = { kind: "opt", src: "scr", sym: "ZZZ", strike: 100, type: "CE", exp: "25-Nov-2026", day, t, entry: 100, sl: 80, status: "ACTIVE", lot: 10, final: false };
+    const mk = () => [Object.assign({ key: day + "|opt|ZZZ|100CE", pk: true, t1: 120, t2: 140 }, base), Object.assign({ key: day + "|opt|ZZZ|100CE|2", ds: true, t1: 140, t2: 160 }, base)];
+    const px = v => T.logWatchOptions("ZZZ", { exp: "25-Nov-2026", rows: [{ k: 100, ce: { lastPrice: v }, pe: null }] }), st = () => T.logLoad().map(e => e.status + ":" + (e.r == null ? "" : e.r)).join(" / ");
+    o.path = []; T.logSave(mk()); for (const v of [125, 141, 161]) { px(v); o.path.push(st()); }
+    T.logSave(mk()); px(125); px(79); o.path.push(st()); T.logSave(mk()); px(79); o.path.push(st());
+    T.logSave(mk()); px(161);
+    const r1 = T.sumRows(day), r2 = T.sumRows(day, true); o.sum = [r1.length, r1[0].pl, r2.length, r2[0].pl]; o.url = (await T.sumJpg(day, r2, true)).url;
+    T.logSave(keep); return o; });
+  const dsWant = { med: [25, null], two: [[true, 140, 160], [false, 140, 160], [false, 140, 160]], path: ["ACTIVE · T1: / ACTIVE:", "T2:2 / ACTIVE · T1:", "T2:2 / T2:3", "T1:1 / SL:-1", "SL:-1 / SL:-1"], sum: [1, 400, 1, 600] };
+  if (process.env.SUM_OUT) fs.writeFileSync(process.env.SUM_OUT + "2.jpg", Buffer.from(ds.url.split(",")[1], "base64")); delete ds.url;
+  if (JSON.stringify(ds) !== JSON.stringify(dsWant)) fails.push("B: ⭐⭐ calls " + JSON.stringify(ds));
   const hd = await p.evaluate(() => [mzFno._test.hdISO("26-Jan-2027"), mzFno._test.hdISO("5-Mar-2027"), mzFno._test.hdISO("2027-01-26")]);
   if (hd.join() !== "2027-01-26,2027-03-05,") fails.push("B: NSE holiday date " + JSON.stringify(hd));
   const wc = await p.evaluate(() => typeof mzFno.bgWatch === "function" && typeof mzFno.watchCount() === "number");

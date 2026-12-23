@@ -4,9 +4,10 @@
  *  20-Dec-2026: every call / update / Swing alert carries a "📈 Chart" button (Telegram Mini App tg-chart.html; candles via doGet);
  *  21-Dec-2026: a 📈 link after the share name instead, once the bot's Main Mini App is switched on in BotFather.
  *
- *  Moltrix Edge (F&O)       : A-grade F&O Screener option calls (BUY CE / PE) + T1 / T2 / SL / close updates
+ *  Moltrix Edge (F&O)       : ⭐ and ⭐⭐ F&O Screener option calls (BUY CE / PE) + T1 / T2 / SL / close updates
  *  Moltrix Orbit (Swing)    : stocks newly in the V5 PRO "V&T breakout screen" list with CAR Rating "Buy…" (alert only, no SL / target)
  *
+ *  23-Dec-2026: ⭐⭐ calls (⭐ shares without the low-volatility ones, T1 1:2, T2 1:3) beside the ⭐ calls; two day-end summaries.
  *  18-Dec-2026: Edge = ⭐ Pick F&O calls (shares + indices); after the market (about 15:45) it also gets a day-end
  *  summary JPG (made on the phone: callsum_fno.jpg in the OneDrive app folder).
  *  Calls come from the phone: after every Moltrix scan the phone saves scr_relay.json in OneDrive (Moltrix app folder).
@@ -62,7 +63,7 @@ const descOf = b => BOTS[b].name + " - " + BOTS[b].about + "\n\n⚠️ For educa
 
 const BOTS = {
   swing: { prop: "TG_SWING", name: "Moltrix Orbit", about: "Swing: new CAR Rating 'Buy' stocks of the V&T breakout screen." },
-  fno:   { prop: "TG_FNO",   name: "Moltrix Edge", about: "F&O: ⭐ Pick option calls (BUY CE / PE) with live updates and a day-end summary." }
+  fno:   { prop: "TG_FNO",   name: "Moltrix Edge", about: "F&O: ⭐ and ⭐⭐ option calls (BUY CE / PE) with live updates and day-end summaries." }
 };
 
 const P = PropertiesService.getScriptProperties();
@@ -366,16 +367,18 @@ function n2(v) {   // 2 decimals with Indian commas (no Intl - not sure in every
   return (neg ? "-" : "") + (rest ? rest + "," : "") + last3 + "." + d;
 }
 const callTitle = e => "BUY " + e.sym + " " + e.strike + " " + e.type;
-function newCallText(e, b) {
-  const ic = b ? chartIcon(b, callChart(b, e)) : "";
-  return "📋 <b>" + esc(callTitle(e)) + "</b>" + ic + (e.exp ? " · exp " + esc(e.exp) : "") +
-    "\nPremium: " + n2(e.entry) + "\nSL: " + n2(e.sl) + "\nT1: " + n2(e.t1) + " · T2: " + n2(e.t2) +
+// 23-Dec-2026: ag = ⭐ call, ag2 = ⭐⭐ call (the same option with T1 1:2, T2 1:3); two = the ⭐⭐ twin when one message covers both
+const stars = (e, two) => two ? "⭐ + ⭐⭐ " : e.ag2 ? "⭐⭐ " : "⭐ ";
+function newCallText(e, b, two) {
+  const ic = b ? chartIcon(b, callChart(b, e)) : "", t = x => "T1: " + n2(x.t1) + " · T2: " + n2(x.t2);
+  return "📋 " + stars(two || e) + "<b>" + esc(callTitle(e)) + "</b>" + ic + (e.exp ? " · exp " + esc(e.exp) : "") +
+    "\nPremium: " + n2(e.entry) + "\nSL: " + n2(e.sl) + (two ? "\n⭐ " + t(e) + "\n⭐⭐ " + t(two) : "\n" + t(e)) +
     "\n🕒 " + hmOfUnix(e.t) + " IST" + FOOT;
 }
 // what each new status means; null = no message
-function updateText(e, prev, b) {
+function updateText(e, prev, b, two) {
   const st = e.status, at = e.endAt ? " · " + esc(e.endAt) : "", r = e.r != null ? " (" + (e.r >= 0 ? "+" : "") + e.r + "R)" : "";
-  const head = "<b>" + esc(callTitle(e)) + "</b>" + (b ? chartIcon(b, callChart(b, e)) : "");
+  const head = stars(e, two) + "<b>" + esc(callTitle(e)) + "</b>" + (b ? chartIcon(b, callChart(b, e)) : "");
   if (st === "ACTIVE · T1") return "🎯 " + head + " · T1 " + n2(e.t1) + " hit – book profit / move SL to entry (T2 " + n2(e.t2) + " next)";
   if (st === "T2") return "🎯🎯 " + head + " · T2 " + n2(e.t2) + " hit" + at + r;
   if (st === "T1") return "✅ " + head + " · closed after T1" + at + r;
@@ -408,18 +411,19 @@ function relayCalls() {
   const today = ist().date;
   ["fno"].forEach(w => {
     const b = w;
-    const L = (j.logs[w] || []).filter(e => e && e.key && e.ag === true && e.kind === "opt");
+    const L = (j.logs[w] || []).filter(e => e && e.key && (e.ag === true || e.ag2 === true) && e.kind === "opt");
     const first = P.getProperty("SENT_" + w) === null, S = pGet("SENT_" + w, {});
+    const by = {}; L.forEach(e => { by[e.key] = e; });
+    const isNew = e => S[e.key] === undefined, moved = e => !isNew(e) && S[e.key] !== e.status, done = {};
     L.forEach(e => {
-      const k = e.key, prev = S[k];
-      if (prev === undefined) {
-        S[k] = e.status;
-        if (!first && e.day === today && tok(b)) broadcast(b, newCallText(e, b), chartBtn(b, [callChart(b, e)]));
-        return;
-      }
-      if (prev === e.status) return;
-      S[k] = e.status;
-      const t = updateText(e, prev, b);
+      if (done[e.key]) return;
+      const tw = e.ag2 ? null : by[e.key + "|2"], nw = isNew(e);   // the ⭐⭐ twin of a ⭐ call
+      if (!nw && !moved(e)) return;
+      // one message for both when both are new, or both ended the same way
+      const both = tw && (nw ? isNew(tw) : moved(tw) && tw.status === e.status && /^(SL|SQ OFF|NOT WATCHED)$/.test(e.status)) ? tw : null;
+      const prev = S[e.key]; S[e.key] = e.status; done[e.key] = 1;
+      if (both) { S[both.key] = both.status; done[both.key] = 1; }
+      const t = nw ? (!first && e.day === today ? newCallText(e, b, both) : null) : updateText(e, prev, b, both);
       if (t && tok(b)) broadcast(b, t, chartBtn(b, [callChart(b, e)]));
     });
     const keep = Utilities.formatDate(new Date(Date.now() - 4 * 86400000), "Asia/Kolkata", "yyyy-MM-dd");
@@ -452,21 +456,25 @@ function pingFile() {
 // The phone makes it after the market (Android app wakes at 15:45) only on a day with ⭐ calls; sent once a day per bot.
 const SUM_URL = w => "https://graph.microsoft.com/v1.0/me/drive/special/approot:/callsum_" + w + ".jpg:/content";
 function sendSummaries(j) {
-  const S = (j && j.sum) || {}, today = ist().date;
-  ["fno"].forEach(w => {
-    const b = w;
+  const S = (j && j.sum) || {}, today = ist().date, b = "fno";
+  // 23-Dec-2026: two summaries - ⭐ calls (fno) and ⭐⭐ calls (fno2); a problem with one does not hold back the other
+  const bad = [];
+  [["fno", "⭐ Single star"], ["fno2", "⭐⭐ Double star"]].forEach(([w, nm]) => {
     const s = S[w];
     // 18-Dec-2026: sent once per making - the phone's "📊 Send now" makes it again (new time "at"), which is sent again
     const sk = today + "|" + (s && s.at || "");
     if (!s || s.day !== today || !(s.n > 0) || !tok(b) || String(pGet("SUM_" + w, "")) === sk || (!s.at && pGet("SUM_" + w, "") === today)) return;
-    const r = graphGet(SUM_URL(w));
-    if (r.getResponseCode() !== 200) throw new Error(BOTS[b].name + " JPG: OneDrive HTTP " + r.getResponseCode());
-    const blob = r.getBlob().setContentType("image/jpeg").setName(w + "_summary_" + today + ".jpg");
-    const pl = Number(s.pl);
-    broadcastPhoto(b, blob, "📊 <b>" + esc(BOTS[b].name) + "</b> · day-end summary · " + esc(today.split("-").reverse().join("-")) +
-      "\n" + s.n + " call(s) · net " + (pl > 0 ? "+" : "") + "₹" + n2(pl) + " on 1 lot each" + " · charges not included" + FOOT);
-    pSet("SUM_" + w, sk);
+    try {
+      const r = graphGet(SUM_URL(w));
+      if (r.getResponseCode() !== 200) throw new Error("OneDrive HTTP " + r.getResponseCode());
+      const blob = r.getBlob().setContentType("image/jpeg").setName(w + "_summary_" + today + ".jpg");
+      const pl = Number(s.pl), none2 = w === "fno" && S.fno2 && S.fno2.day === today && !(S.fno2.n > 0);
+      broadcastPhoto(b, blob, "📊 <b>" + esc(BOTS[b].name) + "</b> · " + nm + " · day-end summary · " + esc(today.split("-").reverse().join("-")) +
+        "\n" + s.n + " call(s) · net " + (pl > 0 ? "+" : "") + "₹" + n2(pl) + " on 1 lot each" + " · charges not included" + (none2 ? "\n⭐⭐: no call today" : "") + FOOT);
+      pSet("SUM_" + w, sk);
+    } catch (e) { bad.push(nm + ": " + e.message); }
   });
+  if (bad.length) throw new Error(bad.join(" | "));
 }
 
 // ================= Swing: V5 PRO V&T breakout screen, CAR Rating "Buy…" =================
