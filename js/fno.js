@@ -1346,6 +1346,7 @@
   function actClick(e) {
     const b = e.target.closest("[data-act]"); if (!b) return false;
     const a = b.dataset.act;
+    if (/^btrule\d$/.test(a)) { window.mzFnoBt.rule(+a.slice(-1)); return true; }
     if (relayMode()) { if (a === "scan" || a === "logupd") relayLoad(true); return true; }   // website: only Reload
     if (a === "scan") scan(SC.fno); else if (a === "bg") scrBgToggle(); else if (a === "logupd") logUpdate(); else if (a === "logclr") logClear(); else if (a === "sumsend") { sumSendNow(); renderLog(); } else if (a === "btrun") window.mzFnoBt.run(); else if (a === "btstop") window.mzFnoBt.stop(); else if (/^dh/.test(a)) window.mzFnoBt.dhan(a);
     return true;

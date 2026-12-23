@@ -9,9 +9,10 @@
    DhanData.java). Everything downloaded stays in this phone's IndexedDB, so a run can go on where it stopped and be repeated later. */
 (function fnoBacktest() {
   const F = window.mzFno && window.mzFno._bt; if (!F) return;
-  const KEY = "fnoBt", KEYD = "fnoBtD", V = 1, SCAN_FROM = "09:30", SCAN_TO = "14:45", SQ = "15:15";
-  const S = { busy: "", stop: false, msg: "", err: "", errD: "", chk: null };
+  const KEY = "fnoBt", KEYD = "fnoBtD", V = 2, SCAN_FROM = "09:30", SCAN_TO = "14:45", SQ = "15:15";
+  const S = { busy: "", stop: false, msg: "", err: "", errD: "", chk: null, rule: 0 };
   const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+  const r2 = v => Math.round(v * 100) / 100, zip = x => x && [x.nf ? null : x.u, x.at, x.both, x.t1hit ? 1 : 0];
   const nap = ms => new Promise(r => setTimeout(r, ms));
   const load = k => { try { const j = JSON.parse(localStorage.getItem(k || KEY) || "null"); return j && j.v === V ? j : null; } catch (e) { return null; } };
   const day = t => F.day(t), hm = t => F.hm(t);
@@ -45,21 +46,35 @@
     let o = make(exps[first]); if (o && o.thp > F.PICK.THETA_MAX_PCT && exps[first + 1]) o = make(exps[first + 1]) || o;
     return o;
   }
-  // what happened after the call: the premium at each candle's worst and best price; the worst is looked at first
+  // ---- what happened after the call, for three ways of trading it (23-Dec-2026, the user: a call that touches T1 and then falls to
+  // SL is a loss for whoever waited for T2, yet it was counted as T1 - and calls that went on to T2 as T2: no one can have both) ----
+  //   0 = everything booked at T1 · 1 = after T1 the SL moves to the entry, T2 awaited · 2 = SL stays, T2 awaited
+  const RULES = ["Book at T1", "SL to entry, wait T2", "SL stays, wait T2"];
+  function track(o, two) {
+    const R = o.p - o.sl, n = two ? 1 : 0, t1 = two ? F.tick(o.p + 2 * R) : o.t1, t2 = two ? F.tick(o.p + 3 * R) : o.t2, u = [null, null, null]; let hit = false, both = 0;
+    const set = (i, st, x, k) => { if (!u[i]) u[i] = [st, r2(k != null ? k : (x - o.p) / R), r2(x - o.p)]; };
+    return {
+      // one candle / minute (premium's low, high); true = nothing left open. The low is looked at first.
+      bar(lo, hi) {
+        if (lo <= o.sl) { if (hi >= (hit ? t2 : t1)) both = 1; if (hit) set(1, "ENTRY", o.p, 0); [0, 1, 2].forEach(i => set(i, "SL", o.sl, -1)); return true; }
+        if (hit && lo <= o.p) set(1, "ENTRY", o.p, 0);
+        if (hi >= t1) { hit = true; set(0, "T1", t1, 1 + n); }
+        if (hi >= t2) { [1, 2].forEach(i => set(i, "T2", t2, 2 + n)); return true; }
+        return false;
+      },
+      end(x, at) { if (x != null) [0, 1, 2].forEach(i => set(i, "15:15", x)); return { u, at, both, t1hit: hit }; }
+    };
+  }
+  // premium worked out from the share's candles
   function follow(o, side, iv, t0, d, bars, two) {
-    const R = o.p - o.sl, t1 = two ? F.tick(o.p + 2 * R) : o.t1, t2 = two ? F.tick(o.p + 3 * R) : o.t2, n = two ? 1 : 0, sec = bars.sec, prem = (s, t) => bs(o.type, s, o.k, yrs(o.exp, t), iv / 100);
-    let hit = false, lastP = o.p, both = 0;
-    const end = (st, x, t) => ({ st, r: st === "SL" ? -1 : st === "T1" ? 1 + n : st === "T2" ? 2 + n : (x - o.p) / R, pl: x - o.p, at: t ? hm(t) : SQ, both, t1, t2 });
+    const T = track(o, two), sec = bars.sec, prem = (s, t) => bs(o.type, s, o.k, yrs(o.exp, t), iv / 100); let last = o.p;
     for (const b of bars) {
       if (b.t < t0) continue; if (day(b.t) !== d) break;
-      if (hm(b.t) >= SQ) { lastP = prem(b.o != null ? b.o : b.c, b.t); break; }
-      const m = b.t + sec / 2, lo = prem(side === 1 ? b.l : b.h, m), hi = prem(side === 1 ? b.h : b.l, m);
-      if (lo <= o.sl) { if (hi >= (hit ? t2 : t1)) both = 1; return hit ? end("T1", t1, b.t + sec) : end("SL", o.sl, b.t + sec); }
-      if (hi >= t2) return end("T2", t2, b.t + sec);
-      if (hi >= t1) hit = true;
-      lastP = prem(b.c, b.t + sec);
+      if (hm(b.t) >= SQ) return T.end(prem(b.o != null ? b.o : b.c, b.t), SQ);
+      const m = b.t + sec / 2; if (T.bar(prem(side === 1 ? b.l : b.h, m), prem(side === 1 ? b.h : b.l, m))) return T.end(null, hm(b.t + sec));
+      last = prem(b.c, b.t + sec);
     }
-    return hit ? end("T1", t1, 0) : end("SQ OFF", lastP, 0);
+    return T.end(last, SQ);
   }
 
   async function yah(sym, iv) {
@@ -102,10 +117,9 @@
       }
     }
   }
-  const r2 = v => Math.round(v * 100) / 100, zip = x => x && [x.st, r2(x.r), r2(x.pl), x.at, x.both];
   const rowOf = (c, lots, one, two) => ({ d: c.d, h: c.h, s: c.s, k: c.o.k, y: c.o.type, x: c.o.exp, e: c.o.p, sl: c.o.sl, t1: c.o.t1, t2: c.o.t2, lot: lots[c.s] || null, a: zip(one), b: zip(two) });
-  // the real ⭐ calls of the Log on the same days, to see how near the backtest is (shares only)
-  function realLog(test) { const log = {}; F.logLoad().filter(e => e.src === "scr" && !e.idx && (e.pk || e.ds) && test.includes(e.day)).forEach(e => { const L = log[e.day] || (log[e.day] = [0, 0, 0, 0]), i = e.ds ? 2 : 0; L[i]++; if (e.r != null) L[i + 1] = r2(L[i + 1] + e.r); }); return log; }
+  // the real ⭐ calls of the Log on the same days (R with everything booked at T1), to see how near the backtest is (shares only)
+  function realLog(test) { const log = {}; F.logLoad().filter(e => e.src === "scr" && !e.idx && (e.pk || e.ds) && test.includes(e.day)).forEach(e => { const L = log[e.day] || (log[e.day] = [0, 0, 0, 0]), i = e.ds ? 2 : 0; L[i]++; if (e.r != null) L[i + 1] = r2(L[i + 1] + (/^T[12]$/.test(e.status) ? (e.ds ? 2 : 1) : e.r)); }); return log; }
   const names = async () => (await F.listOf("SECURITIES IN F&O")).map(x => x.symbol);
   async function job(kind, ek, fn) {
     if (S.busy || !F.native()) return;
@@ -229,17 +243,13 @@
   }
   // real premium: SL looked at first in every minute; a long stretch without data before the end = NOT FOUND
   function walk(o, bars, two) {
-    const R = o.p - o.sl, n = two ? 1 : 0, t1 = two ? F.tick(o.p + 2 * R) : o.t1, t2 = two ? F.tick(o.p + 3 * R) : o.t2; let hit = false, both = 0, last = null;
-    const end = (st, x, t) => (bars.lost.filter(y => y < t).length > 10 ? { st: "?", r: 0, pl: 0, at: hm(t), both: 0 } : { st, r: st === "SL" ? -1 : st === "T1" ? 1 + n : st === "T2" ? 2 + n : (x - o.p) / R, pl: x - o.p, at: hm(t), both });
+    const T = track(o, two), nf = at => ({ nf: 1, at, both: 0 }), lost = t => bars.lost.filter(y => y < t).length > 10; let last = null;
     for (const b of bars) {
-      if (hm(b.t) >= SQ) return hit ? end("T1", t1, b.t) : end("SQ OFF", b.o, b.t);
-      if (b.l <= o.sl) { if (b.h >= (hit ? t2 : t1)) both = 1; return hit ? end("T1", t1, b.t) : end("SL", o.sl, b.t); }
-      if (b.h >= t2) return end("T2", t2, b.t);
-      if (b.h >= t1) hit = true;
+      if (hm(b.t) >= SQ) return lost(b.t) ? nf(hm(b.t)) : T.end(b.o, hm(b.t));
+      if (T.bar(b.l, b.h)) return lost(b.t) ? nf(hm(b.t)) : T.end(null, hm(b.t));
       last = b;
     }
-    if (!last || hm(last.t) < "15:00") return { st: "?", r: 0, pl: 0, at: "", both: 0 };
-    return hit ? end("T1", t1, last.t) : end("SQ OFF", last.c, last.t);
+    return !last || hm(last.t) < "15:00" || lost(last.t) ? nf("") : T.end(last.c, hm(last.t));
   }
   const hasDhan = () => { try { return typeof MoltrixApp.dhanGet === "function"; } catch (e) { return false; } };
   const tok = () => { try { return JSON.parse(MoltrixApp.dhanStatus()); } catch (e) { return {}; } };
@@ -277,11 +287,11 @@
   window.mzDhanSet = () => { S.chk = null; S.errD = ""; F.redraw(); };
 
   // ---------- the table ----------
-  const CSS = `<style>.btT{max-height:340px;overflow:auto}.btD{border-top:1px solid rgba(148,163,184,.25);padding:6px 0}.btD summary{cursor:pointer;font-weight:700}.btR{display:flex;flex-wrap:wrap;gap:2px 12px;justify-content:space-between;font-size:12px;padding:5px 0;border-top:1px dashed rgba(148,163,184,.2)}</style>`;
+  const CSS = `<style>.btT{max-height:340px;overflow:auto}.btD{border-top:1px solid rgba(148,163,184,.25);padding:6px 0}.btD summary{cursor:pointer;font-weight:700}.btOn td{background:rgba(255,213,79,.14)}.btR{display:flex;flex-wrap:wrap;gap:2px 12px;justify-content:space-between;font-size:12px;padding:5px 0;border-top:1px dashed rgba(148,163,184,.2)}</style>`;
   const inr = v => (v < 0 ? "−₹" : "₹") + Math.abs(Math.round(v)).toLocaleString("en-IN"), cls = v => v > 0 ? "fOk" : v < 0 ? "fNo" : "", sg = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1);
-  function sum(rows, k) {
-    const o = { n: 0, t1: 0, t2: 0, sl: 0, sq: 0, r: 0, pl: 0, nl: 0, nf: 0, both: 0 };
-    rows.forEach(x => { const a = x[k]; if (!a) return; o.n++; if (a[0] === "?") { o.nf++; return; } o[{ T1: "t1", T2: "t2", SL: "sl" }[a[0]] || "sq"]++; o.r += a[1]; o.both += a[4] ? 1 : 0; if (x.lot > 0) o.pl += a[2] * x.lot; else o.nl++; });
+  function sum(rows, k, q) {
+    const o = { n: 0, w: 0, l: 0, r: 0, pl: 0, np: 0, nl: 0, nf: 0, both: 0, back: 0, nz: 0 };
+    rows.forEach(x => { const a = x[k]; if (!a) return; o.n++; if (!a[0]) { o.nf++; return; } const u = a[0][q || 0]; o[u[1] > 0 ? "w" : u[1] < 0 ? "l" : "nz"]++; o.r += u[1]; o.both += a[2]; if (a[3] && a[0][2][0] === "SL") o.back++; if (x.lot > 0) { o.pl += u[2] * x.lot; o.np++; } else o.nl++; });
     return o;
   }
   // 🕰️ Backtest: Yahoo's box and Dhan's box; the website shows the phone's last results
@@ -299,22 +309,25 @@
     const bar = can && dhn ? barD() : can ? `<div class="fBar"><button type="button" data-act="${S.busy === "y" ? "btstop" : "btrun"}" class="scrGo" ${S.busy && S.busy !== "y" ? "disabled" : ""}>${S.busy === "y" ? "■ Stop" : "▶ Run backtest"}</button><span class="fStatus" ${S.busy === "y" ? 'id="fnoBtMsg"' : ""}>${esc(S.busy === "y" ? S.msg : S.err ? "⚠️ " + S.err : "")}</span></div>` : "";
     if (!R) return can ? `${CSS}<div class="fBox"><div class="fHead">🕰️ Backtest <small>${src}</small></div>${bar}</div>` : "";
     const D = R.days.slice().reverse(), by = d => R.rows.filter(x => x.d === d), dt = d => `${d.slice(8)}-${MON[+d.slice(5, 7) - 1]}`;
-    const cell = o => o.n ? `<td>${o.n}</td><td class="fOk">${o.t1}</td><td class="fOk">${o.t2}</td><td class="fNo">${o.sl}</td><td>${o.sq}</td><td class="${cls(o.r)}">${sg(o.r)}</td><td class="${cls(o.pl)}">${o.nl + o.nf === o.n ? "NOT FOUND" : inr(o.pl) + (o.nl ? "*" : "")}</td>` : `<td>0</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td>`;
-    const tot = k => { const o = sum(R.rows, k), ds = D.map(d => sum(by(d), k)).filter(x => x.n), g = ds.filter(x => x.r > 0).length, l = ds.filter(x => x.r < 0).length;
-      return `<tr><td>${k === "a" ? "⭐" : "⭐⭐"}</td>${cell(o)}<td>${(o.n / D.length).toFixed(1)}</td><td>${g} / ${l}</td></tr>`; };
-    const th = "<th>Calls</th><th>T1</th><th>T2</th><th>SL</th><th>15:15</th><th>R</th><th>₹ 1 lot</th>";
-    const tbl = k => `<div class="fSub">${k === "a" ? "⭐ T1 1:1 · T2 1:2" : "⭐⭐ T1 1:2 · T2 1:3"} · day by day</div><div class="fChainWrap btT"><table class="fChain lStat"><thead><tr><th>Day</th>${th}${Object.keys(R.log).length ? "<th>Real Log</th>" : ""}</tr></thead><tbody>${D.map(d => { const L = R.log[d], i = k === "a" ? 0 : 2;
-      return `<tr><td>${dt(d)}</td>${cell(sum(by(d), k))}${Object.keys(R.log).length ? `<td>${L && L[i] ? `${L[i]} · ${sg(L[i + 1])}R` : "-"}</td>` : ""}</tr>`; }).join("")}</tbody></table></div>`;
-    const z = a => a && a[0] === "?" ? "NOT FOUND" : a ? `<b class="${cls(a[1])}">${esc(a[0])} ${sg(a[1])}R</b>` : "";
+    const q = S.rule, hasLog = q === 0 && Object.keys(R.log).length, rs = o => o.np ? inr(o.pl) + (o.nl ? "*" : "") : "NOT FOUND";
+    const cell = o => o.n ? `<td>${o.n}</td><td class="fOk">${o.w}</td><td class="fNo">${o.l}</td><td class="${cls(o.r)}">${sg(o.r)}</td><td class="${cls(o.pl)}">${rs(o)}</td>` : `<td>0</td><td>-</td><td>-</td><td>-</td><td>-</td>`;
+    const tot = k => RULES.map((name, i) => { const o = sum(R.rows, k, i), ds = D.map(d => sum(by(d), k, i)).filter(x => x.n);
+      return `<tr${i === q ? ' class="btOn"' : ""}><td>${k === "a" ? "⭐" : "⭐⭐"} ${name}</td><td>${o.n}</td><td class="fOk">${o.w}</td><td class="fNo">${o.l}</td><td class="${cls(o.r)}">${sg(o.r)}</td><td class="${cls(o.pl)}">${rs(o)}</td><td class="${cls(o.pl)}">${o.np ? inr(o.pl / o.np) : "NOT FOUND"}</td><td>${ds.filter(x => x.r > 0).length} / ${ds.filter(x => x.r < 0).length}</td></tr>`; }).join("");
+    const th = "<th>Calls</th><th>Profit</th><th>Loss</th><th>R</th><th>₹ 1 lot</th>";
+    const tbl = k => `<div class="fSub">${k === "a" ? "⭐ T1 1:1 · T2 1:2" : "⭐⭐ T1 1:2 · T2 1:3"} · ${RULES[q]}</div><div class="fChainWrap btT"><table class="fChain lStat"><thead><tr><th>Day</th>${th}${hasLog ? "<th>Real Log</th>" : ""}</tr></thead><tbody>${D.map(d => { const L = R.log[d], i = k === "a" ? 0 : 2;
+      return `<tr><td>${dt(d)}</td>${cell(sum(by(d), k, q))}${hasLog ? `<td>${L && L[i] ? `${L[i]} · ${sg(L[i + 1])}R` : "-"}</td>` : ""}</tr>`; }).join("")}</tbody></table></div>`;
+    const z = a => !a ? "" : !a[0] ? "NOT FOUND" : `<b class="${cls(a[0][q][1])}">${esc(a[0][q][0])} ${sg(a[0][q][1])}R</b>`;
     const list = D.map(d => { const L = by(d); return L.length ? `<details class="btD"><summary>${dt(d)} · ${L.length}</summary>${L.map(x => `<div class="btR"><span>${esc(x.h)} <b>${esc(x.s)} ${x.k} ${x.y}</b></span><span>${x.e.toFixed(2)} · SL ${x.sl.toFixed(2)}</span><span>⭐ ${z(x.a)}${x.b ? ` ⭐⭐ ${z(x.b)}` : ""}</span></div>`).join("")}</details>` : ""; }).join("");
     const nb = sum(R.rows, "a").both, nl = sum(R.rows, "a").nl, a = new Date(R.at);
     return `${CSS}
       <div class="fBox"><div class="fHead">🕰️ Backtest <small>${dhn ? "Dhan · " : ""}${dt(D[D.length - 1])} → ${dt(D[0])} · ${D.length} days · ${R.n} shares</small></div>${bar}
       ${R.real ? (R.fit != null && (R.fit < 0.8 || R.fit > 1.25) ? `<div class="fWarn">⚠️ The premiums do not fit the expected expiry (×${R.fit}) - send this to Claude before using the result.</div>` : "") : `<div class="fWarn">⚠️ ₹ and R are ESTIMATED: the premium is worked out (IV = HV × ${R.ivk}${R.ivn >= 5 ? ", from " + R.ivn + " real calls" : ", no real calls to go by"}), not the market's.</div>`}
-      <div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th>${th}<th>A day</th><th>+ / − days</th></tr></thead><tbody>${tot("a")}${tot("b")}</tbody></table></div>
+      <div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th>${th}<th>₹ / call</th><th>+ / − days</th></tr></thead><tbody>${tot("a")}${tot("b")}</tbody></table></div>
+      <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}. ${(sum(R.rows, "a").n / D.length).toFixed(1)} ⭐ and ${(sum(R.rows, "b").n / D.length).toFixed(1)} ⭐⭐ a day.</small>
+      <div class="fBar">${RULES.map((x, i) => `<button type="button" data-act="btrule${i}" class="scrGo${i === q ? " on" : ""}">${x}</button>`).join("")}</div>
       ${tbl("a")}${tbl("b")}
       <div class="fSub">Calls</div>${list || "<small>-</small>"}
       <small>Not checked: bid–ask, ${R.real ? "" : "IV cost, "}index calls, charges. SL and target in one ${R.real ? "minute" : "candle"} = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
   }
-  window.mzFnoBt = { html, web, run, dhan, load, stop() { S.stop = true; }, busy: () => !!S.busy, _test: { runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, sum, S } };
+  window.mzFnoBt = { rule(i) { S.rule = i; F.redraw(); }, html, web, run, dhan, load, stop() { S.stop = true; }, busy: () => !!S.busy, _test: { runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
 })();
