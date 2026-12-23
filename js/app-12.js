@@ -885,12 +885,12 @@
       const name = nextAopName(res);
       const token = await getToken(); if (!token) return;
       const url = `${AOP_ROOT}/WIP/${encodeURIComponent(name)}:/content`;
-      const ex = await fetch(String(url).replace(/:\/content$/, ":") + "?$select=id", { headers: { Authorization: "Bearer " + token }, cache: "no-store" }).catch(() => null);
-      if (ex && ex.ok && !confirm(`${name} is already in Next FY AOP (WIP). Make it again from these files? Changes saved in that file will be replaced.`)) { st.className = ""; st.textContent = ""; return; }
+      const lr = await fetch(`${AOP_ROOT}/WIP:/children?$select=name&$top=200`, { headers: { Authorization: "Bearer " + token }, cache: "no-store" }).catch(() => null);
+      const there = lr && lr.ok ? ((await lr.json()).value || []).map(x => x.name).filter(n => /\.xlsx$/i.test(n)) : [];
+      if (there.length && !confirm(`Next FY AOP (WIP) already has ${there.join(", ")}.\n\n⚖️ Compare updates that file's own items by itself. Make a NEW file (${name}) with the items of these files instead?` + (there.includes(name) ? " The file of the same name will be replaced." : " From then on the new file is the one that gets updated."))) { st.className = ""; st.textContent = ""; return; }
       const up = await fetch(url, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, body: buf });
       if (!up.ok) throw new Error("OneDrive upload failed (" + up.status + ")");
       try { Object.keys(localStorage).filter(k => k.startsWith("aopwEdits:" + name + ":")).forEach(k => localStorage.removeItem(k)); } catch (e) {}
-      await nextAopAddedSave(token, name, X.newRows(res.sections[res.sections.length - 1]).map(r => X.newKey(r.it)));
       const back = document.getElementById("backToAopMenuBtn"), tile = document.querySelector('[data-subaop="next"]');
       if (back) back.click(); if (tile) tile.click();
       if (window._aopWip) { const ab = buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength); await window._aopWip.openFile(name, ab); await window._aopWip.listFiles(name, true); }
@@ -905,22 +905,9 @@
     } catch (e) { st.className = "err"; st.textContent = "Next FY AOP error: " + e.message; }
   }
 
-  // ---------- Next FY AOP (WIP) kept up to date: items indented / issued for the first time are added to its new-items section ----------
   function nextAopName(res) {
     const FY = `${res.fyStart + 1}-${res.fyStart + 2}`, pre = `${res.fyStart}-${res.fyStart + 1}`;
     return (R.aopName && R.aopName.includes(pre) ? R.aopName.replace(pre, FY) : `AOP_FY_${FY}.xlsx`).replace(/\.xls[xm]?$/i, "") + ".xlsx";
-  }
-  const addedUrl = name => `${AOP_ROOT}/WIP/${encodeURIComponent(name.replace(/\.xlsx$/i, "") + ".newitems.json")}:/content`;
-  async function nextAopAddedLoad(token, name) {
-    const r = await fetch(addedUrl(name), { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
-    if (r.status === 404) return null;
-    if (!r.ok) throw new Error("list of added items not readable (" + r.status + ")");
-    const j = await r.json(); return new Set(j.keys || []);
-  }
-  async function nextAopAddedSave(token, name, keys) {
-    const r = await fetch(addedUrl(name), { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-      body: JSON.stringify({ file: name, keys: [...new Set(keys)], savedAt: new Date().toISOString() }) });
-    if (!r.ok) throw new Error("list of added items not saved (" + r.status + ")");
   }
   // which section a new item joins: J code (service) -> SRN, others -> CONSUMABLES (index into titles; -1 none)
   function newHome(titles, code) {
@@ -941,14 +928,13 @@
     return c ? c.name : want;
   }
 
-  // ---------- Next FY AOP (WIP) kept up to date (08-Dec-2026) ----------
-  // The WIP file itself is updated - also one changed offline and put back with 📥 Import Excel. Both WIP layouts are read
-  // by their headings (A-AD with the two rate columns, or A-Q + S-V). From the data (AOP FY now, indents, issues, stock
-  // file) per item: the rates (actual = latest issue, else latest indent; budgeted = the AOP FY now), the qty consumed so
-  // far, the opening stock (when a stock file is there), the pending indents, the estimate for the months left, and the
-  // dates in the headings. Kept as written: the budget qty FY now, the next FY budget / inventory qty, the remarks, the
-  // items and their order. Items indented / issued for the first time join the sections (J code -> SRN, others ->
-  // CONSUMABLES). The totals of every section and the SUMMARY lines follow the sections as they are now.
+  // ---------- Next FY AOP (WIP) kept up to date (23-Dec-2026: the item list of the file is fixed) ----------
+  // The file in the WIP tile is his own sheet: only the figures of the items already in it change. No item is added, taken out
+  // or moved, no row, serial number, total or SUMMARY line is touched, and the look stays. When consumption / requisition after
+  // the file's own cut-off ("Total Consumed Qty Till 31st Oct-2026") comes in, each item found in the data gets:
+  //   consumed qty; the estimate for the months left; pending indents (with an indent file); the new rate (value at new rate);
+  //   opening stock only from a stock file newer than the cut-off; and the dates in the headings of what was updated.
+  // Kept as written: budget qty FY now, next FY budget, old rate, remarks - and every figure the data says nothing about.
   async function updateNextAop(res) {
     if (!res.hasCons) return "";
     const token = await getToken(); if (!token) return "";
@@ -963,315 +949,117 @@
     await psvLoadExcelJs();
     const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await fr.arrayBuffer());
     const ws = wb.worksheets[0];
-    // 09-Dec-2026: the file stays as it is until consumption or stock after its own cut-off ("Total Consumed Qty Till
-    // 31st Oct-2026") comes in - a compare with the same months, a Minimax / pack size list, or the same stock changes nothing
-    const fileK = (() => { const MO = "janfebmaraprmayjunjulaugsepoctnovdec";
-      for (let rn = 1; rn <= Math.min(60, ws.rowCount); rn++) for (let c = 1; c <= 30; c++) {
-        let v = ws.getCell(rn, c).value; if (v && typeof v === "object") v = v.richText ? v.richText.map(t => t.text).join("") : v.result;
-        const m = /Total Consumed Qty Till\s+\d{1,2}(?:st|nd|rd|th)?\s+([A-Za-z]{3})[A-Za-z]*[-\s]+(\d{4})/i.exec(String(v == null ? "" : v));
-        if (m && MO.indexOf(m[1].toLowerCase()) >= 0) return +m[2] * 12 + MO.indexOf(m[1].toLowerCase()) / 3;
-      } return -1; })();
-    if (fileK >= 0) {
-      const resK = (2000 + res.fyStart) * 12 + 3 + res.cm - 1;
-      const sd = STOCK.rows && /^(\d{2})-(\d{2})-(\d{4})$/.exec(STOCK.asOn || ""), stockK = sd ? +sd[3] * 12 + (+sd[2] - 1) : -1;
-      if (resK <= fileK && stockK <= fileK) {
-        const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        return `ℹ️ Next FY AOP (${name}) kept as it is: it has the data till ${MON3[fileK % 12]}-${Math.floor(fileK / 12)}. It is updated when the consumption or the stock after that comes in.`;
-      }
-    }
-    const X = nextAopCtx(res, ws), r2 = X.r2, r4 = v => Math.round(v * 1e4) / 1e4, L = X.L;
     const txt = v => { if (v && typeof v === "object") v = v.richText ? v.richText.map(t => t.text).join("") : (v.formula !== undefined || v.sharedFormula !== undefined ? v.result : v.text); return String(v == null ? "" : v).trim(); };
     const numv = v => { if (v && typeof v === "object") v = v.result; return typeof v === "number" && isFinite(v) ? v : (typeof v === "string" && v.trim() !== "" && isFinite(+v) ? +v : 0); };
     const hn = v => txt(v).replace(/\s+/g, " ").trim();
-    const isNum = rn => /^\d+$/.test(txt(ws.getCell(rn, 1).value));
-    const maxC = Math.min(40, ws.columnCount || 40);
-    // shared formulas -> plain ones (rows are inserted below; a shared formula would break)
-    ws.eachRow(row => row.eachCell(c => { const v = c.value; if (v && typeof v === "object" && v.sharedFormula !== undefined) c.value = { formula: c.formula, result: v.result }; }));
-    const fOf = c => { const v = c.value; return v && typeof v === "object" && typeof v.formula === "string" ? v.formula : null; };
-    // a cell reference outside "..." text
-    const REF = /(^|[^A-Za-z0-9_.$"])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(])/g;
-    const shiftF = (f, at, n) => f.replace(REF, (m, pre, d1, col, d2, row) => pre + d1 + col + d2 + (+row >= at ? +row + n : +row));
-    const sameRowF = (f, from, to) => f.replace(REF, (m, pre, d1, col, d2, row) => pre + d1 + col + d2 + (+row === from ? to : +row));
-    function insertRows(at, n) {
-      ws.spliceRows(at, 0, ...Array.from({ length: n }, () => []));
-      ws.eachRow(row => row.eachCell(c => { const f = fOf(c); if (f) c.value = { formula: shiftF(f, at, n), result: c.value.result }; }));
-    }
-    // the layout: sections (title row, heading row, item rows) and the SUMMARY lines
+    const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], maxC = Math.min(40, ws.columnCount || 40);
     function headMap(rn) {
       const m = {}; let open = 0;
       for (let c = 1; c <= maxC; c++) {
         const h = hn(ws.getCell(rn, c).value); if (!h) continue;
         const k = /^Item Code/i.test(h) ? "code" : /^Material Description/i.test(h) ? "name" : /^UoM$/i.test(h) ? "um"
-          : /^Consumption Rate \(Actual\)/i.test(h) ? "rA" : /^Consumption Rate \(Budgeted\)/i.test(h) ? "rB"
+          : /^Consumption Rate \(Actual\)/i.test(h) ? "rA"
           : /^Budgeted Consumption Qty/i.test(h) ? "G" : /^Total Consumed Qty Till/i.test(h) ? "H"
-          : /^Total Expected Opening Qty Till .*(March|-Mar-)/i.test(h) ? "T" : /Expected Opening Qty Till/i.test(h) ? (open++ ? "" : "J") : /^Assumption Total Expected Consumed Qty/i.test(h) ? "Lq"
-          : /^Pending Indent Qty/i.test(h) ? "N" : /^Annual Consumption Budget Qty/i.test(h) ? "X" : /^Annual Inventory Budget Qty/i.test(h) ? "AB" : /^Annual Indent Budget Qty/i.test(h) ? "Z"
-          : /^Remark/i.test(h) ? "rem" : /Value As per Old Rate/i.test(h) ? "vO" : /Value As per New Rate/i.test(h) ? "vN" : "";
+          : /^Total Expected Opening Qty Till .*(March|-Mar-)/i.test(h) ? "" : /Expected Opening Qty Till/i.test(h) ? (open++ ? "" : "J") : /^Assumption Total Expected Consumed Qty/i.test(h) ? "Lq"
+          : /^Pending Indent Qty/i.test(h) ? "N" : /^Annual Consumption Budget Qty/i.test(h) ? "X" : /^Remark/i.test(h) ? "rem" : /Value As per New Rate/i.test(h) ? "vN" : "";
         if (k && !m[k]) m[k] = c;
       }
       return m;
     }
-    function layout() {
-      const secs = [], maxR = ws.rowCount;
-      let sumHead = 0, sumTot = 0;
-      for (let rn = 1; rn <= maxR; rn++) {
-        const a = txt(ws.getCell(rn, 1).value);
-        if (/^s(r)?\.?\s*no/i.test(a) && rn > 1 && txt(ws.getCell(rn - 1, 1).value)) {
-          let last = rn; while (isNum(last + 1)) last++;
-          secs.push({ title: txt(ws.getCell(rn - 1, 1).value), tRow: rn - 1, hRow: rn, first: rn + 1, last, map: headMap(rn) });
-          rn = last; continue;
-        }
-        if (!sumHead && /^Description$/i.test(txt(ws.getCell(rn, 3).value)) && /^UOM$/i.test(txt(ws.getCell(rn, 4).value))) sumHead = rn;
-        else if (sumHead && !sumTot && !secs.length && /^Total$/i.test(txt(ws.getCell(rn, 3).value))) sumTot = rn;
-      }
-      return { secs, sumHead, sumTot };
+    // the sections: a title row, the "S. No." heading row, then the numbered item rows
+    const secs = [], isNum = rn => /^\d+$/.test(txt(ws.getCell(rn, 1).value));
+    for (let rn = 2; rn <= ws.rowCount; rn++) {
+      if (!/^s(r)?\.?\s*no/i.test(txt(ws.getCell(rn, 1).value)) || !txt(ws.getCell(rn - 1, 1).value)) continue;
+      let last = rn; while (isNum(last + 1)) last++;
+      secs.push({ title: txt(ws.getCell(rn - 1, 1).value), hRow: rn, first: rn + 1, last, map: headMap(rn) }); rn = last;
     }
-    let Lay = layout();
-    if (!Lay.secs.length) throw new Error(`no section (title row + "S. No." heading row) found in ${name}`);
-    if (!Lay.secs.some(s => s.map.H && s.map.name)) throw new Error(`${name}: the headings "Total Consumed Qty Till ..." / "Material Description" were not found - not changed`);
+    if (!secs.length) throw new Error(`no section (title row + "S. No." heading row) found in ${name}`);
+    if (!secs.some(s => s.map.H && s.map.name)) throw new Error(`${name}: the headings "Total Consumed Qty Till ..." / "Material Description" were not found - not changed`);
+    // 09-Dec-2026: the file stays as it is until consumption or stock after its own cut-off comes in
+    let fileK = -1;                                         // month number: year x 12 + month (0-11)
+    for (const s of secs) { const m = s.map.H && /Till\s+\d{1,2}(?:st|nd|rd|th)?[-\s]+([A-Za-z]{3})[A-Za-z]*[-\s]+(\d{4})/i.exec(hn(ws.getCell(s.hRow, s.map.H).value));
+      const i = m ? MON3.findIndex(x => x.toLowerCase() === m[1].toLowerCase()) : -1; if (i >= 0) { fileK = +m[2] * 12 + i; break; } }
+    const aprK = (2000 + res.fyStart) * 12 + 3, resK = aprK + res.cm - 1;
+    const sd = STOCK.rows && /^(\d{2})-(\d{2})-(\d{4})$/.exec(STOCK.asOn || ""), stockK = sd ? +sd[3] * 12 + (+sd[2] - 1) : -1;
+    const newCons = resK > fileK, newStock = stockK > fileK, mTxt = k => `${MON3[k % 12]}-${Math.floor(k / 12)}`;
+    if (!newCons && !newStock) return `ℹ️ Next FY AOP (${name}) kept as it is: it has the data till ${mTxt(fileK)}. It is updated when the consumption or the stock after that comes in.`;
+    const X = nextAopCtx(res, ws), r2 = X.r2, r4 = v => Math.round(v * 1e4) / 1e4, L = X.L;
+    const newInd = newCons && res.hasInd;
     // the data, by item code (or name when there is no code)
     const byKey = new Map();
     res.sections.forEach(sec => sec.rows.forEach(r => {
       if (r.it.code) { const k = "C:" + norm(r.it.code); if (!byKey.has(k)) byKey.set(k, r); }
       if (r.it.name) { const k = "N:" + norm(r.it.name); if (!byKey.has(k)) byKey.set(k, r); }
     }));
-    // 0) the Next FY AOP stays in the WIP format (A-Q, R spacer, S-V as AOP_FORMAT_FY_27-28.xlsx - not a column more or
-    //    less). A file in another layout (e.g. imported with the rate columns, A-AD) is made again in the WIP format: its
-    //    sections, items and their order, the budget qty FY now, the next FY budget / inventory qty and the remarks are
-    //    kept; rates, consumed, stock, pending indents and the estimate come from the data (08-Dec-2026).
-    const fmtOk = Lay.secs.every(sec => { const h = []; for (let c = 1; c <= 22; c++) h.push(hn(ws.getCell(sec.hRow, c).value)); return X.isNewLayout(h) && !hn(ws.getCell(sec.hRow, 23).value); });
-    if (!fmtOk) {
-      await mmLoad().catch(() => null);
-      const core = t => String(t).replace(/^QAD-SMS\s+/i, "").replace(/\s+FY-?\s*\d{4}\/\d{2}\s*$/i, "").trim();
-      const newSec0 = res.sections.find(sec => sec.isNew);
-      let added0 = await nextAopAddedLoad(token, name); if (!added0) added0 = new Set();
-      const have0 = new Set(), newKeys = []; let moved0 = [], nKept = 0;
-      const out = await buildWip(res, X2 => {
-        const secs = Lay.secs.map(sec => ({ sec: { title: core(sec.title) }, rows: [] }));
-        Lay.secs.forEach((sec, si) => { const m = sec.map; for (let rn = sec.first; rn <= sec.last; rn++) {
-          const g = c => c ? ws.getCell(rn, c).value : null;
-          const num = c => { if (!c) return null; const v = g(c); return txt(v) === "" ? null : numv(v); };
-          const code = txt(g(m.code)), nm = txt(g(m.name)), um = txt(g(m.um));
-          if (!code && !nm) continue;
-          if (code && code !== "-") have0.add("C:" + norm(code)); if (nm) have0.add("N:" + norm(nm));
-          const d = (code && code !== "-" && byKey.get("C:" + norm(code))) || (nm && byKey.get("N:" + norm(nm))) || null;
-          const it = d ? d.it : { code: code === "-" ? "" : code, name: nm, um, isNew: true };
-          secs[si].rows.push({ it, a: d ? d.a : null, c: d ? d.c : null,
-            keep: { G: num(m.G), J: num(m.J), X: num(m.X), AB: num(m.AB), remark: m.rem ? txt(g(m.rem)) : null, rA: num(m.rA), rB: num(m.rB) } });
-          nKept++;
-        } });
-        moved0 = mmSort(secs);
-        if (newSec0) X2.newRows(newSec0).forEach(r => { const k = X2.newKey(r.it);
-          if (have0.has(k) || have0.has("N:" + norm(r.it.name)) || added0.has(k)) return;
-          newKeys.push(k); const t = newHome(secs.map(x => x.sec.title), r.it.code); (secs[t] || secs[0]).rows.push(r); });
-        return secs;
-      });
-      const up0 = await fetch(furl, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, body: out.buf });
-      if (!up0.ok) throw new Error("OneDrive upload failed (" + up0.status + ")");
-      await nextAopAddedSave(token, name, [...added0, ...newKeys, ...[...have0].filter(k => k.startsWith("C:"))]);
-      if (window._aopWip && window._aopWip.S && window._aopWip.S.name === name) {
-        const b0 = out.buf, ab = b0 instanceof ArrayBuffer ? b0 : b0.buffer.slice(b0.byteOffset, b0.byteOffset + b0.byteLength);
-        await window._aopWip.openFile(name, ab);
-      }
-      return `♻️ Next FY AOP (${name}) put in the WIP format (A-Q + S-V, as AOP_FORMAT_FY_27-28): ${nKept} item(s) of the file with their sections, budget qty FY ${res.fy}, ` +
-        `FY ${res.fyStart + 1}-${res.fyStart + 2} budget / inventory qty and remarks kept; rates, consumed till ${X.cutL}, pending indents, estimate ${X.ahead}` +
-        (STOCK.rows ? `, stock as on ${STOCK.asOn || "?"}` : "") + " from the data" + (STOCK.rows ? "" : " (no stock file: opening qty kept from the file)") +
-        (newKeys.length ? `; ${newKeys.length} new item(s) added` : "") + "." + (moved0.length ? `\n🗂️ Minimax list: ${moved0.length} item(s) moved - ${moved0.join("; ")}.` : "");
-    }
     const dkey = s => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{2,4})/.exec(String(s || "").trim()); if (!m) return 0;
       const mo = MON.findIndex(x => x.toLowerCase() === m[2].toLowerCase()); let y = +m[3]; if (y < 100) y += 2000; return y * 10000 + (mo + 1) * 100 + +m[1]; };
     const latest = (lines, q, v) => lines.filter(l => l[q] > 0 && l[v] > 0).sort((a, b) => dkey(b.date) - dkey(a.date))[0];
-    // one item row: fills what comes from the data; returns false when the item has no data at all
-    let noRate = 0;
-    function fillRow(rn, sec, r, fresh) {
-      const m = sec.map, cell = c => ws.getCell(rn, c);
-      const code = m.code ? txt(cell(m.code).value) : "", nm = m.name ? txt(cell(m.name).value) : "";
-      const it = r ? r.it : { code: code === "-" ? "" : code, name: nm, isNew: true };
-      const svc = /^J/i.test(it.code || "") || /\bSRN\b/i.test(sec.title);
-      const iLines = r ? res.lines.filter(l => l.target === it) : [], cLines = r ? res.cLines.filter(l => l.target === it) : [];
-      const actual = r2(svc ? (r && r.a ? r.a.qty : 0) : (r && r.c ? r.c.qty : 0));
-      const G = m.G ? numv(cell(m.G).value) : 0;
-      const um0 = m.um ? txt(cell(m.um).value) : "", step = X.packStep(Object.assign({}, it, { um: it.um || um0 }), iLines, cLines);
-      const est = X.upTo(r2(svc ? Math.max(0, G - actual) : (actual > 0 ? actual / X.cm * X.rest : Math.max(0, G - actual))), step);
-      const stk = svc ? 0 : (STOCK.rows ? (stockOf(it) || 0) : null);
-      const Np = svc ? 0 : r2(iLines.reduce((s, l) => s + (l.net > 0 ? l.pend : 0), 0));
-      const li = latest(cLines, "qty", "val"), ln = latest(iLines, "net", "val");
-      const oldA = m.rA ? numv(cell(m.rA).value) : 0, oldB = m.rB ? numv(cell(m.rB).value) : 0;
-      let rate = li ? li.val / li.qty : (ln ? ln.val / ln.net : 0);
-      if (!rate) rate = (r && !it.isNew && it.rate) || oldA || oldB;
-      rate = r4(rate || 0);
-      const Fr = r4((r && !it.isNew && it.rate) || oldB || rate || 0);
-      if (!rate && !Fr) noRate++;
-      if (m.rA) cell(m.rA).value = rate || null;
-      if (m.rB) cell(m.rB).value = Fr || null;
-      if (m.H) cell(m.H).value = actual;
-      if (m.Lq) cell(m.Lq).value = est;
-      if (m.N) cell(m.N).value = Np;
-      if (m.J && stk !== null) cell(m.J).value = r4(stk);
-      if (m.X && m.T && m.Z && m.AB) {                                // indent only above the stock left on 31 Mar, else inventory
-        cell(m.Z).value = { formula: `MAX(0,${L(m.X)}${rn}-${L(m.T)}${rn})` };
-        cell(m.AB).value = { formula: `MAX(0,${L(m.T)}${rn}-${L(m.X)}${rn})` };
-      }
-      if (fresh) {
-        if (m.G) cell(m.G).value = 0;
-        if (m.X) cell(m.X).value = X.upTo(r2(actual + est), step);
-        if (m.AB && !m.Z) cell(m.AB).value = 0;
-        if (m.rem) cell(m.rem).value = r && r.c ? `new item - issued ${X.soFar}` : `new item - indented ${X.soFar}`;
-      }
-      // the A-Q + S-V layout keeps the rates in its S / T formulas: N x old rate, N x new rate
-      if (m.vO && m.X) cell(m.vO).value = { formula: `${L(m.X)}${rn}*${Fr}` };
-      if (m.vN && m.X) cell(m.vN).value = { formula: `${L(m.X)}${rn}*${rate}` };
-      return !!r;
-    }
-    // 1) the rows already in the file
-    const have = new Set(); let nUpd = 0, nNoData = 0;
-    Lay.secs.forEach(sec => { for (let rn = sec.first; rn <= sec.last; rn++) {
-      const m = sec.map, code = m.code ? txt(ws.getCell(rn, m.code).value) : "", nm = m.name ? txt(ws.getCell(rn, m.name).value) : "";
-      if (code && code !== "-") have.add("C:" + norm(code)); if (nm) have.add("N:" + norm(nm));
-      const r = (code && code !== "-" && byKey.get("C:" + norm(code))) || (nm && byKey.get("N:" + norm(nm))) || null;
-      if (fillRow(rn, sec, r, false)) nUpd++; else nNoData++;
-    } });
-    // 1b) the Minimax list (when uploaded) puts the items in their sections: an item of the list in MINIMAX, others out of it
-    //     (-> CONSUMABLES, J code -> SRN). The whole row moves (values, formulas, look); serial numbers are counted again.
-    await mmLoad().catch(() => null);
-    const mmS = mmSet(), moved = [];
-    const delRow = rn => {
-      ws.spliceRows(rn, 1);
-      ws.eachRow(row => row.eachCell(c => { const f = fOf(c); if (f) c.value = { formula: f.replace(REF, (m0, pre, d1, col, d2, row) => pre + d1 + col + d2 + (+row > rn ? +row - 1 : +row)), result: c.value.result }; }));
-    };
-    const mIdx = Lay.secs.findIndex(sec => /MINIMAX/i.test(sec.title));
-    if (mmS && mIdx >= 0) {
-      const titles = Lay.secs.map(sec => sec.title), heads = Lay.secs.map(sec => { const h = []; for (let c = 1; c <= maxC; c++) h.push(hn(ws.getCell(sec.hRow, c).value)); return h.join("|"); });
-      const moves = [];
-      Lay.secs.forEach((sec, si) => { const m = sec.map; if (!m.code) return; for (let rn = sec.first; rn <= sec.last; rn++) {
-        const code = norm(txt(ws.getCell(rn, m.code).value)); if (!code) continue;
-        const to = mmS.has(code) ? (si !== mIdx ? mIdx : -1) : (si === mIdx ? newHome(titles, code) : -1);
-        if (to < 0 || to === si) continue;
-        if (heads[to] !== heads[si]) continue;                        // other columns there - left where it is
-        const cells = []; for (let c = 1; c <= maxC; c++) { const x = ws.getCell(rn, c); cells.push({ style: JSON.parse(JSON.stringify(x.style || {})), f: fOf(x), v: fOf(x) ? null : x.value }); }
-        moves.push({ rn, to, cells, height: ws.getRow(rn).height, label: txt(ws.getCell(rn, m.code).value) + " " + (m.name ? txt(ws.getCell(rn, m.name).value) : ""), into: titles[to] });
-      } });
-      if (moves.length) {
-        moves.slice().sort((a, b) => b.rn - a.rn).forEach(mv => delRow(mv.rn));
-        Lay = layout();
-        const byTo = new Map(); moves.forEach(mv => { if (!byTo.has(mv.to)) byTo.set(mv.to, []); byTo.get(mv.to).push(mv); });
-        [...byTo.keys()].sort((a, b) => b - a).forEach(k => {
-          const sec = Lay.secs[k], list = byTo.get(k), at = sec.last + 1;
-          insertRows(at, list.length);
-          list.forEach((mv, i) => { const rn = at + i; ws.getRow(rn).height = mv.height;
-            mv.cells.forEach((x, c0) => { const d = ws.getCell(rn, c0 + 1); d.style = x.style; d.value = x.f ? { formula: sameRowF(x.f, mv.rn, rn) } : x.v; }); });
-        });
-        Lay = layout();
-        moves.forEach(mv => moved.push(`${mv.label.trim()} → ${mv.into.replace(/^QAD-SMS\s+/i, "").replace(/\s+FY-?\s*\d{4}\/\d{2}\s*$/i, "")}`));
-      }
-    }
-    // 2) new items (indented / issued for the first time, not in the file, not added before) join their section
-    const newSec = res.sections.find(sec => sec.isNew);
-    let added = await nextAopAddedLoad(token, name);
-    const firstTime = !added; if (!added) added = new Set();
-    const want = newSec ? X.newRows(newSec).filter(r => { const k = X.newKey(r.it); return !have.has(k) && !have.has("N:" + norm(r.it.name)) && !added.has(k); }) : [];
-    if (want.length) {
-      const titles = Lay.secs.map(s => s.title), groups = new Map();
-      want.forEach(r => { const k = newHome(titles, r.it.code); if (k < 0) return; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
-      [...groups.keys()].sort((a, b) => b - a).forEach(k => {          // lowest section first: the rows above stay where they are
-        const sec = Lay.secs[k], rows = groups.get(k), tmpl = sec.last, at = sec.last + 1;
-        insertRows(at, rows.length);
-        const tr = ws.getRow(tmpl);
-        rows.forEach((r, i) => {
-          const rn = at + i, row = ws.getRow(rn); row.height = tr.height;
-          for (let c = 1; c <= maxC; c++) {
-            const src = ws.getCell(tmpl, c), dst = ws.getCell(rn, c);
-            dst.style = JSON.parse(JSON.stringify(src.style || {}));
-            const f = fOf(src); dst.value = f ? { formula: sameRowF(f, tmpl, rn) } : null;
+    const used = new Set(), less = []; let nItems = 0, nUpd = 0;
+    secs.forEach(sec => { const m = sec.map; for (let rn = sec.first; rn <= sec.last; rn++) {
+      const cell = c => ws.getCell(rn, c), has = c => c && txt(cell(c).value) !== "";
+      const code = m.code ? txt(cell(m.code).value) : "", nm = m.name ? txt(cell(m.name).value) : "", hasCode = !!code && code !== "-";
+      if (!hasCode && !nm) continue;
+      nItems++;
+      const svc = /^J/i.test(hasCode ? code : "") || /\bSRN\b/i.test(sec.title);
+      if (newStock && m.J && !svc) cell(m.J).value = r4(stockOf({ code: hasCode ? code : "", name: nm }) || 0);
+      const r = (hasCode && byKey.get("C:" + norm(code))) || (nm && byKey.get("N:" + norm(nm))) || null;
+      if (!r) continue;
+      used.add(r);
+      if (!newCons) continue;
+      const it = r.it, iLines = res.lines.filter(l => l.target === it), cLines = res.cLines.filter(l => l.target === it), src = svc ? r.a : r.c;
+      let hit = false;
+      if (src && src.qty > 0 && m.H) {
+        const was = numv(cell(m.H).value), now = r2(src.qty);
+        if (now < was - 1e-6) less.push(`${hasCode ? code : nm} (file ${was}, data ${now})`);      // a running total cannot fall: the file's figure stays
+        else {
+          if (m.Lq) {
+            // the estimate: average of the months so far x months left (service: budget - done). A figure he set by hand (it is not
+            // what this rule gives for the file's own cut-off) keeps its year total: only what was used since is taken off
+            const G = m.G ? numv(cell(m.G).value) : 0, est0 = numv(cell(m.Lq).value), cm0 = fileK - aprK + 1;
+            const step = X.packStep(Object.assign({}, it, { um: it.um || (m.um ? txt(cell(m.um).value) : "") }), iLines, cLines);
+            const rule = (q, cm) => svc || !(q > 0) ? Math.max(0, G - q) : q / cm * (12 - cm), raw0 = cm0 > 0 && cm0 < 12 ? rule(was, cm0) : -1;
+            const byRule = raw0 >= 0 && est0 >= raw0 - 1e-6 && est0 <= X.upTo(r2(raw0), step) + 1e-6;
+            cell(m.Lq).value = byRule ? X.upTo(r2(rule(now, res.cm)), step) : Math.max(0, r4(est0 - (now - was)));
           }
-          const m = sec.map, sn = numv(ws.getCell(tmpl, 1).value) || (tmpl - sec.first + 1);
-          ws.getCell(rn, 1).value = sn + i + 1;
-          if (m.code) ws.getCell(rn, m.code).value = r.it.code || "-";
-          if (m.name) ws.getCell(rn, m.name).value = r.it.name;
-          if (m.um) ws.getCell(rn, m.um).value = r.it.um || null;
-          fillRow(rn, Object.assign({}, sec), r, true);
-        });
-      });
-      Lay = layout();
-    }
-    // 3) the dates in every heading row (consumed till the last month of the data, opening the day after ...)
-    const DT = /\d{1,2}(?:st|nd|rd|th)?[\s-]+[A-Za-z]{3,9}-\d{4}|\d{1,2}-[A-Za-z]{3}-\d{4}/g;
-    const fixHead = t => {
-      if (/Assumption/i.test(t) && /\bto\b/i.test(t)) { let k = 0; return t.replace(DT, d => k++ ? X.endS : X.openS); }
-      if (/Assumption Total Consumed/i.test(t)) return t.replace(DT, X.endS);
-      if (/To Be indent|Total Pending/i.test(t)) return t.replace(DT, X.febL);
-      if (/Pending Indent/i.test(t)) return t.replace(DT, X.openS);
-      if (/Opening/i.test(t) && /March|-Mar-/i.test(t)) return t.replace(DT, X.endL);
-      if (/Opening/i.test(t)) return t.replace(DT, X.openL);
-      if (/Consumed/i.test(t) && /Till/i.test(t)) return t.replace(DT, X.cutL);
-      return t;
-    };
-    Lay.secs.forEach(sec => { for (let c = 1; c <= maxC; c++) { const x = ws.getCell(sec.hRow, c), t = txt(x.value); if (!t) continue; const u = fixHead(t); if (u !== t) x.value = u; } });
-    // serial numbers 1, 2, 3 ... in every section (rows moved / added)
-    Lay.secs.forEach(sec => { for (let rn = sec.first; rn <= sec.last; rn++) ws.getCell(rn, 1).value = rn - sec.first + 1; });
-    // 4) the totals in every section's title row: SUM(first item : last item)
-    Lay.secs.forEach(sec => { for (let c = 2; c <= maxC; c++) {
-      const x = ws.getCell(sec.tRow, c), f = fOf(x); if (!f) continue;
-      const m = /^SUM\(\$?([A-Z]{1,3})\$?\d+:\$?\1\$?\d+\)$/i.exec(f.replace(/\s+/g, ""));
-      if (m) x.value = { formula: `SUM(${m[1]}${sec.first}:${m[1]}${sec.last})` };
-    } });
-    // 5) the SUMMARY: one line per section (its title row's totals), then Total - lines of sections no longer there go
-    let sumNote = "";
-    if (Lay.sumHead && Lay.sumTot) {
-      const core = t => String(t).replace(/^QAD-SMS\s+/i, "").replace(/\s+FY-?\s*\d{4}\/\d{2}\s*$/i, "").trim().toUpperCase();
-      const oldLines = [];
-      for (let rn = Lay.sumHead + 1; rn < Lay.sumTot; rn++) oldLines.push(rn);
-      const lineOf = rn => core(txt(ws.getCell(rn, 3).value));
-      const tSec = Lay.secs.map(s => ({ s, key: core(s.title) }));
-      // the pattern of a line: its formulas with {T} = its section's title row, {R} = its own row; numbers kept per section
-      const tl = oldLines.find(rn => tSec.some(x => x.key === lineOf(rn)));
-      if (tl) {
-        const tsec = tSec.find(x => x.key === lineOf(tl)).s;
-        const pat = {}, keep = {}, styles = {};
-        for (let c = 3; c <= maxC; c++) {
-          const x = ws.getCell(tl, c); styles[c] = JSON.parse(JSON.stringify(x.style || {}));
-          const f = fOf(x); if (f) pat[c] = f.replace(REF, (m0, pre, d1, col, d2, row) => pre + d1 + col + d2 + (+row === tsec.tRow ? "{T}" : +row === tl ? "{R}" : row));
+          cell(m.H).value = now; hit = true;
         }
-        oldLines.forEach(rn => { const k = lineOf(rn); keep[k] = {}; for (let c = 5; c <= maxC; c++) { const x = ws.getCell(rn, c); if (!fOf(x) && x.value !== null && x.value !== undefined && x.value !== "") keep[k][c] = x.value; } });
-        const oldKeys = oldLines.map(lineOf);
-        const totPat = {}; for (let c = 3; c <= maxC; c++) { const f = fOf(ws.getCell(Lay.sumTot, c)); if (f && /^SUM\(/i.test(f)) totPat[c] = true; }
-        const need = tSec.length + 1, have0 = oldLines.length + 1;
-        if (need > have0) { insertRows(Lay.sumTot, need - have0); Lay = layout(); }
-        const start = Lay.sumHead + 1, tot = start + tSec.length, oldTot = Lay.sumTot;
-        const tStyles = {}; for (let c = 3; c <= maxC; c++) tStyles[c] = JSON.parse(JSON.stringify(ws.getCell(oldTot, c).style || {}));
-        const tLabel = ws.getCell(oldTot, 3).value;
-        for (let rn = start; rn <= Math.max(oldTot, tot); rn++) for (let c = 3; c <= maxC; c++) ws.getCell(rn, c).value = null;
-        tSec.forEach(({ s, key }, i) => {
-          const rn = start + i;
-          for (let c = 3; c <= maxC; c++) { ws.getCell(rn, c).style = JSON.parse(JSON.stringify(styles[c])); if (pat[c]) ws.getCell(rn, c).value = { formula: pat[c].replace(/\{T\}/g, s.tRow).replace(/\{R\}/g, rn) }; }
-          ws.getCell(rn, 3).value = key; ws.getCell(rn, 4).value = "RS";
-          Object.keys(keep[key] || {}).forEach(c => { ws.getCell(rn, +c).value = keep[key][c]; });
-        });
-        for (let c = 3; c <= maxC; c++) { ws.getCell(tot, c).style = JSON.parse(JSON.stringify(tStyles[c])); if (totPat[c]) ws.getCell(tot, c).value = { formula: `SUM(${L(c)}${start}:${L(c)}${tot - 1})` }; }
-        ws.getCell(tot, 3).value = tLabel || "Total";
-        for (let rn = tot + 1; rn <= oldTot; rn++) for (let c = 3; c <= maxC; c++) ws.getCell(rn, c).style = {};
-        const gone = oldKeys.filter(k => k && !tSec.some(x => x.key === k));
-        if (gone.length) sumNote = ` SUMMARY: ${gone.join(", ")} taken out (no such section now).`;
       }
-    }
+      if (newInd && m.N && !svc && iLines.length) { cell(m.N).value = r2(iLines.reduce((s, l) => s + (l.net > 0 ? l.pend : 0), 0)); hit = true; }
+      // the new rate: from an issue / indent after the file's cut-off only
+      const late = l => l.filter(x => { const k = x.mk != null ? x.mk : cellMonth(x.date); return k != null && k > fileK; });
+      const li = latest(late(cLines), "qty", "val"), ln = latest(late(iLines), "net", "val"), rate = r4(li ? li.val / li.qty : ln ? ln.val / ln.net : 0);
+      if (rate > 0) {
+        if (m.rA) cell(m.rA).value = rate;
+        else if (m.vN && m.X) cell(m.vN).value = { formula: `${L(m.X)}${rn}*${rate}` };
+        if (m.rem && /^RATE NOT FOUND$/i.test(txt(cell(m.rem).value))) cell(m.rem).value = null;
+        hit = true;
+      }
+      if (hit) nUpd++;
+    } });
+    // the dates in the headings - only of the columns that were updated
+    const DT = /\d{1,2}(?:st|nd|rd|th)?[\s-]+[A-Za-z]{3,9}-\d{4}|\d{1,2}-[A-Za-z]{3}-\d{4}/g, openStock = `01st ${mTxt(stockK + 1)}`;
+    const fixHead = (c, f) => { if (!c) return; return sec => { const x = ws.getCell(sec.hRow, c), t = txt(x.value), u = f(t); if (u !== t) x.value = u; }; };
+    secs.forEach(sec => { const m = sec.map, set = (c, f) => { const g = fixHead(c, f); if (g) g(sec); };
+      if (newCons) { set(m.H, t => t.replace(DT, X.cutL)); set(m.Lq, t => { let k = 0; return t.replace(DT, () => k++ ? X.endS : X.openS); }); }
+      if (newInd) set(m.N, t => t.replace(DT, X.openS));
+      if (newStock) set(m.J, t => t.replace(DT, openStock));
+    });
     wb.calcProperties.fullCalcOnLoad = true;
     const buf = await wb.xlsx.writeBuffer();
     const up = await fetch(furl, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, body: buf });
     if (!up.ok) throw new Error("OneDrive upload failed (" + up.status + ")");
-    if (want.length || firstTime) {
-      want.forEach(r => added.add(X.newKey(r.it)));
-      if (firstTime && newSec) X.newRows(newSec).forEach(r => { const k = X.newKey(r.it); if (have.has(k)) added.add(k); });
-      await nextAopAddedSave(token, name, [...added]);
-    }
     // the Next FY AOP tile shows the new version
     if (window._aopWip && window._aopWip.S && window._aopWip.S.name === name) {
       const ab = buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
       await window._aopWip.openFile(name, ab);
     }
-    return `♻️ Next FY AOP (${name}) updated: rates, consumed till ${X.cutL}, pending indents, estimate ${X.ahead}` + (STOCK.rows ? `, stock as on ${STOCK.asOn || "?"}` : " (no stock file - opening qty kept)") +
-      ` for ${nUpd} item(s)` + (nNoData ? `; ${nNoData} item(s) have no AOP / indent / issue (consumed 0)` : "") + (noRate ? `; ${noRate} without any rate` : "") +
-      (want.length ? `; ${want.length} new item(s) added - ${want.map(r => r.it.code || r.it.name).slice(0, 8).join(", ")}${want.length > 8 ? " ..." : ""}` : "") + "." + sumNote +
-      (moved.length ? `\n🗂️ Minimax list: ${moved.length} item(s) moved - ${moved.join("; ")}.` : "");
+    const out = new Set(); res.sections.forEach(sec => sec.rows.forEach(r => { if (!used.has(r) && ((r.c && r.c.qty > 0) || (r.a && r.a.qty > 0))) out.add(r.it.code || r.it.name); }));
+    const few = l => l.slice(0, 8).join(", ") + (l.length > 8 ? " ..." : ""), outL = [...out];
+    return `♻️ Next FY AOP (${name}) updated` + (newCons ? `: consumed till ${X.cutL}, estimate ${X.ahead}, new rates${newInd ? ", pending indents" : ""}` : "") + (newStock ? `${newCons ? "," : ":"} stock as on ${STOCK.asOn}` : "") +
+      ` - ${newCons ? nUpd + " of " : ""}${nItems} item(s); no item added or removed.` +
+      (newCons && !newStock ? `\nℹ️ No stock file after ${mTxt(fileK)}: opening qty kept.` : "") + (newCons && !newInd ? `\nℹ️ No indent file: pending indent qty kept.` : "") +
+      (less.length ? `\n⚠️ ${less.length} item(s) have less consumption in the data than in the file - the file's qty kept: ${few(less)}.` : "") +
+      (outL.length ? `\nℹ️ ${outL.length} item(s) indented / issued are not in this sheet - left out: ${few(outL)}.` : "");
   }
 
   // ---------- Move to final AOP: the WIP sheet becomes the final AOP format (CCM's FY 26-27 sheet: A-Q) ----------
@@ -1987,7 +1775,7 @@
       const nCanc = mm.ind && mm.ind.cancelled ? mm.ind.cancelled.size : 0, nDum = mm.ind && mm.ind.dummy ? mm.ind.dummy.size : 0;
       st.className = "ok"; st.textContent = `Compared ${[mm.ind ? `${mm.ind.lines.length} indent line(s)` : "", mm.cons ? `${R.res.cLines.length} issue line(s)` : ""].filter(Boolean).join(" and ")}${mm.nI + mm.nC ? ` (${mm.nI + mm.nC} added in the app)` : ""} with ${[].concat(...aop.sections.map(s => s.items)).length} AOP item(s); ${nNew} new item(s).` +
         (nCanc ? ` ${nCanc} cancelled indent line(s) left out.` : "") + (nDum ? ` ${nDum} dummy ₹1 indent line(s) left out (${(mm.ind.dummyNos || []).join(", ")}).` : "");
-      // new items indented / issued since the Next FY AOP (WIP) was made -> added to it
+      // the Next FY AOP (WIP): the figures of its own items are brought up to date (its item list is fixed)
       const said = st.textContent;
       if (R.res.hasCons || R.res.hasInd) updateNextAop(R.res).then(msg => { if (window.aopAlertCheck) window.aopAlertCheck(true); if (msg) { st.className = "ok"; st.textContent = said + "\n" + msg; } })
         .catch(e => { st.className = "err"; st.textContent = said + "\n⚠️ Next FY AOP not updated: " + e.message; });
