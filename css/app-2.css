@@ -220,6 +220,15 @@ body.erpPhone .irqPhoneOnlyBtn{ display:inline-flex; }
 .fnoRoot #gwTgl.on,.fnoRoot #scrBgTgl.on{background:#16a34a!important;color:#fff!important;border-color:#16a34a!important}
 .fnoRoot .scrBgRow{margin:0 0 8px}
 .fnoRoot .scrBgRow:empty{display:none}
+/* 23-Dec-2026 Log tab: tiles, one part at a time */
+.fnoRoot .fLogG{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media (min-width:700px){ .fnoRoot .fLogG{grid-template-columns:repeat(4,minmax(0,1fr))} }
+.fnoRoot .fLogTile{display:flex!important;flex-direction:column;align-items:flex-start;gap:3px;margin:0!important;width:auto!important;min-height:92px;padding:12px!important;border-radius:14px!important;text-align:left;
+  background:linear-gradient(135deg,#0b2545,#13315c)!important;border:1px solid rgba(201,162,39,.35)!important;color:#e8ecf4!important;box-shadow:none!important}
+.fnoRoot .fLogTile b{font-size:14px;color:#f1d27a}.fnoRoot .fLogTile span{font-size:15px;font-weight:800}
+.fnoRoot .fLogT{color:var(--navy-text,#13315c);font-size:15px}
+.fnoRoot .fDay{border-top:1px solid rgba(148,163,184,.25);padding:6px 0}.fnoRoot .fDay summary{cursor:pointer;font-weight:700;font-size:13px}
+#fnoRoot{scroll-margin-top:110px}
 
 /* ===== 10-Dec-2026 look improvements ===== */
 /* Home tiles under group headings (every icon style except Cards) */

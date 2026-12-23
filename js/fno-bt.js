@@ -10,7 +10,7 @@
 (function fnoBacktest() {
   const F = window.mzFno && window.mzFno._bt; if (!F) return;
   const KEY = "fnoBt", KEYD = "fnoBtD", V = 2, SCAN_FROM = "09:30", SCAN_TO = "14:45", SQ = "15:15";
-  const S = { busy: "", stop: false, msg: "", err: "", errD: "", chk: null, rule: 0 };
+  const S = { busy: "", stop: false, msg: "", err: "", errD: "", chk: null, rule: 0, view: 0 };
   const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
   const r2 = v => Math.round(v * 100) / 100, zip = x => x && [x.nf ? null : x.u, x.at, x.both, x.t1hit ? 1 : 0];
   const nap = ms => new Promise(r => setTimeout(r, ms));
@@ -287,7 +287,7 @@
   window.mzDhanSet = () => { S.chk = null; S.errD = ""; F.redraw(); };
 
   // ---------- the table ----------
-  const CSS = `<style>.btT{max-height:340px;overflow:auto}.btD{border-top:1px solid rgba(148,163,184,.25);padding:6px 0}.btD summary{cursor:pointer;font-weight:700}.btOn td{background:rgba(255,213,79,.14)}.btR{display:flex;flex-wrap:wrap;gap:2px 12px;justify-content:space-between;font-size:12px;padding:5px 0;border-top:1px dashed rgba(148,163,184,.2)}</style>`;
+  const CSS = `<style>.btT{max-height:340px;overflow:auto}.btD{border-top:1px solid rgba(148,163,184,.25);padding:6px 0}.btD summary{cursor:pointer;font-weight:700}.btV{grid-template-columns:repeat(4,1fr)!important}.btH{color:#93c5fd;padding-top:8px!important}.btN{white-space:normal!important}.btR{display:flex;flex-wrap:wrap;gap:2px 12px;justify-content:space-between;font-size:12px;padding:5px 0;border-top:1px dashed rgba(148,163,184,.2)}</style>`;
   const inr = v => (v < 0 ? "−₹" : "₹") + Math.abs(Math.round(v)).toLocaleString("en-IN"), cls = v => v > 0 ? "fOk" : v < 0 ? "fNo" : "", sg = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1);
   function sum(rows, k, q) {
     const o = { n: 0, w: 0, l: 0, r: 0, pl: 0, np: 0, nl: 0, nf: 0, both: 0, back: 0, nz: 0 };
@@ -295,7 +295,15 @@
     return o;
   }
   // 🕰️ Backtest: Yahoo's box and Dhan's box; the website shows the phone's last results
-  const html = () => box(load(), F.native()) + box(load(KEYD), F.native(), true), web = r => box(r.bt || null, false) + box(r.btd || null, false, true);
+  // rd = the website's copy of the phone's results (null in the app)
+  const got = (d, rd) => rd ? (x => x && x.v === V ? x : null)(d ? rd.btd : rd.bt) : load(d ? KEYD : KEY);
+  const page = (d, rd) => box(got(d, rd), !rd && F.native(), d);
+  function tile(d, rd) {      // the line on the Log tab's tile; "" = no tile
+    const R = got(d, rd), can = !rd && F.native(); if (!R && !can) return "";
+    if (S.busy && !rd && (S.busy === "y") !== d) return "<span>Running…</span><small>keep the app open</small>";
+    if (!R) return `<span>Not run yet</span><small>${d ? "real premium" : "60 days · estimated"}</small>`;
+    const o = sum(R.rows, "a", 0); return `<span>${R.days.length} days</span><small>⭐ ${o.n} calls</small>`;
+  }
   function barD() {
     const t = hasDhan() ? tok() : {}, left = t.exp ? t.exp - Date.now() / 1000 : null, b = (a, x, off) => `<button type="button" data-act="${a}" class="scrGo" ${off ? "disabled" : ""}>${x}</button>`;
     if (!hasDhan()) return `<div class="fBar"><span class="fStatus">⚠️ Update the Moltrix app (☰ → Download Android App)</span></div>`;
@@ -311,8 +319,8 @@
     const D = R.days.slice().reverse(), by = d => R.rows.filter(x => x.d === d), dt = d => `${d.slice(8)}-${MON[+d.slice(5, 7) - 1]}`;
     const q = S.rule, hasLog = q === 0 && Object.keys(R.log).length, rs = o => o.np ? inr(o.pl) + (o.nl ? "*" : "") : "NOT FOUND";
     const cell = o => o.n ? `<td>${o.n}</td><td class="fOk">${o.w}</td><td class="fNo">${o.l}</td><td class="${cls(o.r)}">${sg(o.r)}</td><td class="${cls(o.pl)}">${rs(o)}</td>` : `<td>0</td><td>-</td><td>-</td><td>-</td><td>-</td>`;
-    const tot = k => RULES.map((name, i) => { const o = sum(R.rows, k, i), ds = D.map(d => sum(by(d), k, i)).filter(x => x.n);
-      return `<tr${i === q ? ' class="btOn"' : ""}><td>${k === "a" ? "⭐" : "⭐⭐"} ${name}</td><td>${o.n}</td><td class="fOk">${o.w}</td><td class="fNo">${o.l}</td><td class="${cls(o.r)}">${sg(o.r)}</td><td class="${cls(o.pl)}">${rs(o)}</td><td class="${cls(o.pl)}">${o.np ? inr(o.pl / o.np) : "NOT FOUND"}</td><td>${ds.filter(x => x.r > 0).length} / ${ds.filter(x => x.r < 0).length}</td></tr>`; }).join("");
+    const tot = k => { const c = sum(R.rows, k, 0); return `<tr><td colspan="6" class="btH">${k === "a" ? "⭐" : "⭐⭐"} ${c.n} calls · ${(c.n / D.length).toFixed(1)} a day</td></tr>` + RULES.map((name, i) => { const o = sum(R.rows, k, i);
+      return `<tr><td class="btN">${name}</td><td class="fOk">${o.w}</td><td class="fNo">${o.l}</td><td class="${cls(o.r)}">${sg(o.r)}</td><td class="${cls(o.pl)}">${rs(o)}</td><td class="${cls(o.pl)}">${o.np ? inr(o.pl / o.np) : "NOT FOUND"}</td></tr>`; }).join(""); };
     const th = "<th>Calls</th><th>Profit</th><th>Loss</th><th>R</th><th>₹ 1 lot</th>";
     const tbl = k => `<div class="fSub">${k === "a" ? "⭐ T1 1:1 · T2 1:2" : "⭐⭐ T1 1:2 · T2 1:3"} · ${RULES[q]}</div><div class="fChainWrap btT"><table class="fChain lStat"><thead><tr><th>Day</th>${th}${hasLog ? "<th>Real Log</th>" : ""}</tr></thead><tbody>${D.map(d => { const L = R.log[d], i = k === "a" ? 0 : 2;
       return `<tr><td>${dt(d)}</td>${cell(sum(by(d), k, q))}${hasLog ? `<td>${L && L[i] ? `${L[i]} · ${sg(L[i + 1])}R` : "-"}</td>` : ""}</tr>`; }).join("")}</tbody></table></div>`;
@@ -322,12 +330,11 @@
     return `${CSS}
       <div class="fBox"><div class="fHead">🕰️ Backtest <small>${dhn ? "Dhan · " : ""}${dt(D[D.length - 1])} → ${dt(D[0])} · ${D.length} days · ${R.n} shares</small></div>${bar}
       ${R.real ? (R.fit != null && (R.fit < 0.8 || R.fit > 1.25) ? `<div class="fWarn">⚠️ The premiums do not fit the expected expiry (×${R.fit}) - send this to Claude before using the result.</div>` : "") : `<div class="fWarn">⚠️ ₹ and R are ESTIMATED: the premium is worked out (IV = HV × ${R.ivk}${R.ivn >= 5 ? ", from " + R.ivn + " real calls" : ", no real calls to go by"}), not the market's.</div>`}
-      <div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th>${th}<th>₹ / call</th><th>+ / − days</th></tr></thead><tbody>${tot("a")}${tot("b")}</tbody></table></div>
-      <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}. ${(sum(R.rows, "a").n / D.length).toFixed(1)} ⭐ and ${(sum(R.rows, "b").n / D.length).toFixed(1)} ⭐⭐ a day.</small>
-      <div class="fBar">${RULES.map((x, i) => `<button type="button" data-act="btrule${i}" class="scrGo${i === q ? " on" : ""}">${x}</button>`).join("")}</div>
-      ${tbl("a")}${tbl("b")}
-      <div class="fSub">Calls</div>${list || "<small>-</small>"}
+      <div class="fTabs btV">${["Total", "⭐ Days", "⭐⭐ Days", "Calls"].map((x, i) => `<button type="button" data-act="btview${i}" class="${i === S.view ? "on" : ""}">${x}</button>`).join("")}</div>
+      ${S.view ? `<div class="fTabs">${RULES.map((x, i) => `<button type="button" data-act="btrule${i}" class="${i === q ? "on" : ""}">${x}</button>`).join("")}</div>` : ""}
+      ${S.view === 1 ? tbl("a") : S.view === 2 ? tbl("b") : S.view === 3 ? list || "<small>-</small>" : `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Profit</th><th>Loss</th><th>R</th><th>₹ 1 lot</th><th>₹ / call</th></tr></thead><tbody>${tot("a")}${tot("b")}</tbody></table></div>
+      <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}.</small><br>`}
       <small>Not checked: bid–ask, ${R.real ? "" : "IV cost, "}index calls, charges. SL and target in one ${R.real ? "minute" : "candle"} = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
   }
-  window.mzFnoBt = { rule(i) { S.rule = i; F.redraw(); }, html, web, run, dhan, load, stop() { S.stop = true; }, busy: () => !!S.busy, _test: { runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
+  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, run, dhan, load, stop() { S.stop = true; }, busy: () => !!S.busy, _test: { runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
 })();

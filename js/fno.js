@@ -389,7 +389,9 @@
     wrap.parentNode.insertBefore(r, wrap.nextSibling);
     r.addEventListener("click", e => {
       const tab = e.target.closest("[data-ftab]");
-      if (tab) { state.tab = tab.dataset.ftab; try { localStorage.setItem("fnoTab", state.tab); } catch (x) {} renderAll();
+      const lt = e.target.closest("[data-log]");
+      if (lt) { LV.page = lt.dataset.log; renderLog(); if (r.getBoundingClientRect().top < 0) r.scrollIntoView({ block: "start" }); return; }
+      if (tab) { state.tab = tab.dataset.ftab; LV.page = ""; try { localStorage.setItem("fnoTab", state.tab); } catch (x) {} renderAll();
         if (relayMode()) { relayLoad(false); return; }
         clearTimeout(SC.fno.timer);
         if (state.tab === "scr") scrOpen(SC.fno);
@@ -607,7 +609,7 @@
       try { await chainOnly(p.sym, p.exp); } catch (e) {}
     }
   }
-  const LV = { view: null, busy: false };
+  const LV = { view: null, busy: false, page: "" };
   async function logUpdate() {
     const X = LV; renderLog();
     if (X.busy || !native()) return;
@@ -637,15 +639,20 @@
     const item = e => `<div class="lRow"><b>${esc(e.sym)} ${esc(e.strike)} ${esc(e.type)}${e.ds ? DS_BADGE : e.pk ? PK_BADGE : ""}</b><small>${esc(e.day.slice(5).split("-").reverse().join("-"))} ${esc(istHM(new Date(e.t * 1000)))}</small>
       <span>${f2(e.entry)} · <span class="fNo">${f2(e.sl)}</span> · <span class="fOk">${f2(e.t1)} / ${f2(e.t2)}</span></span>
       <i class="${cls(e.status)}">${esc(e.status)}${e.r != null && /^(SL|T1|T2|SQ OFF)$/.test(e.status) ? ` ${e.r >= 0 ? "+" : ""}${e.r}R` : ""}</i></div>`;
-    const rm = relayMode(), lb = rm ? relay.busy : LV.busy;
+    const rm = relayMode(), lb = rm ? relay.busy : LV.busy, bt = window.mzFnoBt, bd = rm ? relay.data || {} : null;
+    // 23-Dec-2026 (user): the Log is a page of tiles, each opens its own part (all in one page was too long): key: [name, line on the tile, what it opens]
+    const days = K => { const m = new Map(); K.slice(0, 200).forEach(e => { if (!m.has(e.day)) m.set(e.day, []); m.get(e.day).push(e); });
+      return `<div class="fBox"><div class="fHead">Calls</div>${[...m].map(([d, x], i) => `<details class="fDay" ${i ? "" : "open"}><summary>${esc(d.split("-").reverse().join("-"))} · ${x.length}</summary>${x.map(item).join("")}</details>`).join("") || "<small>-</small>"}</div>`; };
+    const tile = K => { const t = K.filter(e => e.day === today); return `<span>${t.length} today</span><small>${K.length} in all</small>`; };
+    const pages = {}; [["star", 2, "⭐ Calls"], ["star2", 3, "⭐⭐ Calls"], ["scr", 1, "🔎 Screener"], ["chain", 0, "📋 Option chain"]].forEach(([k, i, name]) => { const K = L.filter(LOG_PARTS[i][1]); pages[k] = [name, tile(K), () => part(LOG_PARTS[i]) + days(K)]; });
+    pages.study = ["📊 Study", "<span>What works</span><small>checks · scores · times</small>", () => studyHtml(logLoad())];
+    if (bt) { const y = bt.tile(false, bd), d = bt.tile(true, bd); if (y) pages.bt = ["🕰️ Backtest", y, () => bt.page(false, bd)]; if (d) pages.btd = ["🕰️ Dhan 6 months", d, () => bt.page(true, bd)]; }
+    pages.all = ["📒 All calls", tile(L), () => days(L)];
     v.innerHTML = `<div class="fBar"><button type="button" data-act="logupd" class="scrGo" ${lb ? "disabled" : ""}>${lb ? "…" : rm ? "⟳ Reload" : "⟳ Update results"}</button>
         <span class="fStatus scrStat"><span>${L.length} calls</span><span class="mzInfoNote fRules" data-info-for="#${v.id} .scrStat">${esc(logRules())}</span></span>
         ${rm ? "" : `<button type="button" data-act="logclr" class="scrGo" title="Clear">🗑</button>`}</div>
-      ${!rm && native() ? sumBox() : ""}
-      ${LOG_PARTS.map(part).join("")}
-      ${studyHtml(logLoad())}
-      ${window.mzFnoBt ? (rm ? window.mzFnoBt.web(relay.data || {}) : window.mzFnoBt.html()) : ""}
-      <div class="fBox"><div class="fHead">Calls</div>${L.slice(0, 80).map(item).join("") || "<small>-</small>"}</div>`;
+      ${!rm && native() && !pages[LV.page] ? sumBox() : ""}
+      ${pages[LV.page] ? `<div class="fBar"><button type="button" data-log="" class="scrGo fLogBack">← Log</button><b class="fLogT">${pages[LV.page][0]}</b></div>${pages[LV.page][2]()}` : `<div class="fLogG">${Object.entries(pages).map(([k, x]) => `<button type="button" class="fLogTile" data-log="${k}"><b>${x[0]}</b>${x[1]}</button>`).join("")}</div>`}`;
     if (window.mzInfoAttach) window.mzInfoAttach(v);
   }
   // ---------- 📊 Study: which checks, scores, times and sides really worked (closed calls only) ----------
@@ -1346,7 +1353,7 @@
   function actClick(e) {
     const b = e.target.closest("[data-act]"); if (!b) return false;
     const a = b.dataset.act;
-    if (/^btrule\d$/.test(a)) { window.mzFnoBt.rule(+a.slice(-1)); return true; }
+    if (/^bt(rule|view)\d$/.test(a)) { window.mzFnoBt.pick(a.slice(2, 6), +a.slice(-1)); return true; }
     if (relayMode()) { if (a === "scan" || a === "logupd") relayLoad(true); return true; }   // website: only Reload
     if (a === "scan") scan(SC.fno); else if (a === "bg") scrBgToggle(); else if (a === "logupd") logUpdate(); else if (a === "logclr") logClear(); else if (a === "sumsend") { sumSendNow(); renderLog(); } else if (a === "btrun") window.mzFnoBt.run(); else if (a === "btstop") window.mzFnoBt.stop(); else if (/^dh/.test(a)) window.mzFnoBt.dhan(a);
     return true;

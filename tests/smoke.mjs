@@ -204,6 +204,12 @@ const NATIVE_MOCK = (today) => {
   if (process.env.SUM_OUT) fs.writeFileSync(process.env.SUM_OUT + "2.jpg", Buffer.from(ds.url.split(",")[1], "base64")); delete ds.url;
   if (JSON.stringify(ds) !== JSON.stringify(dsWant)) fails.push("B: ⭐⭐ calls " + JSON.stringify(ds));
   // 23-Dec-2026: 🕰️ Backtest (js/fno-bt.js), started with its own button: made-up candles; later candles must not change earlier calls
+  // 23-Dec-2026: the Log tab opens as tiles; every tile opens its own part, the phone's back returns to the tiles
+  const lgt = await p.evaluate(async () => { const q = x => [...document.querySelectorAll("#fnoRoot " + x)], keys = q(".fLogTile").map(x => x.dataset.log), o = { keys: keys.join(), bad: [] };
+    const hid = []; for (let el = document.getElementById("fnoRoot"); el && el !== document.body; el = el.parentElement) if (el.classList.contains("hidden")) { hid.push(el); el.classList.remove("hidden"); }
+    for (const k of keys) { q(`.fLogTile[data-log="${k}"]`)[0].click(); if (q(".fLogTile").length || !q(".fLogBack").length || !q(".fBox").length) o.bad.push(k); if (!appBackStep() || q(".fLogTile").length !== keys.length) o.bad.push(k + " back"); if (q(".fLogBack")[0]) q(".fLogBack")[0].click(); } hid.forEach(el => el.classList.add("hidden")); return o; });
+  if (JSON.stringify(lgt) !== '{"keys":"star,star2,scr,chain,study,bt,btd,all","bad":[]}') fails.push("B: Log tiles " + JSON.stringify(lgt));
+  await p.evaluate(() => document.querySelector('#fnoRoot [data-log="bt"]').click());
   const bt = await p.evaluate(async () => {
     const F = mzFno._bt, keep = { yahoo: F.yahoo, listOf: F.listOf, lots: F.lots, saved: F.saved }, T = mzFnoBt._test, days = [], o = {}; let cut = null;
     for (let i = 1; days.length < 30; i++) { const d = new Date(Date.now() - i * 864e5); if (d.getUTCDay() % 6) days.unshift(d.toISOString().slice(0, 10)); }
@@ -216,14 +222,18 @@ const NATIVE_MOCK = (today) => {
       return out; };
     const go = async () => { document.querySelector('#fnoRoot [data-act="btrun"]').click(); for (let i = 0; i < 300 && (mzFnoBt.busy() || !i); i++) await new Promise(r => setTimeout(r, 200)); return mzFnoBt.load(); };
     const A = await go(); cut = [22, 10]; const B = await go(), f = R => JSON.stringify(R.rows.filter(x => x.d < days[22] || x.d === days[22] && x.h <= "11:30").map(x => [x.d, x.h, x.s, x.k, x.y, x.e, x.sl]));
-    Object.assign(o, { err: T.S.err, days: A.days.length, some: A.rows.length > 5, same: f(A) === f(B), diff: JSON.stringify(A.rows) !== JSON.stringify(B.rows), shown: document.querySelectorAll("#fnoRoot .btT tbody tr").length });
+    Object.assign(o, { err: T.S.err, days: A.days.length, some: A.rows.length > 5, same: f(A) === f(B), diff: JSON.stringify(A.rows) !== JSON.stringify(B.rows), shown: [1, 2].map(i => { document.querySelector(`#fnoRoot [data-act="btview${i}"]`).click(); return document.querySelectorAll("#fnoRoot .btT tbody tr").length; }).join() });
+    document.querySelector('#fnoRoot [data-act="btview0"]').click();
     o.exp = T.expiries("2026-11-20", ["2026-11-20", "2026-11-23", "2026-11-25"])[0]; o.bs = T.bs("CE", 100, 100, 1, 0.2).toFixed(2) + "/" + T.bs("PE", 100, 100, 1, 0.2).toFixed(2);
     const t0 = Date.parse("2026-12-01T05:00:00Z") / 1000, q = { exp: "2026-12-29", k: 1000, type: "CE", p: 30.05, sl: 24.05, t1: 36.05, t2: 42.05 };
     const w = (c, two) => { const b = c.map((x, i) => ({ t: t0 + i * 300, o: x[0], h: x[1], l: x[2], c: x[3] })); b.sec = 300; const z = T.follow(q, 1, 25, t0, "2026-12-01", b, two); return z.u.map(x => x[0] + x[1]).join("/"); };
     o.f = [w([[1000, 1040, 980, 1000]]), w([[1000, 1011, 999, 1010], [1010, 1030, 1009, 1029]]), w([[1000, 1013, 999, 1012], [1012, 1012, 970, 975]]), w([[1000, 1013, 999, 1012], [1012, 1012, 970, 975]], true)].join();
     Object.assign(F, keep); return o; });
-  if (process.env.BTSHOT) await p.evaluate(() => { const b = document.querySelector("#fnoRoot .btT").closest(".fBox"), d = document.createElement("div"); d.id = "fnoRoot"; d.dataset.shot = "1"; d.className = document.getElementById("fnoRoot").className; d.style.cssText = "position:fixed;inset:0;z-index:2147483647;overflow:auto"; d.append(b.cloneNode(true)); document.body.append(d); }).then(() => p.screenshot({ path: process.env.BTSHOT })).then(() => p.evaluate(() => document.querySelector("[data-shot]").remove())); await p.evaluate(() => localStorage.removeItem("fnoBt"));
-  const btWant = { err: "", days: 18, some: true, same: true, diff: true, shown: 36, exp: "2026-11-23", bs: "10.99/5.17", f: "SL-1/SL-1/SL-1,T11/T22/T22,T11/ENTRY0/SL-1,SL-1/SL-1/SL-1" };
+  if (process.env.BTSHOT) for (const [k, n] of [["#fnoRoot", ""], ["back", "2"]]) { if (k === "back") await p.evaluate(() => document.querySelector("#fnoRoot .fLogBack").click());
+    await p.evaluate(() => { const d = document.createElement("div"); d.id = "section-marketdash"; d.dataset.shot = "1"; d.style.cssText = "display:block;position:fixed;inset:0;z-index:2147483647;overflow:auto;background:#efe9dd;padding:8px"; d.append(document.getElementById("fnoRoot").cloneNode(true)); document.body.append(d); });
+    await p.waitForTimeout(700); await p.screenshot({ path: process.env.BTSHOT.replace(".png", n + ".png") }); await p.evaluate(() => document.querySelector("[data-shot]").remove()); }
+  await p.evaluate(() => localStorage.removeItem("fnoBt"));
+  const btWant = { err: "", days: 18, some: true, same: true, diff: true, shown: "18,18", exp: "2026-11-23", bs: "10.99/5.17", f: "SL-1/SL-1/SL-1,T11/T22/T22,T11/ENTRY0/SL-1,SL-1/SL-1/SL-1" };
   if (JSON.stringify(bt) !== JSON.stringify(btWant)) fails.push("B: backtest " + JSON.stringify(bt));
   // 23-Dec-2026: the 6-month backtest from Dhan: real premium minute by minute, the strike followed at ATM±1…3, a dead token named, nothing asked twice
   const dhn = await p.evaluate(async () => {
@@ -273,7 +283,9 @@ const NATIVE_MOCK = (today) => {
       status: ["SL", "T1", "T2", "SQ OFF"][i % 4], r: [-1, 1, 2, 0.3][i % 4], final: true, score: 6 + (i % 5), dte: i % 9, ck: { vwap: 1, ema: 1, st: 1, rsi: i % 2, macd: i % 3 ? 1 : 0 } });
     mzFno._test.logSave(L.concat({ key: "old", kind: "stock", sym: "OLDSHARE", day: "2026-12-19", t }));
     document.querySelector('#fnoRoot [data-ftab="log"]').click(); await new Promise(r => setTimeout(r, 1500));
-    return { txt: (document.getElementById("fnoLogView") || {}).textContent || "", tile: !!document.querySelector('[data-submkt="intra"]'), mod: !!window.mzIntra }; });
+    const V = () => (document.getElementById("fnoLogView") || {}).textContent || "", go = k => document.querySelector(`#fnoRoot [data-log="${k}"]`).click();
+    go("study"); const study = V(); go(""); go("all"); const all = V(); go("");
+    return { txt: study + all, tile: !!document.querySelector('[data-submkt="intra"]'), mod: !!window.mzIntra }; });
   if (st.tile || st.mod || /OLDSHARE|Intraday/i.test(st.txt)) fails.push("B: Intraday is still there " + JSON.stringify({ tile: st.tile, mod: st.mod }));
   if (!/Study/.test(st.txt) || !/Each check/.test(st.txt) || !/RSI ✗/.test(st.txt) || !/Entry time/.test(st.txt)) fails.push("B: F&O study view " + st.txt.slice(0, 200));
   errs.forEach(e => fails.push("B: " + e));
@@ -387,7 +399,7 @@ const NATIVE_MOCK = (today) => {
     await openMkt(p, "fno"); await p.waitForTimeout(2500);
     const f = await p.evaluate(() => { const r = document.getElementById("fnoRoot"), v = document.getElementById("fnoScrView");
       return { note: (r.querySelector(".relayNote") || {}).textContent || "", cards: v ? v.querySelectorAll(".sCard").length : -1, chainTab: !!r.querySelector('[data-ftab="chain"]'), btn: (v && v.querySelector('[data-act="scan"]') || {}).textContent }; });
-    await p.evaluate(() => document.querySelector('#fnoRoot [data-ftab="log"]').click()); await p.waitForTimeout(800);
+    await p.evaluate(() => document.querySelector('#fnoRoot [data-ftab="log"]').click()); await p.waitForTimeout(800); await p.evaluate(() => document.querySelector('#fnoRoot [data-log="scr"]').click());
     const fl = await p.evaluate(() => (document.getElementById("fnoLogView") || {}).textContent || "");
     if (!/From the phone/.test(f.note) || f.cards < 1 || f.chainTab || !/Reload/.test(f.btn || "")) fails.push("D: website F&O " + JSON.stringify(f));
     if (!/Screener · BUY CE/.test(fl) || /🗑/.test(fl)) fails.push("D: website F&O log " + fl.slice(0, 120));

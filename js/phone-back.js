@@ -50,6 +50,8 @@
       if (doIt) { if (ov.btn) ov.btn.click(); else ov.el.click(); }
       return true;
     }
+    const lb = document.querySelector("#fnoRoot .fLogBack");   // F&O Log: an open tile -> the tiles
+    if (lb && shown(lb)) { if (doIt) lb.click(); return true; }
     const sbk = subBack();
     if (sbk) { if (doIt) sbk.click(); return true; }
     const ca = document.getElementById("contentArea");
