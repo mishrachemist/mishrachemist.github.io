@@ -225,6 +225,24 @@ const NATIVE_MOCK = (today) => {
   if (process.env.BTSHOT) await p.evaluate(() => { const b = document.querySelector("#fnoRoot .btT").closest(".fBox"), d = document.createElement("div"); d.id = "fnoRoot"; d.dataset.shot = "1"; d.className = document.getElementById("fnoRoot").className; d.style.cssText = "position:fixed;inset:0;z-index:2147483647;overflow:auto"; d.append(b.cloneNode(true)); document.body.append(d); }).then(() => p.screenshot({ path: process.env.BTSHOT })).then(() => p.evaluate(() => document.querySelector("[data-shot]").remove())); await p.evaluate(() => localStorage.removeItem("fnoBt"));
   const btWant = { err: "", days: 18, some: true, same: true, diff: true, shown: 36, exp: "2026-11-23", bs: "10.99/5.17", f: "SL-1.0,T22.0,T11.0,SL-1.0" };
   if (JSON.stringify(bt) !== JSON.stringify(btWant)) fails.push("B: backtest " + JSON.stringify(bt));
+  // 23-Dec-2026: the 6-month backtest from Dhan: real premium minute by minute, the strike followed at ATM±1…3, a dead token named, nothing asked twice
+  const dhn = await p.evaluate(async () => {
+    const F = mzFno._bt, T = mzFnoBt._test, keep = F.callT, had = MoltrixApp.dhanGet, o = {}; let mode = "", reqs = 0; T.S.gap = 0;
+    const w = (c, two, lost) => { const t0 = Date.parse("2026-11-03T05:00:00Z") / 1000, b = c.map((x, i) => ({ t: t0 + (x[4] == null ? i : x[4]) * 60, o: x[0], h: x[1], l: x[2], c: x[3] })); b.lost = lost ? Array.from({ length: 12 }, (_, i) => t0 + i * 60 - 900) : [];
+      const z = T.walk({ p: 100, sl: 80, t1: 120, t2: 140 }, b, two); return z.st + z.r.toFixed(1) + (z.both ? "b" : ""); };
+    o.w = [w([[100, 125, 79, 100]]), w([[100, 121, 99, 120], [120, 141, 119, 140]]), w([[100, 121, 99, 120], [120, 121, 70, 75]]), w([[100, 121, 99, 120], [120, 121, 70, 75]], true), w([[100, 101, 99, 100], [110, 111, 109, 110, 285]]), w([[100, 101, 99, 100]]), w([[100, 150, 99, 140]], false, true)].join();
+    MoltrixApp.dhanGet = () => {}; const step = 10, spot = i => 1000 + i * 0.2, d = "2026-11-03", t0 = Date.parse(d + "T03:45:00Z") / 1000;
+    F.callT = async (ms, fn, what, body) => { reqs++; if (mode) return { s: 401, t: JSON.stringify({ errorCode: "DH-901", errorMessage: "token is invalid or expired" }) }; if (what === "profile") return { s: 200, t: '{"dataPlan":"Active"}' };
+      const q = JSON.parse(body), g = { timestamp: [], open: [], high: [], low: [], close: [], iv: [], strike: [], spot: [] }; if (what === "intraday") return { s: 200, t: JSON.stringify({ timestamp: [1], open: [1], high: [1], low: [1], close: [1], volume: [1] }) };
+      const t = Date.parse(q.fromDate + "T03:45:00Z") / 1000, off = +(q.strike.slice(3) || 0); for (let i = 0; i < 200; i++) { const k = Math.round(spot(i) / step) * step + off * step; g.timestamp.push(t + i * 60); g.strike.push(k); g.spot.push(spot(i)); g.iv.push(20); ["open", "high", "low", "close"].forEach(x => g[x].push(k)); }
+      return { s: 200, t: JSON.stringify({ data: { ce: g, pe: null } }) }; };
+    const T1 = Array.from({ length: 200 }, (_, i) => t0 + i * 60), K = T1.map((_, i) => Math.round(spot(i) / step) * step), A = [T1, K, K, K, K, K.map(() => 20), K, T1.map((_, i) => spot(i))];
+    const B = await T.strikeBars({ A, i: 0, k: 1000, type: "CE", code: 1 }, "9", d); o.bars = B.length; o.lost = B.lost.length; o.one = B.every(x => x.o === 1000); o.reqs = reqs;
+    await T.strikeBars({ A, i: 0, k: 1000, type: "CE", code: 1 }, "9", d); o.again = reqs - o.reqs;
+    await T.checkD(); o.chk = T.S.chk.map(x => x[1]).join(); mode = "x"; await T.checkD(); o.bad = T.S.chk.map(x => x[1] + (/expired/.test(x[2]) ? "" : x[2])).join(); T.S.chk = null; T.S.gap = null; T.S.errD = "";
+    F.callT = keep; if (had) MoltrixApp.dhanGet = had; else delete MoltrixApp.dhanGet; await new Promise(r => { const q = indexedDB.open("mzDhan"); q.onsuccess = () => { const x = q.result.transaction("d", "readwrite"); x.objectStore("d").clear(); x.oncomplete = r; }; }); return o; });
+  const dhWant = { w: "SL-1.0b,T22.0,T11.0,SL-1.0,SQ OFF0.5,?0.0,?0.0", bars: 175, lost: 25, one: true, reqs: 3, again: 0, chk: "true,true,true", bad: "false,false,false" };
+  if (JSON.stringify(dhn) !== JSON.stringify(dhWant)) fails.push("B: Dhan backtest " + JSON.stringify(dhn));
   const hd = await p.evaluate(() => [mzFno._test.hdISO("26-Jan-2027"), mzFno._test.hdISO("5-Mar-2027"), mzFno._test.hdISO("2027-01-26")]);
   if (hd.join() !== "2027-01-26,2027-03-05,") fails.push("B: NSE holiday date " + JSON.stringify(hd));
   const wc = await p.evaluate(() => typeof mzFno.bgWatch === "function" && typeof mzFno.watchCount() === "number");

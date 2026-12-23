@@ -19,7 +19,10 @@ final class Creds {
     private static final String ALIAS = "moltrix_erp_login";
     private final SharedPreferences sp;
 
-    Creds(Context c) { sp = c.getSharedPreferences("erp_login", Context.MODE_PRIVATE); }
+    Creds(Context c) { this(c, "erp_login"); }
+
+    /** another secret kept the same way (Dhan token) */
+    Creds(Context c, String name) { sp = c.getSharedPreferences(name, Context.MODE_PRIVATE); }
 
     private static SecretKey key() throws Exception {
         KeyStore ks = KeyStore.getInstance("AndroidKeyStore");

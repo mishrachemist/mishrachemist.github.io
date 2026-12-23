@@ -63,7 +63,7 @@ final class MarketFetch {
 
     String take(String id) { String r = results.remove(id); return r == null ? "" : r; }
 
-    private void finish(String id, int status, String text) {
+    void finish(String id, int status, String text) {
         if (id == null || !finished.add(id)) return;   // only the first answer counts (late timeouts are dropped)
         if (finished.size() > 5000) finished.clear();
         try { results.put(id, new JSONObject().put("s", status).put("t", text == null ? "" : text).toString()); }

@@ -88,6 +88,7 @@ public class MoltrixActivity extends FragmentActivity {
     private long stoppedAt = 0;               // elapsedRealtime when the app went to the background
     private boolean unlocked = false, prompting = false;
     private MarketFetch market;               // F&O screen: NSE / Yahoo data fetched on the phone
+    private DhanData dhan;                    // F&O Backtest: past prices from Dhan (read-only)
 
     private volatile String widgetOpen;   // the screen a widget button asked for; the page takes it (takeOpen)
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("moltrix", MODE_PRIVATE); }
@@ -142,6 +143,7 @@ public class MoltrixActivity extends FragmentActivity {
 
         web.addJavascriptInterface(new Bridge(), "MoltrixApp");
         market = new MarketFetch(this, root, id -> jsCall("mzMkDone", org.json.JSONObject.quote(id)));
+        dhan = new DhanData(this, market::finish);
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
@@ -386,6 +388,7 @@ public class MoltrixActivity extends FragmentActivity {
     @Override
     protected void onDestroy() {
         if (market != null) market.destroy();
+        if (dhan != null) dhan.destroy();
         super.onDestroy();
     }
 
@@ -550,6 +553,10 @@ public class MoltrixActivity extends FragmentActivity {
         @JavascriptInterface public void mkGet(String id, String page, String path) { market.site(id, page, path); }
         @JavascriptInterface public void httpGet(String id, String url) { market.yahoo(id, url); }
         @JavascriptInterface public void webGet(String id, String url) { market.web(id, url); }
+        /** F&O Backtest: Dhan Data API, read-only (DhanData); answer like httpGet. The token never comes to the page. */
+        @JavascriptInterface public void dhanGet(String id, String what, String body) { dhan.get(id, what, body); }
+        @JavascriptInterface public String dhanStatus() { return dhan.status(); }
+        @JavascriptInterface public void dhanAsk() { runOnUiThread(() -> { if (!isFinishing()) dhan.ask(MoltrixActivity.this, () -> jsCall("mzDhanSet", "1")); }); }
         @JavascriptInterface public String mkTake(String id) { return market.take(id); }
         @JavascriptInterface public void saveFile(String name, String mime, String b64) {
             try { MoltrixActivity.this.saveFile(name, mime, Base64.decode(b64, Base64.DEFAULT)); }
