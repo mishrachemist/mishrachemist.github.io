@@ -203,6 +203,28 @@ const NATIVE_MOCK = (today) => {
   const dsWant = { med: [25, null], two: [[true, 140, 160], [false, 140, 160], [false, 140, 160]], path: ["ACTIVE · T1: / ACTIVE:", "T2:2 / ACTIVE · T1:", "T2:2 / T2:3", "T1:1 / SL:-1", "SL:-1 / SL:-1"], sum: [1, 400, 1, 600] };
   if (process.env.SUM_OUT) fs.writeFileSync(process.env.SUM_OUT + "2.jpg", Buffer.from(ds.url.split(",")[1], "base64")); delete ds.url;
   if (JSON.stringify(ds) !== JSON.stringify(dsWant)) fails.push("B: ⭐⭐ calls " + JSON.stringify(ds));
+  // 23-Dec-2026: 🕰️ Backtest (js/fno-bt.js), started with its own button: made-up candles; later candles must not change earlier calls
+  const bt = await p.evaluate(async () => {
+    const F = mzFno._bt, keep = { yahoo: F.yahoo, listOf: F.listOf, lots: F.lots, saved: F.saved }, T = mzFnoBt._test, days = [], o = {}; let cut = null;
+    for (let i = 1; days.length < 30; i++) { const d = new Date(Date.now() - i * 864e5); if (d.getUTCDay() % 6) days.unshift(d.toISOString().slice(0, 10)); }
+    F.listOf = async () => Array.from({ length: 36 }, (_, i) => ({ symbol: "BTS" + i })); F.lots = async () => ({}); F.saved = () => {};
+    F.yahoo = async (sym, iv) => { const n = iv === "5m" ? 3 : 1, out = []; let seed = 7; for (const c of sym) seed = (seed * 31 + c.charCodeAt(0)) % 233280; const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280 - 0.5; };
+      let pr = 200 + Math.abs(rnd()) * 3000;
+      days.forEach((d, di) => { const dr = rnd() * 0.0035, vo = 0.002 + Math.abs(rnd()) * 0.003, t0 = Date.parse(d + "T03:45:00Z") / 1000;
+        for (let s = 0; s < 25; s++) { const c = pr * (1 + (cut && (di > cut[0] || di === cut[0] && s >= cut[1]) ? -3 : 1) * (dr + rnd() * vo)), v = 20000 + Math.abs(rnd()) * 120000; let q = pr;
+          for (let k = 0; k < n; k++) { const e = pr + (c - pr) * (k + 1) / n; out.push({ t: t0 + (s * 3 + k * 3 / n) * 300, o: q, c: e, h: Math.max(q, e) * 1.0008, l: Math.min(q, e) * 0.9992, v: v / n }); q = e; } pr = c; } });
+      return out; };
+    const go = async () => { document.querySelector('#fnoRoot [data-act="btrun"]').click(); for (let i = 0; i < 300 && (mzFnoBt.busy() || !i); i++) await new Promise(r => setTimeout(r, 200)); return mzFnoBt.load(); };
+    const A = await go(); cut = [22, 10]; const B = await go(), f = R => JSON.stringify(R.rows.filter(x => x.d < days[22] || x.d === days[22] && x.h <= "11:30").map(x => [x.d, x.h, x.s, x.k, x.y, x.e, x.sl]));
+    Object.assign(o, { err: T.S.err, days: A.days.length, some: A.rows.length > 5, same: f(A) === f(B), diff: JSON.stringify(A.rows) !== JSON.stringify(B.rows), shown: document.querySelectorAll("#fnoRoot .btT tbody tr").length });
+    o.exp = T.expiries("2026-11-20", ["2026-11-20", "2026-11-23", "2026-11-25"])[0]; o.bs = T.bs("CE", 100, 100, 1, 0.2).toFixed(2) + "/" + T.bs("PE", 100, 100, 1, 0.2).toFixed(2);
+    const t0 = Date.parse("2026-12-01T05:00:00Z") / 1000, q = { exp: "2026-12-29", k: 1000, type: "CE", p: 30.05, sl: 24.05, t1: 36.05, t2: 42.05 };
+    const w = (c, two) => { const b = c.map((x, i) => ({ t: t0 + i * 300, o: x[0], h: x[1], l: x[2], c: x[3] })); b.sec = 300; const z = T.follow(q, 1, 25, t0, "2026-12-01", b, two); return z.st + z.r.toFixed(1); };
+    o.f = [w([[1000, 1040, 980, 1000]]), w([[1000, 1011, 999, 1010], [1010, 1030, 1009, 1029]]), w([[1000, 1013, 999, 1012], [1012, 1012, 970, 975]]), w([[1000, 1013, 999, 1012], [1012, 1012, 970, 975]], true)].join();
+    Object.assign(F, keep); return o; });
+  if (process.env.BTSHOT) await p.evaluate(() => { const b = document.querySelector("#fnoRoot .btT").closest(".fBox"), d = document.createElement("div"); d.id = "fnoRoot"; d.dataset.shot = "1"; d.className = document.getElementById("fnoRoot").className; d.style.cssText = "position:fixed;inset:0;z-index:2147483647;overflow:auto"; d.append(b.cloneNode(true)); document.body.append(d); }).then(() => p.screenshot({ path: process.env.BTSHOT })).then(() => p.evaluate(() => document.querySelector("[data-shot]").remove())); await p.evaluate(() => localStorage.removeItem("fnoBt"));
+  const btWant = { err: "", days: 18, some: true, same: true, diff: true, shown: 36, exp: "2026-11-23", bs: "10.99/5.17", f: "SL-1.0,T22.0,T11.0,SL-1.0" };
+  if (JSON.stringify(bt) !== JSON.stringify(btWant)) fails.push("B: backtest " + JSON.stringify(bt));
   const hd = await p.evaluate(() => [mzFno._test.hdISO("26-Jan-2027"), mzFno._test.hdISO("5-Mar-2027"), mzFno._test.hdISO("2027-01-26")]);
   if (hd.join() !== "2027-01-26,2027-03-05,") fails.push("B: NSE holiday date " + JSON.stringify(hd));
   const wc = await p.evaluate(() => typeof mzFno.bgWatch === "function" && typeof mzFno.watchCount() === "number");
@@ -509,6 +531,7 @@ const NATIVE_MOCK = (today) => {
     msalInstance.acquireTokenSilent = async () => ({ accessToken: "tok" });
     document.querySelectorAll(".sectionPanel").forEach(x => x.classList.add("hidden")); let el = document.getElementById("section-marketdash"); while (el) { el.classList && el.classList.remove("hidden"); el = el.parentElement; }
     document.querySelector('#marketSubNav [data-submkt="ob"]').click(); });
+  await p.evaluate(() => { const a = account; setInterval(() => { account = a; }, 100); });   // the page's own sign-in check clears the test account while it loads
   await p.waitForTimeout(9000);
   const ob = await p.evaluate(() => { const S = mzOb._test.S, r = document.getElementById("obRoot");
     return { n: S.stocks.length, err: S.err, at: !!S.at, lines: S.stocks.filter(s => s.line && s.line.some(v => v != null)).length, bull: mzOb._test.ranks(1).length, bear: mzOb._test.ranks(-1).length,

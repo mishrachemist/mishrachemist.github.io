@@ -74,7 +74,7 @@
     const withAg = L => L.map(e => Object.assign({}, e, { ag: !!e.pk && !e.ds, ag2: !!e.ds }));
     let sum = null; try { sum = JSON.parse(localStorage.getItem("callSumMeta") || "null"); } catch (e) {}
     let holidays = null; try { holidays = await nseHolidays(); } catch (e) {}
-    const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: withAg(logLoad()) }, sum, holidays });
+    const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: withAg(logLoad()) }, sum, holidays, bt: (() => { try { return JSON.parse(localStorage.getItem("fnoBt") || "null"); } catch (e) { return null; } })() });
     const tok = await relayToken();
     const r = await fetch(RELAY_URL, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body });
     if (!r.ok) throw new Error("OneDrive HTTP " + r.status);
@@ -214,7 +214,7 @@
   const nCdf = x => { const t = 1 / (1 + 0.2316419 * Math.abs(x)), p = nPdf(x) * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429)))); return x >= 0 ? 1 - p : p; };
   function greeks(type, S, K, exp, ivPct) {
     const iso = expISO(exp); if (!iso || !(S > 0) || !(K > 0) || !(ivPct > 0)) return null;
-    const T = (Date.parse(iso + "T10:00:00Z") - Date.now()) / (365 * 86400000);   // 15:30 IST = 10:00 UTC
+    const T = (Date.parse(iso + "T10:00:00Z") - nowMs()) / (365 * 86400000);   // 15:30 IST = 10:00 UTC
     if (!(T > 0)) return null;
     const v = ivPct / 100, sq = Math.sqrt(T), d1 = (Math.log(S / K) + (RISK_FREE + v * v / 2) * T) / (v * sq), d2 = d1 - v * sq, disc = K * Math.exp(-RISK_FREE * T), ce = type === "CE";
     return { delta: ce ? nCdf(d1) : nCdf(d1) - 1, gamma: nPdf(d1) / (S * v * sq), vega: S * nPdf(d1) * sq / 100,
@@ -530,10 +530,14 @@
   };
   const tzP = (d, tz) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hour12: false })
     .formatToParts(d || new Date()).map(p => [p.type, p.value]));
-  const mHM = (m, d) => { const p = tzP(d, m.tz); return `${p.hour === "24" ? "00" : p.hour}:${p.minute}`; };
-  const mDate = (m, d) => { const p = tzP(d, m.tz); return `${p.year}-${p.month}-${p.day}`; };
-  const mOpen = m => { const p = tzP(new Date(), m.tz); if (p.weekday === "Sat" || p.weekday === "Sun") return false; const hm = mHM(m); return hm >= m.open && hm <= m.close; };
-  const mDay = (m, t) => mDate(m, new Date(t * 1000)), mSlot = (m, t) => mHM(m, new Date(t * 1000));
+  // 23-Dec-2026: the screener's clock - now, or a past moment while the backtest (js/fno-bt.js) replays that day
+  let clock = 0; const nowMs = () => clock || Date.now();
+  const mHM = (m, d) => { const p = tzP(d || new Date(nowMs()), m.tz); return `${p.hour === "24" ? "00" : p.hour}:${p.minute}`; };
+  const mDate = (m, d) => { const p = tzP(d || new Date(nowMs()), m.tz); return `${p.year}-${p.month}-${p.day}`; };
+  const mOpen = m => { const p = tzP(new Date(nowMs()), m.tz); if (p.weekday === "Sat" || p.weekday === "Sun") return false; const hm = mHM(m); return hm >= m.open && hm <= m.close; };
+  // a candle's day / time (India has one fixed offset, +05:30: no slow date formatting for every candle)
+  const ist = t => new Date((t + 19800) * 1000).toISOString();
+  const mDay = (m, t) => ist(t).slice(0, 10), mSlot = (m, t) => ist(t).slice(11, 16);
   const mTick = (m, v) => Math.round(v * (1 / m.tick)) / (1 / m.tick);
   const logLoad = () => { if (relayMode() && relay.data) return (relay.data.logs && relay.data.logs.fno) || []; try { return JSON.parse(localStorage.getItem(LOG_KEY) || "[]").filter(e => e.kind === "opt"); } catch (e) { return []; } };
   const logSave = L => { try { localStorage.setItem(LOG_KEY, JSON.stringify(L.slice(-LOG_MAX))); } catch (e) {} };
@@ -639,6 +643,7 @@
       ${!rm && native() ? sumBox() : ""}
       ${LOG_PARTS.map(part).join("")}
       ${studyHtml(logLoad())}
+      ${window.mzFnoBt ? window.mzFnoBt.html(rm ? (relay.data && relay.data.bt) || null : undefined) : ""}
       <div class="fBox"><div class="fHead">Calls</div>${L.slice(0, 80).map(item).join("") || "<small>-</small>"}</div>`;
     if (window.mzInfoAttach) window.mzInfoAttach(v);
   }
@@ -923,7 +928,7 @@
   function days(B, mk) { mk = mk || MK.in; const m = new Map(); B.forEach(b => { const d = mDay(mk, b.t); if (!m.has(d)) m.set(d, []); m.get(d).push(b); }); return [...m.entries()].map(([d, bs]) => ({ d, bs, h: Math.max(...bs.map(x => x.h)), l: Math.min(...bs.map(x => x.l)), c: bs[bs.length - 1].c })); }
   function niftyBias(bars, mk) {
     if (!bars) return { up: null, dn: null, txt: NF };
-    const B = bars.filter(b => b.t + SCR_CFG.TF <= Date.now() / 1000); if (B.length < 25) return { up: null, dn: null, txt: NF };
+    const B = bars.filter(b => b.t + SCR_CFG.TF <= nowMs() / 1000); if (B.length < 25) return { up: null, dn: null, txt: NF };
     const c = B.map(b => b.c), L = c.length - 1, e9 = ema(c, 9)[L], e21 = ema(c, 21)[L], D = days(B, mk), pdc = D.length > 1 ? D[D.length - 2].c : null;
     const up = c[L] > e21 && e9 > e21 && (pdc === null || c[L] > pdc), dn = c[L] < e21 && e9 < e21 && (pdc === null || c[L] < pdc);
     return { up, dn, txt: `${c[L].toFixed(2)} → ${up ? "UP" : dn ? "DOWN" : "MIXED"}` };
@@ -933,7 +938,7 @@
     if (!bars) return null;
     m = m || MK.in;
     const s = side === -1 ? -1 : 1, up = s > 0, C = SCR_CFG;
-    const B = bars.filter(b => b.t + C.TF <= Date.now() / 1000 && b.o != null);
+    const B = bars.filter(b => b.t + C.TF <= nowMs() / 1000 && b.o != null);
     if (B.length < 40) return null;
     const D = days(B, m); if (D.length < 2) return null;
     const T = D[D.length - 1], P = D[D.length - 2], tb = T.bs, last = B[B.length - 1], L = B.length - 1;
@@ -1055,13 +1060,17 @@
     const o = { exp, k: row.k, type, p, oi: oi(leg), iv: iv > 0 ? iv : null, spot: ch.spot, spr: bid > 0 && ask >= bid && p ? (ask - bid) / p * 100 : null, lv: "fixed" };
     if (g) Object.assign(o, { dl: g.delta, gm: g.gamma, th: g.theta, vg: g.vega, thp: -g.theta / p * 100 });
     if (!p) return Object.assign(o, { sl: null, t1: null, t2: null });
-    let drop = FNO_CFG.SL_PCT;
-    if (g && a && a.sl && ch.spot) {
-      const dS = a.sl - ch.spot, est = p + g.delta * dS + 0.5 * g.gamma * dS * dS, d = (p - est) / p * 100;
-      if (isFinite(d)) { drop = Math.min(PICK.SL_MAX, Math.max(PICK.SL_MIN, d)); o.lv = "greeks"; }
+    return Object.assign(o, optLevels(p, g, a, ch.spot));
+  }
+  // SL / T1 / T2 of the premium (also used by the backtest)
+  function optLevels(p, g, a, spot) {
+    let drop = FNO_CFG.SL_PCT, lv = "fixed";
+    if (g && a && a.sl && spot) {
+      const dS = a.sl - spot, est = p + g.delta * dS + 0.5 * g.gamma * dS * dS, d = (p - est) / p * 100;
+      if (isFinite(d)) { drop = Math.min(PICK.SL_MAX, Math.max(PICK.SL_MIN, d)); lv = "greeks"; }
     }
     const sl = tick(p * (1 - drop / 100)), r = p - sl;
-    return Object.assign(o, { sl, t1: tick(p + r), t2: tick(p + 2 * r) });
+    return { lv, sl, t1: tick(p + r), t2: tick(p + 2 * r) };
   }
   // ---------- ⭐ Pick (18-Dec-2026): the F&O calls that pass every check ----------
   // The user wants few calls a day, the surest ones. Starting values below are Claude's proposal (not from a study) -
@@ -1337,7 +1346,7 @@
     const b = e.target.closest("[data-act]"); if (!b) return false;
     const a = b.dataset.act;
     if (relayMode()) { if (a === "scan" || a === "logupd") relayLoad(true); return true; }   // website: only Reload
-    if (a === "scan") scan(SC.fno); else if (a === "bg") scrBgToggle(); else if (a === "logupd") logUpdate(); else if (a === "logclr") logClear(); else if (a === "sumsend") { sumSendNow(); renderLog(); }
+    if (a === "scan") scan(SC.fno); else if (a === "bg") scrBgToggle(); else if (a === "logupd") logUpdate(); else if (a === "logclr") logClear(); else if (a === "sumsend") { sumSendNow(); renderLog(); } else if (a === "btrun") window.mzFnoBt.run(); else if (a === "btstop") window.mzFnoBt.stop();
     return true;
   }
 
@@ -1354,6 +1363,10 @@
     hide() { state.open = false; clearTimeout(state.timer); clearTimeout(SC.fno.timer); clearTimeout(relay.timer); const r = $("fnoRoot"); if (r) r.classList.add("hidden"); },
     refresh() { if (relayMode()) { relayLoad(true); return; } if (state.tab === "scr") scan(SC.fno); else if (state.tab === "log") logUpdate(); else refresh(true); },
     bgScan,
+    // for the backtest (js/fno-bt.js): the Screener's own rules, run at a past moment
+    _bt: { native, yahoo, listOf, logLoad: () => logLoad(), prefilter, hvMedian, greeks, nCdf, tick, optLevels, niftyBias: b => niftyBias(b, MK.in), tenChecks: (b, nb, side) => tenChecks(b, nb, side, MK.in),
+      PICK, AG, RISK_FREE, PER: SCRS.fno.per, TOP: SCRS.fno.optTop, day: t => mDay(MK.in, t), hm: t => mSlot(MK.in, t), at: (t, f) => { clock = t * 1000; try { return f(); } finally { clock = 0; } },
+      lots: async () => { try { await lotCsv(); } catch (e) {} return lotLoad().l; }, redraw: () => renderLog(), saved: () => relayQueue() },
     _test: { hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, twoOf, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
       scrChecks: (bars, nb, side) => tenChecks(bars, nb, side, MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
