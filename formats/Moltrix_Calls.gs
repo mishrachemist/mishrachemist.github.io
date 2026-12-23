@@ -7,6 +7,7 @@
  *  Moltrix Edge (F&O)       : ⭐ and ⭐⭐ F&O Screener option calls (BUY CE / PE) + T1 / T2 / SL / close updates
  *  Moltrix Orbit (Swing)    : stocks newly in the V5 PRO "V&T breakout screen" list with CAR Rating "Buy…" (alert only, no SL / target)
  *
+ *  23-Dec-2026 (evening): one exit for every call (e.bk) - "Book full at" one price (1:2), SL stays till then; no T1 message any more.
  *  23-Dec-2026: ⭐⭐ calls (⭐ shares without the low-volatility ones, T1 1:2, T2 1:3) beside the ⭐ calls; two day-end summaries.
  *  18-Dec-2026: Edge = ⭐ Pick F&O calls (shares + indices); after the market (about 15:45) it also gets a day-end
  *  summary JPG (made on the phone: callsum_fno.jpg in the OneDrive app folder).
@@ -372,13 +373,14 @@ const stars = (e, two) => two ? "⭐ + ⭐⭐ " : e.ag2 ? "⭐⭐ " : "⭐ ";
 function newCallText(e, b, two) {
   const ic = b ? chartIcon(b, callChart(b, e)) : "", t = x => "T1: " + n2(x.t1) + " · T2: " + n2(x.t2);
   return "📋 " + stars(two || e) + "<b>" + esc(callTitle(e)) + "</b>" + ic + (e.exp ? " · exp " + esc(e.exp) : "") +
-    "\nPremium: " + n2(e.entry) + "\nSL: " + n2(e.sl) + (two ? "\n⭐ " + t(e) + "\n⭐⭐ " + t(two) : "\n" + t(e)) +
+    "\nPremium: " + n2(e.entry) + "\nSL: " + n2(e.sl) + (e.bk ? "\n🎯 Book full at: <b>" + n2(e.t2) + "</b> (1:2)\nSL stays there till then · else square-off 15:15" : two ? "\n⭐ " + t(e) + "\n⭐⭐ " + t(two) : "\n" + t(e)) +
     "\n🕒 " + hmOfUnix(e.t) + " IST" + FOOT;
 }
 // what each new status means; null = no message
 function updateText(e, prev, b, two) {
   const st = e.status, at = e.endAt ? " · " + esc(e.endAt) : "", r = e.r != null ? " (" + (e.r >= 0 ? "+" : "") + e.r + "R)" : "";
   const head = stars(e, two) + "<b>" + esc(callTitle(e)) + "</b>" + (b ? chartIcon(b, callChart(b, e)) : "");
+  if (e.bk && (st === "T1" || st === "T2")) return "🎯 " + head + " · target " + n2(e.t2) + " hit – book full" + at + r;
   if (st === "ACTIVE · T1") return "🎯 " + head + " · T1 " + n2(e.t1) + " hit – book profit / move SL to entry (T2 " + n2(e.t2) + " next)";
   if (st === "T2") return "🎯🎯 " + head + " · T2 " + n2(e.t2) + " hit" + at + r;
   if (st === "T1") return "✅ " + head + " · closed after T1" + at + r;
@@ -420,7 +422,7 @@ function relayCalls() {
       const tw = e.ag2 ? null : by[e.key + "|2"], nw = isNew(e);   // the ⭐⭐ twin of a ⭐ call
       if (!nw && !moved(e)) return;
       // one message for both when both are new, or both ended the same way
-      const both = tw && (nw ? isNew(tw) : moved(tw) && tw.status === e.status && /^(SL|SQ OFF|NOT WATCHED)$/.test(e.status)) ? tw : null;
+      const both = tw && (nw ? isNew(tw) : moved(tw) && (tw.status === e.status && /^(SL|SQ OFF|NOT WATCHED)$/.test(e.status) || e.bk && tw.bk && e.status === "T2" && tw.status === "T1")) ? tw : null;
       const prev = S[e.key]; S[e.key] = e.status; done[e.key] = 1;
       if (both) { S[both.key] = both.status; done[both.key] = 1; }
       const t = nw ? (!first && e.day === today ? newCallText(e, b, both) : null) : updateText(e, prev, b, both);

@@ -119,7 +119,7 @@
   }
   const rowOf = (c, lots, one, two) => ({ d: c.d, h: c.h, s: c.s, k: c.o.k, y: c.o.type, x: c.o.exp, e: c.o.p, sl: c.o.sl, t1: c.o.t1, t2: c.o.t2, lot: lots[c.s] || null, a: zip(one), b: zip(two) });
   // the real ⭐ calls of the Log on the same days (R with everything booked at T1), to see how near the backtest is (shares only)
-  function realLog(test) { const log = {}; F.logLoad().filter(e => e.src === "scr" && !e.idx && (e.pk || e.ds) && test.includes(e.day)).forEach(e => { const L = log[e.day] || (log[e.day] = [0, 0, 0, 0]), i = e.ds ? 2 : 0; L[i]++; if (e.r != null) L[i + 1] = r2(L[i + 1] + (/^T[12]$/.test(e.status) ? (e.ds ? 2 : 1) : e.r)); }); return log; }
+  function realLog(test) { const log = {}; F.logLoad().filter(e => e.src === "scr" && !e.idx && (e.pk || e.ds) && test.includes(e.day)).forEach(e => { const L = log[e.day] || (log[e.day] = [0, 0, 0, 0]), i = e.ds ? 2 : 0; L[i]++; if (e.r != null) L[i + 1] = r2(L[i + 1] + (e.t1hit || /^T[12]$/.test(e.status) ? (e.ds ? 2 : 1) : e.r)); }); return log; }
   const names = async () => (await F.listOf("SECURITIES IN F&O")).map(x => x.symbol);
   async function job(kind, ek, fn) {
     if (S.busy || !F.native()) return;
@@ -320,7 +320,7 @@
     const q = S.rule, hasLog = q === 0 && Object.keys(R.log).length, rs = o => o.np ? inr(o.pl) + (o.nl ? "*" : "") : "NOT FOUND";
     const cell = o => o.n ? `<td>${o.n}</td><td class="fOk">${o.w}</td><td class="fNo">${o.l}</td><td class="${cls(o.r)}">${sg(o.r)}</td><td class="${cls(o.pl)}">${rs(o)}</td>` : `<td>0</td><td>-</td><td>-</td><td>-</td><td>-</td>`;
     const tot = k => { const c = sum(R.rows, k, 0); return `<tr><td colspan="6" class="btH">${k === "a" ? "⭐" : "⭐⭐"} ${c.n} calls · ${(c.n / D.length).toFixed(1)} a day</td></tr>` + RULES.map((name, i) => { const o = sum(R.rows, k, i);
-      return `<tr><td class="btN">${name}</td><td class="fOk">${o.w}</td><td class="fNo">${o.l}</td><td class="${cls(o.r)}">${sg(o.r)}</td><td class="${cls(o.pl)}">${rs(o)}</td><td class="${cls(o.pl)}">${o.np ? inr(o.pl / o.np) : "NOT FOUND"}</td></tr>`; }).join(""); };
+      return `<tr><td class="btN">${name}${i === (k === "a" ? 2 : 0) ? " ✓" : ""}</td><td class="fOk">${o.w}</td><td class="fNo">${o.l}</td><td class="${cls(o.r)}">${sg(o.r)}</td><td class="${cls(o.pl)}">${rs(o)}</td><td class="${cls(o.pl)}">${o.np ? inr(o.pl / o.np) : "NOT FOUND"}</td></tr>`; }).join(""); };
     const th = "<th>Calls</th><th>Profit</th><th>Loss</th><th>R</th><th>₹ 1 lot</th>";
     const tbl = k => `<div class="fSub">${k === "a" ? "⭐ T1 1:1 · T2 1:2" : "⭐⭐ T1 1:2 · T2 1:3"} · ${RULES[q]}</div><div class="fChainWrap btT"><table class="fChain lStat"><thead><tr><th>Day</th>${th}${hasLog ? "<th>Real Log</th>" : ""}</tr></thead><tbody>${D.map(d => { const L = R.log[d], i = k === "a" ? 0 : 2;
       return `<tr><td>${dt(d)}</td>${cell(sum(by(d), k, q))}${hasLog ? `<td>${L && L[i] ? `${L[i]} · ${sg(L[i + 1])}R` : "-"}</td>` : ""}</tr>`; }).join("")}</tbody></table></div>`;
@@ -333,7 +333,7 @@
       <div class="fTabs btV">${["Total", "⭐ Days", "⭐⭐ Days", "Calls"].map((x, i) => `<button type="button" data-act="btview${i}" class="${i === S.view ? "on" : ""}">${x}</button>`).join("")}</div>
       ${S.view ? `<div class="fTabs">${RULES.map((x, i) => `<button type="button" data-act="btrule${i}" class="${i === q ? "on" : ""}">${x}</button>`).join("")}</div>` : ""}
       ${S.view === 1 ? tbl("a") : S.view === 2 ? tbl("b") : S.view === 3 ? list || "<small>-</small>" : `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Profit</th><th>Loss</th><th>R</th><th>₹ 1 lot</th><th>₹ / call</th></tr></thead><tbody>${tot("a")}${tot("b")}</tbody></table></div>
-      <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}.</small><br>`}
+      <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}. ✓ = the rule of the calls now.</small><br>`}
       <small>Not checked: bid–ask, ${R.real ? "" : "IV cost, "}index calls, charges. SL and target in one ${R.real ? "minute" : "candle"} = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
   }
   window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, run, dhan, load, stop() { S.stop = true; }, busy: () => !!S.busy, _test: { runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };

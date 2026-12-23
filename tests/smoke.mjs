@@ -198,9 +198,14 @@ const NATIVE_MOCK = (today) => {
     o.path = []; T.logSave(mk()); for (const v of [125, 141, 161]) { px(v); o.path.push(st()); }
     T.logSave(mk()); px(125); px(79); o.path.push(st()); T.logSave(mk()); px(79); o.path.push(st());
     T.logSave(mk()); px(161);
+    // the rule from 23-Dec-2026 evening: one exit at 1:2, SL stays - T1 touched and back to SL is a loss
+    const mb = () => mk().map(e => Object.assign(e, { bk: 1 })); o.bk = [];
+    for (const P of [[125, 79], [125, 141], [79], [125, 110]]) { T.logSave(mb()); P.forEach(px); o.bk.push(st()); }
+    T.logSave(mb()); px(141); o.bs = [T.sumRows(day)[0].pl, T.sumRows(day, true)[0].pl]; o.url1 = (await T.sumJpg(day, T.sumRows(day))).url; T.logSave(mk()); px(161);
     const r1 = T.sumRows(day), r2 = T.sumRows(day, true); o.sum = [r1.length, r1[0].pl, r2.length, r2[0].pl]; o.url = (await T.sumJpg(day, r2, true)).url;
     T.logSave(keep); return o; });
-  const dsWant = { med: [25, null], two: [[true, 140, 160], [false, 140, 160], [false, 140, 160]], path: ["ACTIVE · T1: / ACTIVE:", "T2:2 / ACTIVE · T1:", "T2:2 / T2:3", "T1:1 / SL:-1", "SL:-1 / SL:-1"], sum: [1, 400, 1, 600] };
+  const dsWant = { med: [25, null], two: [[true, 140, 160], [false, 140, 160], [false, 140, 160]], path: ["ACTIVE · T1: / ACTIVE:", "T2:2 / ACTIVE · T1:", "T2:2 / T2:3", "T1:1 / SL:-1", "SL:-1 / SL:-1"], bk: ["SL:-1 / SL:-1", "T2:2 / T1:2", "SL:-1 / SL:-1", "ACTIVE: / ACTIVE:"], bs: [400, 400], sum: [1, 400, 1, 600] };
+  if (process.env.SUM_OUT) fs.writeFileSync(process.env.SUM_OUT + "1.jpg", Buffer.from(ds.url1.split(",")[1], "base64")); delete ds.url1;
   if (process.env.SUM_OUT) fs.writeFileSync(process.env.SUM_OUT + "2.jpg", Buffer.from(ds.url.split(",")[1], "base64")); delete ds.url;
   if (JSON.stringify(ds) !== JSON.stringify(dsWant)) fails.push("B: ⭐⭐ calls " + JSON.stringify(ds));
   // 23-Dec-2026: 🕰️ Backtest (js/fno-bt.js), started with its own button: made-up candles; later candles must not change earlier calls

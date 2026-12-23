@@ -71,7 +71,7 @@
     { const S = SC.fno; if (S.at && S.at >= ((P.fno && P.fno.at) || 0)) P.fno = relayPack(S); }
     try { localStorage.setItem(RELAY_KEY, JSON.stringify(P)); } catch (e) {}
     // ag = ⭐ Pick call, ag2 = ⭐⭐ call (23-Dec-2026): Moltrix Edge posts only those
-    const withAg = L => L.map(e => Object.assign({}, e, { ag: !!e.pk && !e.ds, ag2: !!e.ds }));
+    const withAg = L => L.map(e => Object.assign({}, e, { ag: !!e.pk && !e.ds, ag2: !!e.ds }, e.bk ? { t1: tgt(e), t2: tgt(e) } : null));   // bk: the one price to book at
     let sum = null; try { sum = JSON.parse(localStorage.getItem("callSumMeta") || "null"); } catch (e) {}
     let holidays = null; try { holidays = await nseHolidays(); } catch (e) {}
     const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: withAg(logLoad()) }, sum, holidays, ...Object.fromEntries([["bt", "fnoBt"], ["btd", "fnoBtD"]].map(([k, n]) => { try { return [k, JSON.parse(localStorage.getItem(n) || "null")]; } catch (e) { return [k, null]; } })) });
@@ -477,7 +477,7 @@
         <div class="fTile"><small>India VIX</small><b>${state.vix === null ? NF : state.vix.toFixed(2)}</b></div>
       </div>
       <div class="fBox"><div class="fHead">🎯 Signal <i class="${sigCls(s.signal)}">${esc(s.signal)}</i></div>
-        ${s.sl ? `<div class="fLv"><span>${esc(s.strike + " " + s.type)}</span><span>Entry ${f2(s.prem)}</span><span class="fNo">SL ${f2(s.sl)}</span><span class="fOk">T1 ${f2(s.t1)}</span><span class="fOk">T2 ${f2(s.t2)}</span></div>` : ""}
+        ${s.sl ? `<div class="fLv"><span>${esc(s.strike + " " + s.type)}</span><span>Entry ${f2(s.prem)}</span><span class="fNo">SL ${f2(s.sl)}</span><span class="fOk">Book at ${f2(s.t2)} (1:2)</span></div>` : ""}
         <div class="fTwo"><div><div class="fSub">BUY CE ${s.ce.pass}/${s.ce.chk.length}</div><ul class="fChk">${chkList(s.ce)}</ul></div>
         <div><div class="fSub">BUY PE ${s.pe.pass}/${s.pe.chk.length}</div><ul class="fChk">${chkList(s.pe)}</ul></div></div></div>
       <div class="fBox"><div class="fHead">⚡ Expiry-day gamma ${g.isExp ? `<i class="${g.hits && g.hits.length ? "fSell" : "fNone"}">${g.hits && g.hits.length ? "ALERT" : "watching"}</i>` : ""}</div>
@@ -515,7 +515,7 @@
   }
   function rulesText() {
     const c = FNO_CFG;
-    return `BUY CE: 5-min EMA9 > EMA21 and price above EMA21; price above VWAP (stocks) or up in the last 15 min (indices); PCR ≥ ${c.PCR_BULL}; ATM ± ${c.NEAR_STEPS} put writing more than call writing; ≥ ${c.ROOM_PCT} % room to the biggest CE OI strike; ${c.SIG_WINDOW[0]}–${c.SIG_WINDOW[1]}. BUY PE: the mirror (PCR ≤ ${c.PCR_BEAR}). ATM option; SL −${c.SL_PCT} %, T1 +${c.T1_PCT} %, T2 +${c.T2_PCT} % of the premium. ` +
+    return `BUY CE: 5-min EMA9 > EMA21 and price above EMA21; price above VWAP (stocks) or up in the last 15 min (indices); PCR ≥ ${c.PCR_BULL}; ATM ± ${c.NEAR_STEPS} put writing more than call writing; ≥ ${c.ROOM_PCT} % room to the biggest CE OI strike; ${c.SIG_WINDOW[0]}–${c.SIG_WINDOW[1]}. BUY PE: the mirror (PCR ≤ ${c.PCR_BEAR}). ATM option; SL −${c.SL_PCT} %, book at +${c.T2_PCT} % of the premium. ` +
       `Gamma alert: expiry day after ${c.GAMMA_FROM}, an ATM ± 2 premium up ≥ ${c.GAMMA_JUMP_PCT} % within ${c.GAMMA_WIN_MIN} min (on this screen; with 🔔 Background watch ON the app also watches all 4 indices on their own expiry day, 11:00–15:30, with the screen off - a notification shows while it runs). ` +
       `Option selling: sell the biggest-OI CE above / PE below the price, hedge ${c.SELL_HEDGE_STEPS} strikes further; VIX ≤ ${c.SELL_VIX_MAX}, PCR ${c.SELL_PCR[0]}–${c.SELL_PCR[1]}, ≤ ${c.SELL_MAX_DTE} days to expiry. ` +
       `Data: NSE (on this phone) and Yahoo 5-min candles; delay NOT FOUND. Rules are a checklist, not a prediction; not investment advice.`;
@@ -555,11 +555,15 @@
     if (!e.entry || !e.sl || e.entry === e.sl) return;
     const L = logLoad(), day = istDate(new Date(e.t * 1000)), key = `${day}|opt|${e.sym}|${e.strike}${e.type}${e.src === "chain" ? "|chain" : ""}${e.ds ? "|2" : ""}`;
     if (L.some(x => x.key === key)) return;          // one call per option strike per day (a ⭐⭐ call is kept beside its ⭐ call, with its own targets)
-    L.push(Object.assign({ key, day, status: "ACTIVE", at: Date.now() }, e));
+    L.push(Object.assign({ key, day, status: "ACTIVE", at: Date.now(), bk: 1 }, e));
     logSave(L);
   }
   const dayOver = day => { const m = MK.in, d = mDate(m); return day < d || (day === d && mHM(m) >= m.close); };
   const OPT_SQ = "15:15";
+  // 23-Dec-2026 (user, after the backtest): one clear exit for every call (bk: 1) - ⭐ and other calls: everything booked at T2; ⭐⭐: at its
+  // T1; the SL stays where it is until then. Before (no bk) a call that touched T1 and fell to SL was counted as T1, and one that
+  // went on as T2 - nobody can have both. T1 of a ⭐ call is only remembered (t1hit, for the study), no message.
+  const tgt = e => e.ds ? e.t1 : e.t2, TGT_R = 2;   // both are 1:2 (⭐ T2 = 2R, ⭐⭐ T1 = 2R)
   const rOf = (e, n) => e.ds ? n + 1 : n;   // profit in R at T1 (n = 1) / T2 (n = 2)
   function logWatchOptions(sym, ch) {
     const L = logLoad(); let changed = false;
@@ -568,6 +572,13 @@
       const row = ch.rows.find(r => r.k === e.strike), lp = row ? ltp(e.type === "CE" ? row.ce : row.pe) : null;
       if (lp === null || !marketOpen()) return;
       e.seen = (e.seen || 0) + 1; e.lastP = lp; e.seenAt = Date.now(); changed = true;
+      if (e.bk) {
+        const end = (status, x) => Object.assign(e, { status, r: x, final: true, endAt: istHM() });
+        if (lp <= e.sl) end("SL", -1);
+        else if (lp >= tgt(e)) { e.t1hit = true; end(e.ds ? "T1" : "T2", TGT_R); }
+        else { if (lp >= e.t1) e.t1hit = true; if (istHM() >= OPT_SQ) end("SQ OFF", Math.round((lp - e.entry) / (e.entry - e.sl) * 100) / 100); }
+        return;
+      }
       if (lp <= e.sl) { Object.assign(e, e.t1hit ? { status: "T1", r: rOf(e, 1) } : { status: "SL", r: -1 }, { final: true, endAt: istHM() }); }
       else if (lp >= e.t2) Object.assign(e, { status: "T2", r: rOf(e, 2), final: true, endAt: istHM() });
       else if (lp >= e.t1) { e.t1hit = true; e.status = "ACTIVE · T1"; }
@@ -581,7 +592,7 @@
     const L = logLoad(); let changed = false;
     L.filter(e => e.kind === "opt" && !e.final && dayOver(e.day)).forEach(e => {
       changed = true; e.final = true;
-      if (e.t1hit) Object.assign(e, { status: "T1", r: rOf(e, 1) });
+      if (e.t1hit && !e.bk) Object.assign(e, { status: "T1", r: rOf(e, 1) });
       else if (e.seen > 1 && e.lastP != null) Object.assign(e, { status: "SQ OFF", r: Math.round((e.lastP - e.entry) / (e.entry - e.sl) * 100) / 100 });
       else Object.assign(e, { status: "NOT WATCHED", r: null });
     });
@@ -624,21 +635,21 @@
     return { n, signals: list.length, t1: n ? t1 / n * 100 : null, t2: n ? c("T2") / n * 100 : null, sl: n ? c("SL") / n * 100 : null, sq: n ? c("SQ OFF") / n * 100 : null,
       avgR: n ? r / n : null, exp: list.filter(e => e.status === "EXPIRED").length };
   }
-  const LOG_PARTS = [["📋 Option chain · BUY CE / PE", e => e.src !== "scr"], ["🔎 Screener · BUY CE / PE", e => e.src === "scr" && !e.ds], ["⭐ calls · T1 1:1 · T2 1:2", e => !!e.pk && !e.ds], ["⭐⭐ calls · T1 1:2 · T2 1:3", e => !!e.ds]];
+  const LOG_PARTS = [["📋 Option chain · BUY CE / PE", e => e.src !== "scr"], ["🔎 Screener · BUY CE / PE", e => e.src === "scr" && !e.ds], ["⭐ calls · book at T2 (1:2)", e => !!e.pk && !e.ds], ["⭐⭐ calls · book at T1 (1:2)", e => !!e.ds]];
   function renderLog() {
     const v = LV.view; if (!v || v.classList.contains("hidden")) return;
     const L = logLoad().slice().reverse(), today = istDate(), wk = istDate(new Date(Date.now() - 6 * 86400000));
     const pct = x => x === null ? "-" : x.toFixed(0) + " %";
-    const row = (name, list) => { const s = stats(list); return `<tr><td>${name}</td><td>${s.signals}</td><td>${s.n}</td><td class="fOk">${pct(s.t1)}</td><td class="fOk">${pct(s.t2)}</td><td class="fNo">${pct(s.sl)}</td><td>${s.avgR === null ? "-" : (s.avgR >= 0 ? "+" : "") + s.avgR.toFixed(2)}</td></tr>`; };
+    const row = (name, list) => { const s = stats(list); return `<tr><td>${name}</td><td>${s.signals}</td><td>${s.n}</td><td class="fOk">${pct(s.t1)}</td><td class="fNo">${pct(s.sl)}</td><td>${pct(s.sq)}</td><td>${s.avgR === null ? "-" : (s.avgR >= 0 ? "+" : "") + s.avgR.toFixed(2)}</td></tr>`; };
     const part = ([title, f]) => {
       const K = L.filter(f);
-      return `<div class="fBox"><div class="fHead">${title}</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Calls</th><th>Closed</th><th>T1+</th><th>T2</th><th>SL</th><th>Avg R</th></tr></thead><tbody>
-        ${row("Today", K.filter(e => e.day === today))}${row("7 days", K.filter(e => e.day >= wk))}${row("All", K)}</tbody></table></div></div>`;
+      return `<div class="fBox"><div class="fHead">${title}</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Calls</th><th>Closed</th><th>Target</th><th>SL</th><th>15:15</th><th>Avg R</th></tr></thead><tbody>
+        ${row("Today", K.filter(e => e.day === today))}${row("7 days", K.filter(e => e.day >= wk))}${row("All", K)}${row("New rule", K.filter(e => e.bk))}</tbody></table></div></div>`;
     };
     const cls = st => /T2|T1/.test(st) ? "fBuy" : st === "SL" ? "fSell" : /ACTIVE|PENDING/.test(st) ? "fWatch" : "fNone";
     const item = e => `<div class="lRow"><b>${esc(e.sym)} ${esc(e.strike)} ${esc(e.type)}${e.ds ? DS_BADGE : e.pk ? PK_BADGE : ""}</b><small>${esc(e.day.slice(5).split("-").reverse().join("-"))} ${esc(istHM(new Date(e.t * 1000)))}</small>
-      <span>${f2(e.entry)} · <span class="fNo">${f2(e.sl)}</span> · <span class="fOk">${f2(e.t1)} / ${f2(e.t2)}</span></span>
-      <i class="${cls(e.status)}">${esc(e.status)}${e.r != null && /^(SL|T1|T2|SQ OFF)$/.test(e.status) ? ` ${e.r >= 0 ? "+" : ""}${e.r}R` : ""}</i></div>`;
+      <span>${f2(e.entry)} · <span class="fNo">${f2(e.sl)}</span> · <span class="fOk">${e.bk ? f2(tgt(e)) : f2(e.t1) + " / " + f2(e.t2)}</span></span>
+      <i class="${cls(e.status)}">${esc(e.bk && /^T[12]$/.test(e.status) ? "TARGET" : e.status)}${e.r != null && /^(SL|T1|T2|SQ OFF)$/.test(e.status) ? ` ${e.r >= 0 ? "+" : ""}${e.r}R` : ""}</i></div>`;
     const rm = relayMode(), lb = rm ? relay.busy : LV.busy, bt = window.mzFnoBt, bd = rm ? relay.data || {} : null;
     // 23-Dec-2026 (user): the Log is a page of tiles, each opens its own part (all in one page was too long): key: [name, line on the tile, what it opens]
     const days = K => { const m = new Map(); K.slice(0, 200).forEach(e => { if (!m.has(e.day)) m.set(e.day, []); m.get(e.day).push(e); });
@@ -667,7 +678,7 @@
     const pct = x => x === null ? "-" : x.toFixed(0) + " %";
     const row = (name, list) => { const s = stats(list), few = s.n < STUDY_MIN;
       return `<tr${few ? ' style="opacity:.55"' : ""}><td>${esc(name)}</td><td>${s.n}</td><td class="fOk">${pct(s.t1)}</td><td class="fNo">${pct(s.sl)}</td><td>${s.avgR === null ? "-" : (s.avgR >= 0 ? "+" : "") + s.avgR.toFixed(2)}</td></tr>`; };
-    const table = (title, rows) => rows.length ? `<div class="fSub">${title}</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Closed</th><th>T1+</th><th>SL</th><th>Avg R</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>` : "";
+    const table = (title, rows) => rows.length ? `<div class="fSub">${title}</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Closed</th><th>Target</th><th>SL</th><th>Avg R</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>` : "";
     const groups = (key) => { const m = new Map(); done.forEach(e => { const k = key(e); if (k === undefined || k === null) return; if (!m.has(k)) m.set(k, []); m.get(k).push(e); }); return [...m.entries()]; };
     const out = [];
     out.push(table("All", [row("All closed calls", done)]));
@@ -677,7 +688,7 @@
       out.push(table("⭐ Pick (rules of 18-Dec-2026)", [row("⭐ Pick", pkL.filter(e => e.pk)), row("Not ⭐ Pick", pkL.filter(e => !e.pk))]));
       // 23-Dec-2026: ⭐⭐ against the ⭐ calls of the same days - does taking out the low-volatility shares help, and do the farther targets pay?
       const dsL = closed.filter(e => e.ds), pkS = pkL.filter(e => e.pk && !e.idx && e.hv > 0 && e.hvm > 0);
-      if (dsL.length || pkS.length) out.push(table("⭐⭐ (rules of 23-Dec-2026)", [row("⭐⭐ (T1 1:2)", dsL), row("⭐ same shares (T1 1:1)", pkS.filter(e => e.hv >= e.hvm)), row("⭐ low volatility", pkS.filter(e => e.hv < e.hvm))]));
+      if (dsL.length || pkS.length) out.push(table("⭐⭐ (rules of 23-Dec-2026)", [row("⭐⭐", dsL), row("⭐ same shares", pkS.filter(e => e.hv >= e.hvm)), row("⭐ low volatility", pkS.filter(e => e.hv < e.hvm))]));
       const pg = key => { const m = new Map(); pkL.forEach(e => { const k = key(e); if (k == null) return; if (!m.has(k)) m.set(k, []); m.get(k).push(e); }); return [...m.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1); };
       out.push(table("Theta at the call (% of premium a day)", pg(e => e.thp == null ? null : e.thp < 2 ? "a < 2 %" : e.thp < 3.5 ? "b 2–3.5 %" : e.thp < 5 ? "c 3.5–5 %" : "d ≥ 5 %").map(([k, l]) => row(k.slice(2), l))));
       out.push(table("IV / HV 20 at the call", pg(e => e.iv == null || !e.hv ? null : e.iv / e.hv < 0.9 ? "a < 0.9×" : e.iv / e.hv < 1.1 ? "b 0.9–1.1×" : e.iv / e.hv < 1.3 ? "c 1.1–1.3×" : "d ≥ 1.3×").map(([k, l]) => row(k.slice(2), l))));
@@ -694,10 +705,10 @@
       if (!n.length) return; const nm = CK_NAME[k] || k; ckRows.push(row(nm + " ✓", y), row(nm + " ✗", n)); });
     out.push(table("Each check (✓ / ✗ at the call)", ckRows));
     out.push(table("Days to expiry", groups(e => e.dte == null ? null : e.dte <= 2 ? "0–2" : e.dte <= 7 ? "3–7" : e.dte <= 15 ? "8–15" : "> 15").map(([k, l]) => row(k, l))));
-    return `<div class="fBox">${head}${out.join("")}<small>Greyed rows: fewer than ${STUDY_MIN} closed calls - too few to judge. T1+ = T1 or T2 reached; Avg R = average profit / risk. Only calls made from 03-Dec-2026 (new rules) are counted.</small></div>`;
+    return `<div class="fBox">${head}${out.join("")}<small>Greyed rows: fewer than ${STUDY_MIN} closed calls - too few to judge. Target = booked in profit (before 24-Dec-2026: T1 or T2 reached); Avg R = average profit / risk. Only calls made from 03-Dec-2026 (new rules) are counted.</small></div>`;
   }
   function logRules() {
-    const end = `T1+ = T1 or T2 reached. R = profit / risk (SL −1R; ⭐ and other calls T1 +1R, T2 +2R; ⭐⭐ calls T1 +2R, T2 +3R). Before brokerage and tax. Saved on this device (included in Backup & Restore).`;
+    const end = `One exit for every call: everything booked at 1:2 (⭐ and other calls = T2, ⭐⭐ = its T1), the SL stays till then, 15:15 square-off. Calls before 24-Dec-2026 were counted the old way (T1 or T2, whichever came last) - "New rule" leaves them out. R = profit / risk. Before brokerage and tax. Saved on this device (included in Backup & Restore).`;
     return `Option calls only: every Option chain BUY CE / PE and every F&O Screener BUY CE / PE is saved once per day per strike. ` +
       `NSE gives no premium candles here, so the premium is checked each time its option chain is read (this F&O screen, a Screener scan, ⟳ Update results, the background scan); SL / T1 / T2 are judged on those readings only. Calls not seen again are NOT WATCHED and not counted. Each scan reads again every open call of the day, the ones read longest ago first. ⭐⭐ calls are kept beside their ⭐ call with their own targets and result. ` + end;
   }
@@ -778,12 +789,13 @@
     const dd = day.split("-").reverse().join("-");
     if (logo) { const lw = 500, lh = lw * 335 / 747.1; g.drawImage(logo, PAD - 6, 128 - lh / 2, lw, lh); }
     txt("Moltrix Edge", W - PAD, 92, 44, "#ffffff", "700", "right");
-    txt(two ? "⭐⭐ Double star · T1 1:2" : "⭐ Single star · T1 1:1", W - PAD, 138, 28, "#ff9a4d", "700", "right");
+    const nw = rows.some(x => x.e.bk);
+    txt((two ? "⭐⭐ Double star" : "⭐ Single star") + (nw ? " · Target 1:2" : two ? " · T1 1:2" : " · T1 1:1"), W - PAD, 138, 28, "#ff9a4d", "700", "right");
     txt("Day-end summary", W - PAD, 186, 26, "#b9c7dc", "400", "right");
     txt(dd + " · 1 lot each", W - PAD, 224, 26, "#b9c7dc", "400", "right");
     // columns: x = right edge for numbers (left for the first two)
     const C = [{ h: "#", x: PAD, al: "left" }, { h: "Option", x: PAD + 44, al: "left" }, { h: "Buy", x: 470, al: "right" },
-      { h: "SL", x: 575, al: "right" }, { h: "T1 / T2", x: 690, al: "right" }, { h: "Lot", x: 770, al: "right" }, { h: "Amount", x: 905, al: "right" }, { h: "P / L", x: W - PAD, al: "right" }];
+      { h: "SL", x: 575, al: "right" }, { h: nw ? "Target" : "T1 / T2", x: 690, al: "right" }, { h: "Lot", x: 770, al: "right" }, { h: "Amount", x: 905, al: "right" }, { h: "P / L", x: W - PAD, al: "right" }];
     g.fillStyle = "#1d3150"; g.fillRect(0, TOP - 20, W, 56);
     C.forEach(k => txt(k.h, k.x, TOP + 17, 24, "#9fb3cf", "700", k.al));
     let y = TOP + 56, tAmt = 0, tPl = 0, win = 0, loss = 0, none = 0, unk = 0;
@@ -796,9 +808,9 @@
       txt(`exp ${e.exp || NF} · ${istHM(new Date(e.t * 1000))}`, C[1].x, y2, 21, "#8fd19e");
       txt(inr(e.entry), C[2].x, y1, 25, "#ffffff", "400", "right");
       txt(inr(e.sl), C[3].x, y1, 25, "#ff8a8a", "400", "right");
-      txt(inr(e.t1), C[4].x, y1, 23, "#8fd19e", "400", "right"); txt(inr(e.t2), C[4].x, y2, 21, "#8fd19e", "400", "right");
+      if (e.bk) txt(inr(tgt(e)), C[4].x, y1, 25, "#8fd19e", "400", "right"); else txt(inr(e.t1), C[4].x, y1, 23, "#8fd19e", "400", "right"); if (!e.bk) txt(inr(e.t2), C[4].x, y2, 21, "#8fd19e", "400", "right");
       const nf = (x, col) => { txt("NOT", x, y1 - 4, 18, col || "#b9c7dc", "700", "right"); txt("FOUND", x, y1 + 18, 18, col || "#b9c7dc", "700", "right"); };   // narrow columns
-      const res = { T2: "T2 hit", T1: "T1 hit", SL: "SL hit", "SQ OFF": "Square-off", EXPIRED: "No entry", "NOT WATCHED": "Not watched" }[e.status] || String(e.status || NF);
+      const res = e.bk && /^T[12]$/.test(e.status) ? "Target hit" : { T2: "T2 hit", T1: "T1 hit", SL: "SL hit", "SQ OFF": "Square-off", EXPIRED: "No entry", "NOT WATCHED": "Not watched" }[e.status] || String(e.status || NF);
       const last = C[C.length - 1].x, v = r.pl;
       if (r.lot) txt(r.lot, C[5].x, y1, 25, "#ffffff", "400", "right"); else nf(C[5].x);
       if (r.amt != null) txt(inr(r.amt), C[6].x, y1, 25, "#ffffff", "400", "right"); else if (r.traded) nf(C[6].x); else txt("-", C[6].x, y1, 25, "#ffffff", "400", "right");
@@ -1152,7 +1164,7 @@
     return out;
   }
   const PK_BADGE = ' <b class="fOk agB" title="⭐ Pick">⭐</b>';
-  const DS_BADGE = ' <b class="fOk agB" title="⭐⭐ T1 1:2">⭐⭐</b>';
+  const DS_BADGE = ' <b class="fOk agB" title="⭐⭐">⭐⭐</b>';
   const callName = r => "BUY " + (r.q.side === -1 ? "PE" : "CE");
   // a phone notification for every NEW ⭐ Pick call - once per stock per day; every call still goes in the Log
   function scrNotify(S, calls) {
@@ -1165,7 +1177,7 @@
     if (!fresh.length) return;
     fresh.forEach(x => seen.syms.push(x.q.symbol));
     try { localStorage.setItem(key, JSON.stringify(seen)); } catch (e) {}
-    const one = x => `${x.q.symbol} ${x.opt.k} ${x.opt.type} · ${f2(x.opt.p)} · SL ${f2(x.opt.sl)} · ${x.isTwo ? "⭐ " : ""}T1 ${f2(x.opt.t1)} · T2 ${f2(x.opt.t2)}${x.isTwo ? ` · ⭐⭐ T1 ${f2(x.two.t1)} · T2 ${f2(x.two.t2)}` : ""}`;
+    const one = x => `${x.q.symbol} ${x.opt.k} ${x.opt.type} · ${f2(x.opt.p)} · SL ${f2(x.opt.sl)} · Book at ${f2(x.opt.t2)}${x.isTwo ? " · ⭐⭐" : ""}`;
     try { MoltrixApp.notify(fresh.length === 1 ? `📋 BUY ${fresh[0].q.symbol} ${fresh[0].opt.k} ${fresh[0].opt.type} (${fresh[0].isTwo ? "⭐⭐" : "⭐ Pick"})` : `📋 ${fresh.length} new F&O calls`, fresh.slice(0, 6).map(one).join("\n")); } catch (e) {}
   }
   // the Market home-screen widget (Android app): PCR / signal / expiry of the indices + the last F&O Screener calls
@@ -1306,7 +1318,7 @@
       const tagCls = a.go ? (dn ? "fSell" : "fBuy") : "fWatch";
       let lv = "";
       if (a.go) lv = !o ? `<div class="sMiss">${S.busy ? "Option loading…" : ""}</div>` : o.err ? `<div class="sMiss">${esc(o.err)}</div>`
-          : `<div class="fLv sCe"><span>${o.k} ${o.type} · ${esc(o.exp)}</span><span>${f2(o.p)}</span><span class="fNo">SL ${f2(o.sl)}</span><span class="fOk">T1 ${f2(o.t1)}</span><span class="fOk">T2 ${f2(o.t2)}</span></div>` +
+          : `<div class="fLv sCe"><span>${o.k} ${o.type} · ${esc(o.exp)}</span><span>${f2(o.p)}</span><span class="fNo">SL ${f2(o.sl)}</span><span class="fOk">Book at ${f2(o.t2)} (1:2)</span></div>` +
             `<div class="sMiss">Δ ${o.dl == null ? NF : o.dl.toFixed(2)} · Γ ${o.gm == null ? NF : o.gm.toFixed(4)} · Θ ${o.th == null ? NF : o.th.toFixed(2) + " (" + o.thp.toFixed(1) + " %/day)"} · IV ${o.iv == null ? NF : o.iv.toFixed(1)} · HV ${a.hv == null ? NF : a.hv.toFixed(1)}` +
             `${o.lv === "greeks" ? "" : " · SL fixed −" + FNO_CFG.SL_PCT + " %"}${o.thFrom ? ` · ${esc(o.thFrom.exp)} skipped (Θ ${o.thFrom.thp.toFixed(1)} %/day)` : ""}</div>` +
             (r.pick ? `<div class="sChips">${r.pick.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${PK_SHORT[x.k]}</span>`).join("")}</div>` : "");
@@ -1315,7 +1327,7 @@
         <div class="sChips">${chips}</div>${lv}${a.go && r.two ? twoHtml(r) : ""}
         ${a.miss ? `<div class="sMiss">missing: ${esc(a.miss.join(", "))}</div>` : ""}</div>`;
     };
-    const twoHtml = r => r.isTwo ? `<div class="fLv sCe"><span>⭐⭐ HV ${r.two.hv.toFixed(1)} ≥ ${r.two.med.toFixed(1)}</span><span class="fOk">T1 ${f2(r.two.t1)}</span><span class="fOk">T2 ${f2(r.two.t2)}</span></div>`
+    const twoHtml = r => r.isTwo ? `<div class="fLv sCe"><span>⭐⭐ HV ${r.two.hv.toFixed(1)} ≥ ${r.two.med.toFixed(1)}</span><span class="fOk">Book at ${f2(r.two.t1)} (1:2)</span></div>`
       : `<div class="sMiss">⭐⭐ ✗ ${r.two.ok ? "not at the first call" : "low volatility"}: HV ${r.two.hv == null ? NF : r.two.hv.toFixed(1)} · middle ${r.two.med == null ? NF : r.two.med.toFixed(1)}</div>`;
     // 18-Dec-2026: the 4 indices on top of the F&O Screener
     const chipsOf = P => P ? `<div class="sChips">${P.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${PK_SHORT[x.k]}</span>`).join("")}</div>` : "";
@@ -1326,7 +1338,7 @@
       const a = r.a, o = r.opt, go = a.go === "now", tagCls = go ? (r.q.side === -1 ? "fSell" : "fBuy") : /WATCH/.test(a.signal) ? "fWatch" : "fNone";
       const chips = a.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${esc(x.name.split(/[\s(]/)[0])}</span>`).join("");
       const lv = !go ? "" : !o ? `<div class="sMiss">${S.busy ? "Option loading…" : ""}</div>` : o.err ? `<div class="sMiss">${esc(o.err)}</div>` : !o.p ? `<div class="sMiss">premium ${NF}</div>`
-        : `<div class="fLv sCe"><span>${o.k} ${o.type} · ${esc(o.exp)}</span><span>${f2(o.p)}</span><span class="fNo">SL ${f2(o.sl)}</span><span class="fOk">T1 ${f2(o.t1)}</span><span class="fOk">T2 ${f2(o.t2)}</span></div>` + gkLine(o, a.hv) + chipsOf(r.pick);
+        : `<div class="fLv sCe"><span>${o.k} ${o.type} · ${esc(o.exp)}</span><span>${f2(o.p)}</span><span class="fNo">SL ${f2(o.sl)}</span><span class="fOk">Book at ${f2(o.t2)} (1:2)</span></div>` + gkLine(o, a.hv) + chipsOf(r.pick);
       return `<div class="sCard" data-scrsym="${esc(r.q.symbol)}"><div class="sTop"><b>${esc(r.q.symbol)}</b><span>${r.q.lp == null ? NF : r.q.lp.toFixed(2)} <small>${esc(r.exp || "")}</small></span>
           <i class="${tagCls}">${esc(a.signal)} · ${a.score}/${a.of}${r.isPick ? PK_BADGE : ""}</i></div><div class="sChips">${chips}</div>${lv}</div>`;
     };
@@ -1343,7 +1355,7 @@
       `Call = ≥ ${c.SIGNAL_SCORE}/10 with the 3 musts (RSI not above ${c.RSI_MAX} / not below ${c.RSI_MIN}), ${c.WINDOW[0]}–${c.WINDOW[1]}; WATCH = 4–5. ` +
       `F&O calls only: up side = BUY CE, down side = BUY PE - the ATM option of the nearest expiry (the next one when it expires today or tomorrow, or when its theta eats more than ${PICK.THETA_MAX_PCT} % of the premium a day), entry = its last price. ` +
           `Greeks (Δ delta, Γ gamma, Θ theta a day): Black-Scholes on NSE's IV of that strike, interest ${(RISK_FREE * 100).toFixed(2)} % (RBI repo rate, 04-Dec-2026), no dividend; HV 20 = the share's own yearly volatility from its last 20 days. ` +
-          `SL = the share's SL (${c.ATR_MULT} × ATR below / above the entry) turned into premium with delta + gamma, kept between −${PICK.SL_MIN} % and −${PICK.SL_MAX} %; T1 / T2 = 1R / 2R (fixed SL −${FNO_CFG.SL_PCT} % only when NSE gives no IV). Options are read for the first ${C.optTop} calls. Tap a call for its option chain. ` +
+          `SL = the share's SL (${c.ATR_MULT} × ATR below / above the entry) turned into premium with delta + gamma, kept between −${PICK.SL_MIN} % and −${PICK.SL_MAX} %; book everything at 1:2, SL stays till then (fixed SL −${FNO_CFG.SL_PCT} % only when NSE gives no IV). Options are read for the first ${C.optTop} calls. Tap a call for its option chain. ` +
           `Indices (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY) are checked in every scan too: the Option chain checklist all ✓ = BUY CE / PE on the ATM option (expiry and theta rule as above); the index's SL = spot ∓ ${c.ATR_MULT} × ATR(14) of 15-min candles. ` +
           `⭐ Pick (no daily limit): shares = signal ${AG.FNO_FROM}–${AG.FNO_TO} with RSI ✓ + score ≥ ${PICK.SCORE_MIN}/10 + no resistance / support before the share's T1 + theta ≤ ${PICK.THETA_MAX_PCT} % a day + IV ≤ ${PICK.IV_HV_MAX}× HV 20 + bid–ask ≤ ${PICK.SPREAD_MAX_PCT} % (when NSE gives bid / ask) + SL from the Greeks; indices = time ${AG.FNO_FROM}–${AG.FNO_TO} + checklist all ✓ + the same theta / IV / bid–ask / SL checks. ⭐⭐: the ⭐ shares (no index) without the low-volatility ones - HV 20 at or above the middle HV of all shares checked in that scan; same SL, T1 = 1:2, T2 = 1:3. ⭐ and ⭐⭐ calls get the phone notification and go to Moltrix Edge. These limits are a starting proposal, to be checked in the 📊 Study. ` +
       `Scan again every ${c.RESCAN_MIN} min while this tab is open; with 🔔 Background scan ON the app scans F&O every ${c.RESCAN_MIN} min ${c.WINDOW[0]}–${c.WINDOW[1]} on weekdays with the app closed (skipped when this tab scanned in the last 10 min) and adds the calls to the Log; a phone notification only for a new ⭐ Pick call (once per stock per day). ` +
