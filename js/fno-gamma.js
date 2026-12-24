@@ -11,11 +11,14 @@
     ["BANKNIFTY", "25", 28000, 110000, d => d < "2023-09-04" ? [4] : d < "2025-01-01" ? [3, 4] : d < "2025-09-01" ? [4] : [2]]];
   const OF = ["timestamp", "open", "high", "low", "close", "strike", "spot"], D = {}; let loaded = false, loading = null, have = 0;
   // days on which an index can expire: the weekday (or the session before a holiday); weekly for all till Nov-2024, then only NIFTY, the others monthly
-  function plan(sess, today) {
+  // 24-Dec-2026: the real days from NSE's own files (data/fno-expiries.json); the weekday rule only for days after that list
+  function plan(sess, today, real) {
+    const upto = real && real.days.length ? real.days[real.days.length - 1] : "", R = {}; IX.forEach(([s]) => { R[s] = new Set(real && real.exp[s] || []); });
     const set = new Set(sess), last = sess[sess.length - 1], L = [], seen = new Set();
     IX.forEach(([s, id, lo, hi, wd]) => { for (let d = sess[0]; d <= last; d = add(d, 1)) { if (!wd(d).includes(new Date(d + "T00:00:00Z").getUTCDay())) continue;
       if (s !== "NIFTY" && d > "2024-11-20" && add(d, 7).slice(0, 7) === d.slice(0, 7)) continue;
-      let e = d; for (let n = 0; n < 5 && !set.has(e); n++) e = add(e, -1); if (!set.has(e) || e >= today || seen.has(s + e)) continue; seen.add(s + e); L.push({ s, id, lo, hi, d: e }); } });
+      let e = d; for (let n = 0; n < 5 && !set.has(e); n++) e = add(e, -1); if (!set.has(e) || e >= today || seen.has(s + e)) continue; seen.add(s + e); if (e <= upto) continue; L.push({ s, id, lo, hi, d: e }); }
+      R[s].forEach(e => { if (e >= sess[0] && e < today && set.has(e)) L.push({ s, id, lo, hi, d: e }); }); });
     return L.sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0);
   }
   async function roll(id, d, type, flag, off) {      // one day of a strike kept at a distance from the money, from 12:30
@@ -44,7 +47,9 @@
   const run = () => K.job("g", "errG", async () => {
     K.setPx("5"); S.strict = true; await load(); K.say("Nifty…"); const today = day(Date.now() / 1000), from = add(today, -5 * 365 + 5);
     const N = await K.candles("13", "IDX_I", "INDEX", from, today), sess = [...new Set(Array.from(N[0], t => day(t)))]; if (sess.length < 250) throw new Error("Dhan gave only " + sess.length + " days of Nifty candles");
-    const L = plan(sess, today), todo = L.filter(q => !D[key(q.s, q.d)]); let n = L.length - todo.length, wrong = {}, bad = []; await dbPut("gzplan", L.length); S.gzAll = L.length;
+    const rr = await fetch("data/fno-expiries.json", { cache: "no-cache" }); if (!rr.ok) throw new Error("Expiry days: HTTP " + rr.status); const L = plan(sess, today, await rr.json());
+    { const ok = new Set(L.map(q => key(q.s, q.d))); for (const k of Object.keys(D)) if (!ok.has(k)) { delete D[k]; await dbDel([k]); } }      // days guessed by the earlier version that were no expiry
+    const todo = L.filter(q => !D[key(q.s, q.d)]); let n = L.length - todo.length, wrong = {}, bad = []; await dbPut("gzplan", L.length); S.gzAll = L.length;
     await K.pool(todo, 3, async q => { if (wrong[q.s] >= 3) { n++; return; } const v = await one(q); if (v.none === 2) { wrong[q.s] = (wrong[q.s] || 0) + 1; } await dbPut(key(q.s, q.d), v); D[key(q.s, q.d)] = prep(v); n++;
       // nothing usable on the first 20 days = something is wrong: stop at once, keep nothing
       if (bad) { if (v.K) bad = null; else { bad.push(v.none); if (bad.length >= 20) { const w = [1, 2, 3].map(c => bad.filter(x => x === c).length).join("/"); for (const k of await dbKeys("gz|")) if ((D[k] || {}).none) { delete D[k]; await dbDel([k]); } throw Object.assign(new Error("No expiring option found on 20 days (" + w + ") - send this to Claude"), { fatal: true }); } } } K.say(`Expiry days ${n}/${L.length} · ${q.s} ${q.d.split("-").reverse().join("-")}`); });
@@ -59,7 +64,7 @@
     if (!v || !v.K) return v; const C = [], z = mi(OUT) - 5;
     for (const k in v.K) { const [o, h, l, c] = v.K[k], [type, st] = k.split("|");
       for (let m = mi(FROM); m < z; m++) { if (!(c[m] > 0)) continue; let lo = Infinity, n = 0; for (let j = m - 15; j < m; j++) if (c[j] > 0) { n++; if (c[j] < lo) lo = c[j]; } if (n < 5 || c[m] / lo < 1.3) continue;
-        let b = m + 1; while (b < m + 3 && !(o[b] > 0)) b++; const e = o[b]; if (!(e >= 0.5) || e >= MAXP) continue;
+        let b = m + 1; if (!(o[b] > 0)) b++; const e = o[b]; if (!(e >= 0.5) || e >= MAXP) continue;
         const s0 = v.spot[m - 15], s1 = v.spot[m], q = { m: b, sm: m, e, jump: c[m] / lo, tr: s0 > 0 && s1 > 0 ? (s1 / s0 - 1) * 100 * (type === "CE" ? 1 : -1) : null, type, strike: +st, k }; C.push(Object.assign(q, follow(v, q))); } }
     return { d: v.d, s: v.s, C: C.sort((x, y) => x.m - y.m || y.jump - x.jump) };
   }
