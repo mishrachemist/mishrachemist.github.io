@@ -213,7 +213,7 @@ const NATIVE_MOCK = (today) => {
   const lgt = await p.evaluate(async () => { const q = x => [...document.querySelectorAll("#fnoRoot " + x)], keys = q(".fLogTile").map(x => x.dataset.log), o = { keys: keys.join(), bad: [] };
     const hid = []; for (let el = document.getElementById("fnoRoot"); el && el !== document.body; el = el.parentElement) if (el.classList.contains("hidden")) { hid.push(el); el.classList.remove("hidden"); }
     for (const k of keys) { q(`.fLogTile[data-log="${k}"]`)[0].click(); if (q(".fLogTile").length || !q(".fLogBack").length || !q(".fBox").length) o.bad.push(k); if (!appBackStep() || q(".fLogTile").length !== keys.length) o.bad.push(k + " back"); if (q(".fLogBack")[0]) q(".fLogBack")[0].click(); } hid.forEach(el => el.classList.add("hidden")); return o; });
-  if (JSON.stringify(lgt) !== '{"keys":"star,star2,scr,chain,study,bt,btd,bt5,gam,all","bad":[]}') fails.push("B: Log tiles " + JSON.stringify(lgt));
+  if (JSON.stringify(lgt) !== '{"keys":"star,star2,scr,chain,study,bt,btd,bt5,gam,live,all","bad":[]}') fails.push("B: Log tiles " + JSON.stringify(lgt));
   await p.evaluate(() => document.querySelector('#fnoRoot [data-log="bt"]').click());
   const bt = await p.evaluate(async () => {
     const F = mzFno._bt, keep = { yahoo: F.yahoo, listOf: F.listOf, lots: F.lots, saved: F.saved }, T = mzFnoBt._test, days = [], o = {}; let cut = null;
@@ -322,6 +322,19 @@ const NATIVE_MOCK = (today) => {
     all.forEach(x => { G.D["gz|" + x.d + "|" + x.s] = { d: x.d, s: x.s, C: Array.from({ length: 12 }, () => { const m = at("13:01") + Math.floor(rnd() * 100); return { m, sm: m - 1, e: 0.5 + rnd() * 9.4, jump: 1.3 + rnd(), tr: rnd() - 0.4, type: "CE", strike: 100, k: "CE|100", top: rnd() < 0.08 ? 12 : rnd() * 6, end: 0 }; }).sort((a, b) => a.m - b.m) }; });
     G.reset(); const t1 = performance.now(), h = document.createElement("div"); h.innerHTML = mzGamma.page(); o.fast = performance.now() - t1 < 3000; o.page = h.querySelectorAll("table").length + " " + /NaN|undefined|Infinity/.test(h.textContent);
     Object.keys(G.D).forEach(k => delete G.D[k]); G.reset(); S.gzDone = false; F.callT = keep; S.gap = null; if (had) MoltrixApp.dhanGet = had; else delete MoltrixApp.dhanGet; await kt.dbDel((await kt.dbKeys("gz")).concat(await kt.dbKeys("5c|"))); return o; });
+  // 24-Dec-2026: 🔍 Live or backtest? - live calls played again on made-up minutes; endings, ₹ and charges worked out by hand
+  const lv = await p.evaluate(async () => {
+    const F = mzFno._bt, X = mzFnoBt._test, kt = mzFnoBt.kit, S = kt.S, L = mzLive._test, keep = [F.callT, F.logLoad], had = MoltrixApp.dhanGet, o = {}; MoltrixApp.dhanGet = () => {}; S.gap = 0; await X.dbPut("ids", { at: Date.now(), m: { AAA: "901", BBB: "902", CCC: "903", DDD: "904" } });
+    const ts = (d, h) => Date.parse(d + "T" + h + ":00+05:30") / 1000, E = (sym, h, status, extra) => Object.assign({ kind: "opt", src: "scr", pk: true, sym, day: "2026-12-22", t: ts("2026-12-22", h) + 20, exp: "29-Dec-2026", strike: 100, type: "CE", entry: 10, sl: 9, t1: 11, t2: 12, lot: 1000, status, key: "2026-12-22|opt|" + sym + "|100CE" }, extra);
+    const log = [E("AAA", "10:30", "T2"), E("BBB", "10:30", "SQ OFF", { lastP: 10.6 }), E("CCC", "11:00", "T1"), E("DDD", "11:00", "SL"), E("ZZZ", "11:00", "SL"), E("NIFTY", "11:00", "T2", { idx: 1 }), E("AAA", "12:00", "T2", { ds: true, pk: false, key: "x" })]; F.logLoad = () => log;
+    // AAA goes to 12.4 at 11:00; BBB's low touches 8.9 at 12:00 and comes back to 10.6; CCC 11.2, then 8.8 at 13:00; DDD never touches 9 and is 9.7 at 15:15; the strike leaves ATM for ATM-1 from 12:30
+    const px = { 901: m => m < 105 ? 10 : 12.4, 902: m => m < 160 ? 10 : 10.6, 903: m => m < 150 ? 10 : m < 225 ? 11.2 : 8.8, 904: m => m < 360 ? 9.8 : 9.7 };
+    F.callT = async (ms, fn, what, body) => { const b = JSON.parse(body), g = {}; if (what === "intraday") { ["timestamp", "open", "high", "low", "close", "volume"].forEach(k => g[k] = []); for (let t = Date.parse(b.fromDate) / 1000; t < Date.parse(b.toDate) / 1000; t += 86400) if (![0, 6].includes(new Date(t * 1000).getUTCDay())) { g.timestamp.push(t + 13500); ["open", "high", "low", "close", "volume"].forEach(k => g[k].push(24000)); } return { s: 200, t: JSON.stringify(g) }; }
+      const off = +(b.strike.slice(3) || 0), f = px[b.securityId]; if (b.expiryCode !== "1" || b.fromDate !== "2026-12-22") o.badReq = 1; ["open", "high", "low", "close", "iv", "strike", "spot", "timestamp"].forEach(k => g[k] = []); for (let m = 0; m < 375; m++) { const atm = m < 195 ? 100 : 105, v = f(m); g.timestamp.push(ts(b.fromDate, "09:15") + m * 60); g.open.push(v); g.high.push(v); g.low.push(b.securityId === "902" && m === 165 ? 8.9 : v); g.close.push(v); g.iv.push(20); g.spot.push(atm); g.strike.push(atm + off * 5); } return { s: 200, t: JSON.stringify({ data: { ce: g, pe: null } }) }; };
+    await mzLive.run(); o.err = S.errL || ""; const R = L.rows(); o.end = R.map(q => q.e.sym + ":" + (q.g && q.g.u ? q.g.u[0] + Math.round(q.real) : "nf")).join(); o.log = R.map(q => Math.round(q.log)).join(); o.net = Math.abs(R[0].net - (2000 - X.cost(10, 12, 1000))) < 0.01; o.same = R.filter(q => q.same).length;
+    o.str = JSON.stringify(L.streaks([1, 1, -1, 1, -1, -1, 1])); const h = document.createElement("div"); h.innerHTML = mzLive.page(); o.page = /NaN|undefined|Infinity/.test(h.textContent) + " " + /4 of 5/.test(h.textContent) + " " + h.querySelectorAll("table").length;
+    [F.callT, F.logLoad] = keep; S.gap = null; L.set(null); if (had) MoltrixApp.dhanGet = had; else delete MoltrixApp.dhanGet; await kt.dbDel((await kt.dbKeys("live")).concat(await kt.dbKeys("ids"), await kt.dbKeys("c|"), await kt.dbKeys("o|"))); return o; });
+  if (JSON.stringify(lv) !== JSON.stringify({ err: "", end: "AAA:T22000,BBB:SL-1000,CCC:SL-1000,DDD:15:15-300,ZZZ:nf", log: "2000,600,1000,-1000,-1000", net: true, same: 1, str: '{"days":57.14285714285714,"four":25}', page: "false true 2" })) fails.push("B: live check " + JSON.stringify(lv));
   if (JSON.stringify(gz) !== JSON.stringify({ plan: "11111111111", call: "13:31,3.20,12.50,0.05", gain: true, zero: -10052, early: true, dear: true, real: true, nse: true, stk: true, gone: true, err: "", six: 6, found: true, again: true, done: true, fast: true, page: "5 false" })) fails.push("B: gamma " + JSON.stringify(gz));
   if (JSON.stringify(lo) !== JSON.stringify({ found: "yes true", out: true, fast: true, ends: true, noise: true, blind: true, page: "4 false" })) fails.push("B: loss study " + JSON.stringify(lo));
   if (JSON.stringify(big) !== JSON.stringify({ err: "", ls: null, n: 60000, bg: "true,true" })) fails.push("B: big backtest result " + JSON.stringify(big));
@@ -649,11 +662,12 @@ const NATIVE_MOCK = (today) => {
     if (/ob_relay\.json/.test(u) && r.request().method() === "PUT") { store.ob = r.request().postData(); return r.fulfill({ status: 200, body: "{}" }); }
     return r.fulfill({ status: 404, body: "" });
   });
+  // the page's own sign-in check clears the test account while it loads: kept in place from before the scan, at every reading of it (24-Dec-2026: a 100 ms repair left a gap in which the one save after the scan could fail)
+  await p.evaluate(() => { const a = { username: ALLOWED_EMAILS[0], homeAccountId: "test" }; account = a; setInterval(() => { account = a; }, 5); const f = window.mzMkt && mzMkt.relayToken; if (f) mzMkt.relayToken = (...z) => { account = a; return f(...z); }; });
   await p.evaluate(() => { account = { username: ALLOWED_EMAILS[0], homeAccountId: "test" }; document.body.classList.add("isOwner"); window.canMarket = () => true;
     msalInstance.acquireTokenSilent = async () => ({ accessToken: "tok" });
     document.querySelectorAll(".sectionPanel").forEach(x => x.classList.add("hidden")); let el = document.getElementById("section-marketdash"); while (el) { el.classList && el.classList.remove("hidden"); el = el.parentElement; }
     document.querySelector('#marketSubNav [data-submkt="ob"]').click(); });
-  await p.evaluate(() => { const a = account; setInterval(() => { account = a; }, 100); });   // the page's own sign-in check clears the test account while it loads
   await p.waitForTimeout(9000);
   const ob = await p.evaluate(() => { const S = mzOb._test.S, r = document.getElementById("obRoot");
     return { n: S.stocks.length, err: S.err, at: !!S.at, lines: S.stocks.filter(s => s.line && s.line.some(v => v != null)).length, bull: mzOb._test.ranks(1).length, bear: mzOb._test.ranks(-1).length,
