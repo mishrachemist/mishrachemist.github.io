@@ -2,19 +2,20 @@ name: F&O share lists
 on:
   workflow_dispatch:
   push:
-    paths: [tools/fno-lists.py]
+    paths: [tools/fno-lists.py, tools/fno-verify.py]
 permissions:
   contents: write
 concurrency: fno-lists
 jobs:
   lists:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - run: python3 tools/fno-lists.py
+      - run: python3 -u tools/fno-verify.py
       - name: Save
         run: |
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/fno-lists.json; git diff --cached --quiet && exit 0
+          git add data; git diff --cached --quiet && exit 0
           git commit -qm "F&O share lists by month (NSE bhavcopy)"; for i in 1 2 3; do git pull -q --rebase && git push -q && exit 0; sleep 5; done; exit 1
