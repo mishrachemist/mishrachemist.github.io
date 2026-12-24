@@ -418,6 +418,49 @@
   // 🕰️ Backtest: Yahoo's box and Dhan's box; the website shows the phone's last results
   // rd = the website's copy of the phone's results (null in the app)
   const got = (d, rd) => rd ? (x => x && x.v === V ? x : null)(d ? rd.btd : rd.bt) : load(d ? KEYD : KEY);
+  // ---------- 📉 Why calls lose (24-Dec-2026): which calls are better left out? ----------
+  // Up to 3 "leave out" filters, only from what is known when the call comes. Chosen on the calls before 2025, then looked at once on 2025-26.
+  const LSPLIT = "2025-01-01"; let lsC = null;
+  const lossRows = () => Object.values(G5.parts).flatMap(p => p.rows).concat(((load(KEYD) || {}).rows || []).filter(x => x.d >= END5)).filter(x => x.f && x.lot > 0 && x.e > x.sl).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+  function lossStudy(X) {
+    let key = X.length; for (const x of X) { const u = x.a && x.a[0]; key = (key * 31 + Math.round(x.e * 100) + (x.f.rv || 0) * 1000 + (x.f.ch || 0) * 100 + (u ? u[1][1] * 7 + u[2][1] * 13 : 0)) % 2147483647; } if (lsC && lsC.key === key) return lsC;
+    const dy = X.map(x => x.d), all = X.map((_, i) => i), tr = all.filter(i => dy[i] < LSPLIT), te = all.filter(i => dy[i] >= LSPLIT), nd = ix => new Set(ix.map(i => dy[i])).size;
+    const V = [0, 1, 2].map(q => X.map(x => { const a = x.a; if (!a || !a[0]) return null; const u = a[0][q], m = u[2] * x.lot - cost(x.e, x.e + u[2], x.lot); return [m, m / ((x.e - x.sl) * x.lot)]; }));
+    // groups: limits from the old calls only; the price of a lot is not used (old lot sizes are not known)
+    const G = FEAT.filter(f => !/1 lot/.test(f[0])).concat([["Weekday", x => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(x.d + "T00:00:00Z").getUTCDay()]]]).flatMap(([name, f, cut]) => { const v = X.map(f); let c = cut;
+      if (cut === 3) { const o = tr.map(i => v[i]).filter(z => z != null).sort((p, q) => p - q); c = o.length ? [...new Set([o[Math.floor(o.length / 3)], o[Math.floor(o.length * 2 / 3)]])] : []; }
+      if (c) { const g = v.map(z => z == null ? -1 : c.filter(w => z >= w).length); return [...Array(c.length + 1).keys()].map(j => ({ name, t: j === 0 ? "< " + c[0] : j === c.length ? "≥ " + c[j - 1] : c[j - 1] + " – " + c[j], on: g.map(z => z === j) })); }
+      return [...new Set(v)].filter(z => z != null).map(z => ({ name, t: String(z), on: v.map(w => w === z) })); });
+    let tried = 0, best = null; const minN = tr.length / 4;
+    for (let q = 0; q < 3; q++) { let keep = tr, cs = [], cur = score(tr, V[q], dy);
+      while (cs.length < 3) { let b = null; for (const g of G) { if (cs.includes(g)) continue; const k = keep.filter(i => !g.on[i]); tried++; if (k.length < minN) continue; const z = score(k, V[q], dy); if (!b || z.t > b.z.t) b = { g, k, z }; }
+        if (!b || b.z.t < cur.t + 0.5) break; cs = cs.concat(b.g); keep = b.k; cur = b.z; }
+      if (!best || cur.t > best.tr.t) best = { q, cs, tr: cur }; }
+    const v = V[best.q], cnt = (ix, f) => { let l = 0, w = 0, m = 0; ix.forEach(i => { if (!v[i] || !f(i)) return; m += v[i][0]; v[i][0] < 0 ? l++ : w++; }); return { l, w, m }; };
+    const cut = i => best.cs.some(c => c.on[i]); best.te = score(te.filter(i => !cut(i)), v, dy); best.tr0 = score(tr, v, dy); best.te0 = score(te, v, dy);
+    best.out = [cnt(tr, cut), cnt(te, cut)]; best.each = best.cs.map(c => ({ c, tr: cnt(tr, i => c.on[i]), te: cnt(te, i => c.on[i]), a: score(tr.filter(i => c.on[i]), v, dy), b: score(te.filter(i => c.on[i]), v, dy) }));
+    best.ok = !best.cs.length ? "none" : best.te.n < 100 ? "few" : best.te.r > 0 ? best.te.t >= 2 ? "yes" : "weak" : best.te.r > best.te0.r ? "less" : "no";
+    // how the losing calls ended, with the booking of now
+    const mn = h => +h.slice(0, 2) * 60 + +h.slice(3, 5), L = {}; let nl = 0, nw = 0; X.forEach((x, i) => { if (!V[2][i]) return; if (V[2][i][0] >= 0) { nw++; return; } nl++; const u = x.a[0][2], d = x.a[1] ? mn(x.a[1]) - mn(x.h) : null;
+      const k = u[0] === "15:15" ? "No SL, a loss at 15:15" : u[1] > 0 ? "Profit smaller than the charges" : x.a[3] ? "Touched T1, then SL" : d == null ? "SL" : d <= 15 ? "SL within 15 min" : d <= 60 ? "SL in 15 – 60 min" : "SL after an hour"; const o = L[k] || (L[k] = { n: 0, m: 0 }); o.n++; o.m += V[2][i][0]; });
+    const same = G.map(g => [score(tr.filter(i => g.on[i]), V[2], dy), score(te.filter(i => g.on[i]), V[2], dy), g]);
+    return lsC = { key, n: X.length, X, tr, te, ntr: nd(tr), nte: nd(te), best, tried, ends: Object.entries(L).sort((a, b) => b[1].n - a[1].n), nl, nw, same };
+  }
+  function lossTile(rd) { if (rd || !F.native() || !parts5().every(a => G5.parts[a])) return ""; return "<span>5 years</span><small>which calls to leave out</small>"; }
+  function lossPage() {
+    const T = lossStudy(lossRows()), B = T.best, dm = d => d.split("-").reverse().join("-"); if (T.tr.length < 200 || T.te.length < 200) return `${CSS}<div class="fBox"><div class="fWarn">Not enough calls</div></div>`;
+    const V = { yes: "✅ Held in 2025-26", weak: "⚠️ Profit in 2025-26, but it can be luck", less: "⚠️ Less loss in 2025-26, but still a loss", no: "❌ Failed in 2025-26", few: "⚠️ Too few calls in 2025-26", none: "❌ No filter made the old calls better" };
+    const h1 = "Before 2025", h2 = "2025-26", rw = (n, z, d) => `<tr><td class="btN">${n}</td><td>${z.n}</td><td>${(z.n / d).toFixed(1)}</td><td class="${cls(z.r)}">${sg2(z.r)}</td><td class="${cls(z.m)}">${inr(z.m)}</td><td>${z.t.toFixed(1)}</td></tr>`, c2 = z => z.n ? `<td>${z.n}</td><td class="${cls(z.r)}">${sg2(z.r)}</td>` : "<td>0</td><td>-</td>";
+    const names = [...new Set(T.same.map(x => x[2].name))];
+    return `${CSS}<div class="fBox"><div class="fHead">📉 Why calls lose <small>⭐ · ${T.n} calls</small></div><div class="fSub">${dm(T.X[0].d)} → ${dm(T.X[T.n - 1].d)}</div>
+      <div class="fSub">How the ${T.nl} losing calls ended</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Calls</th><th>%</th><th>₹ / call</th></tr></thead><tbody>${T.ends.map(([k, o]) => `<tr><td class="btN">${k}</td><td>${o.n}</td><td>${Math.round(o.n / T.nl * 100)} %</td><td class="${cls(o.m)}">${inr(o.m / o.n)}</td></tr>`).join("")}</tbody></table></div>
+      <div class="fSub">Calls to leave out · best of ${T.tried}</div>${B.each.map(e => `<div class="btR"><span>${esc(e.c.name)}</span><b>${esc(e.c.t)}</b></div>`).join("")}
+      <div class="${B.ok === "yes" ? "fSub" : "fWarn"}">${V[B.ok]}</div>
+      <div class="fSub">${RULES[B.q]}</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Calls</th><th>a day</th><th>R / call</th><th>₹ / call</th><th>t</th></tr></thead><tbody>${rw(h1 + " · all", B.tr0, T.ntr)}${rw(h1 + " · filtered", B.tr, T.ntr)}${rw(h2 + " · all", B.te0, T.nte)}${rw(h2 + " · filtered", B.te, T.nte)}</tbody></table></div>
+      ${B.cs.length ? `<div class="fSub">Left out by the filters</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Losses avoided</th><th>Profits missed</th></tr></thead><tbody>${[h1, h2].map((h, i) => `<tr><td class="btN">${h}</td><td class="fOk">${B.out[i].l}</td><td class="fNo">${B.out[i].w}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      <div class="fSub">${RULES[2]} · R a call after charges</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th colspan="2">${h1}</th><th colspan="2">${h2}</th></tr></thead><tbody>${names.map(n => `<tr><td colspan="5" class="btH">${esc(n)}</td></tr>${T.same.filter(x => x[2].name === n).map(x => `<tr><td class="btN">${esc(x[2].t)}</td>${c2(x[0])}${c2(x[1])}</tr>`).join("")}`).join("")}</tbody></table></div>
+      <small>After charges. Not checked: bid–ask, index calls, shares that have left F&O (Dhan has no data of them).</small></div>`;
+  }
   const page = (d, rd) => box(got(d, rd), !rd && F.native(), d);
   function tile(d, rd) {      // the line on the Log tab's tile; "" = no tile
     const R = got(d, rd), can = !rd && F.native(); if (!R && !can) return "";
@@ -457,5 +500,5 @@
       <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}. ✓ = the rule of the calls now.</small><br>`}
       <small>Not checked: bid–ask, ${R.real ? "" : "IV cost, "}index calls${R.real && S.view === 4 ? "" : ", charges"}. SL and target in one ${R.real ? "minute" : "candle"} = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
   }
-  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, page5, tile5, run, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, _test: { probe5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, study, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
+  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, page5, tile5, lossTile, lossPage, run, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, _test: { lossStudy, lossRows, probe5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, study, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
 })();
