@@ -128,7 +128,7 @@
     Object.assign(S, { busy: kind, stop: false }); S[ek] = ""; say("…"); F.redraw();
     let lock = null; try { lock = await navigator.wakeLock.request("screen"); } catch (e) {}
     try { await fn(); } catch (e) { S[ek] = e.message === "stopped" ? "Stopped" : String(e && e.message || e); }
-    finally { S.pre = ""; px = ""; S.strict = false; S.busy = ""; S.msg = ""; if (lock) lock.release().catch(() => {}); F.redraw(); }
+    finally { S.pre = ""; S.slow = 0; S.held = 0; px = ""; S.strict = false; S.busy = ""; S.msg = ""; if (lock) lock.release().catch(() => {}); F.redraw(); }
   }
   const keep = async (k, res, ek) => { RES[k] = res; try { await dbPut("r|" + k, res); localStorage.removeItem(k); } catch (e) { S[ek] = "not saved on the phone: " + (e && e.message || e); } F.saved(); };
 
@@ -172,23 +172,29 @@
   const dbDel = async L => { const d = await db(); return new Promise((ok, no) => { const t = d.transaction("d", "readwrite"), o = t.objectStore("d"); L.forEach(k => o.delete(k)); t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error); }); };
   // ---- requests: one every DH_GAP ms; "wait" answers are asked again ----
   let slot = 0;
-  const turn = async () => { const w = Math.max(0, slot - Date.now()); slot = Date.now() + w + (S.gap == null ? DH_GAP : S.gap); if (w) await nap(w); };
+  const turn = async () => { const w = Math.max(0, slot - Date.now()); slot = Date.now() + w + (S.gap == null ? DH_GAP + (S.slow || 0) : S.gap); if (w) await nap(w); };
   const FATAL = /DH-90[12]|DH-808|DH-809|DH-810|DH-806|no token/;
   const errOf = r => { let j = null; try { j = JSON.parse(r.t); } catch (e) {} const d = j && (j.errorCode ? j : j.data && typeof j.data === "object" ? j.data : null), code = d && d.errorCode || (j && j.data && Object.keys(j.data)[0]) || "";
     return `Dhan ${r.s ? "HTTP " + r.s : ""} ${/^\d{3}$/.test(code) ? "DH-" + code : code} ${d && (d.errorMessage || d[code]) || (r.s ? "" : r.t)}`.replace(/\s+/g, " ").trim(); };
+  // 24-Dec-2026: in the 5-year check all requests wait together until it goes on (up to 2 hours); the real reason is shown
+  let holdP = null;
+  const hold = e => holdP || (holdP = (async () => { S.held = (S.held || 0) + 1; if (S.held > 240) throw Object.assign(new Error(e), { fatal: true });
+    for (let w = 30; w > 0; w--) { if (S.stop) throw new Error("stopped"); say(`${/429|904|805/.test(e) ? "Dhan: too many requests" : "No answer (" + e.replace(/^Dhan\s*/, "").slice(0, 70) + ")"} · again in ${w} s`); await nap(S.gap == null ? 1000 : 0); } })().finally(() => { holdP = null; }));
   async function dh(what, body) {
     let e = "", net = false;
     for (let k = 0; k < 5; k++) {
+      if (holdP) await holdP;
       if (S.stop) throw new Error("stopped");
       await turn(); const r = await F.callT(34000, "dhanGet", what, body ? JSON.stringify(body) : "");
-      if (r && r.s === 200) { try { return JSON.parse(r.t); } catch (x) { e = "Dhan sent an unreadable answer"; continue; } }
-      e = errOf(r || { s: 0, t: "no answer" }); net = !r || !r.s || r.s === 429 || /DH-904|DH-805/.test(e);
+      if (r && r.s === 200) { try { const j = JSON.parse(r.t); S.held = 0; S.bad5 = 0; return j; } catch (x) { e = "Dhan sent an unreadable answer"; continue; } }
+      e = errOf(r || { s: 0, t: "no answer" }); net = !r || !r.s || r.s === 429 || /DH-904|DH-805/.test(e); if (S.strict && (r && r.s === 429 || /DH-904|DH-805/.test(e))) S.slow = Math.min(800, (S.slow || 0) + 20);
       const x = new Error(e); x.fatal = FATAL.test(e) || (r && r.s === 401); if (x.fatal) throw x;
       if (r && r.s && r.s !== 429 && r.s < 500 && !/DH-904|DH-805/.test(e)) throw x;      // a wrong request does not get better by asking again
+      if (S.strict && net && k >= 2) { await hold(e); k = -1; continue; }
       await nap(1500 * (k + 1)); 
     }
     // the 5-year check runs for hours: a lost connection must stop it (it goes on later), not leave shares out
-    const x = new Error(e); if (S.strict) { if (!net) S.bad5 = (S.bad5 || 0) + 1; if (net || S.bad5 > 20) x.fatal = x.net = true; } throw x;
+    const x = new Error(e); if (S.strict) { S.bad5 = (S.bad5 || 0) + 1; if (S.bad5 > 20) x.fatal = true; }      // 21 server errors in a row throw x;
   }
   const add = (d, n) => iso(new Date(Date.parse(d) + n * 86400000));
   // Dhan's id of every NSE share (its public list), kept for 7 days
@@ -299,20 +305,20 @@
   const load5 = async () => { const K = await dbKeys("5r|"); for (const k of K) if (!G5.parts[k.slice(3)]) G5.parts[k.slice(3)] = await dbGet(k); };
   const run5 = () => job("5", "err5", async () => {
     px = "5"; S.strict = true; await load5(); const L = parts5(), id = await ids(); let syms = await dbGet("5syms"); if (!syms) { say("NSE's F&O list…"); syms = await names(); if (syms.length < 100) throw new Error("NSE's F&O list is not complete"); await dbPut("5syms", syms); }
-    const lots = await F.lots().catch(() => ({})), today = day(Date.now() / 1000); let fails = 0;
+    const lots = await F.lots().catch(() => ({})), today = day(Date.now() / 1000);
     say("Nifty…"); const N = await candles("13", "IDX_I", "INDEX", add(L[L.length - 1], -P80), add(al80(today), 0)), nifty = Array.from(N[0], (_, i) => barAt(N, i)), { nd, sess } = sessions(nifty); if (sess.length < 250) throw new Error("Dhan gave only " + sess.length + " days of Nifty candles");
     const gap = sess.findIndex((d, i) => i && Date.parse(d) - Date.parse(sess[i - 1]) > 10 * 864e5); if (gap > 0) throw new Error(`Nifty candles missing after ${sess[gap - 1]}`);
     for (let i = 0; i < L.length; i++) { const a = L[i]; if (G5.parts[a]) continue;
       S.pre = `Part ${i + 1}/${L.length} · ${MON[+a.slice(5, 7) - 1]}-${a.slice(0, 4)} · `; S.bad5 = 0; Object.assign(cp, { ok: 0, bad: 0, last: "" });
-      try {
+      {
         const H = new Map(); let done = 0, miss = 0; const end = add(a, P80), test = sess.filter((d, n) => n >= 21 && d >= a && d < end && d < END5);
         await pool(syms, 4, async s => { const A = id[s] ? await candles(id[s], "NSE_EQ", "EQUITY", add(a, -P80), end) : null; say(`Candles ${++done}/${syms.length}`); if (A && A[0].length) H.set(s, wrapT(A)); else miss++; });
         if (H.size < 50) throw Object.assign(new Error("candles of only " + H.size + " shares"), { fatal: true });
         const p = await price(H, nifty, nd, sess, test, id, lots, true); p.fit.sort((x, y) => x - y);
         const res = { v: 1, a, days: test, n: H.size, miss, no: p.no, ivx: p.ivx, fit: p.fit.length ? r2(p.fit[Math.floor(p.fit.length / 2)]) : null, rows: p.rows };
-        await dbPut("5r|" + a, res); G5.parts[a] = res; fails = 0;
+        await dbPut("5r|" + a, res); G5.parts[a] = res;
         await dbDel((await dbKeys("5o|")).concat((await dbKeys("5c|NSE_EQ|")).filter(k => k.split("|")[3] >= a))); F.redraw();
-      } catch (e) { if (!e.net || ++fails > 5) throw e; for (let w = 60; w > 0; w--) { if (S.stop) throw new Error("stopped"); say(`Connection lost, again in ${w} s`); await nap(S.gap == null ? 1000 : 1); } i--; }
+      }
     }
   });
   function sum5(P) {      // P = the finished parts: per year and in all, after charges
