@@ -273,11 +273,13 @@ const NATIVE_MOCK = (today) => {
     await T.run5(); o.again = reqs < 40; const J = x => JSON.stringify(x.rows); const was = J(A[1]); delete T.G5.parts[two[1]]; { const q = indexedDB.open("mzDhan"); await new Promise(r => { q.onsuccess = () => { const x = q.result.transaction("d", "readwrite"); x.objectStore("d").delete("5r|" + two[1]); x.oncomplete = r; }; }); q.result.close(); }
     const oa = T.price; await T.run5(); o.same = J(T.G5.parts[two[1]]) === was;
     const Z = T.sum5(Object.values(T.G5.parts)); o.sum = Z.now[0][1].n > 20 && Z.rule[0][1].n <= Z.now[0][1].n; const h = document.createElement("div"); h.innerHTML = mzFnoBt.page5(); o.html = h.querySelectorAll("table").length + " " + /NaN|undefined|Infinity/.test(h.textContent) + " " + /no verdict/.test(h.textContent);
+    { const k = T.G5.parts[two[0]].why || {}; o.why = (k.refused || 0) + (k.skipped || 0) + (k.empty || 0) + (k.notrade || 0) + (k.noiv || 0) + (k.other || 0) === T.G5.parts[two[0]].no; }
+    await T.probe5(); o.probe = T.S.err5 + T.S.probe.out.length + " " + T.S.probe.out[0].n + " " + (T.S.probe.out[0].data + T.S.probe.out[0].ref === 15 && T.S.probe.out[0].use > 0) + " " + /Old data/.test(mzFnoBt.page5()); T.S.probe = null;
     o.exp = T.expiries("2025-08-01", ["2025-08-01"]).slice(0, 2).join(); 
     F.callT = keep.callT; F.lots = keep.lots; T.S.gap = null; Object.keys(T.G5.parts).forEach(k => delete T.G5.parts[k]); if (had) MoltrixApp.dhanGet = had; else delete MoltrixApp.dhanGet;
     const q = indexedDB.open("mzDhan"); await new Promise(r => { q.onsuccess = () => { const x = q.result.transaction("d", "readwrite"); x.objectStore("d").clear(); x.oncomplete = r; }; }); q.result.close(); return o; });
   console.log("B Dhan 5 years:", JSON.stringify(fy)); delete fy.sec; delete fy.hash;
-  if (JSON.stringify(fy) !== JSON.stringify({ n: true, msg: true, lim: true, err: "", rows: true, none: true, left: "0/0", old: true, again: true, same: true, sum: true, html: "2 false false", exp: "2025-08-28,2025-09-30" })) fails.push("B: Dhan 5 years " + JSON.stringify(fy));
+  if (JSON.stringify(fy) !== JSON.stringify({ n: true, msg: true, lim: true, err: "", rows: true, none: true, left: "0/0", old: true, again: true, same: true, sum: true, html: "2 false false", why: true, probe: "8 15 true true", exp: "2025-08-28,2025-09-30" })) fails.push("B: Dhan 5 years " + JSON.stringify(fy));
   if (JSON.stringify(big) !== JSON.stringify({ err: "", ls: null, n: 60000, bg: "true,true" })) fails.push("B: big backtest result " + JSON.stringify(big));
   const btWant = { err: "", days: 18, some: true, same: true, diff: true, shown: "18,18", exp: "2026-11-23", bs: "10.99/5.17", f: "SL-1/SL-1/SL-1,T11/T22/T22,T11/ENTRY0/SL-1,SL-1/SL-1/SL-1" };
   if (JSON.stringify(bt) !== JSON.stringify(btWant)) fails.push("B: backtest " + JSON.stringify(bt));

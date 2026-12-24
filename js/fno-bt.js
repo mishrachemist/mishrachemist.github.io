@@ -237,9 +237,9 @@
   // the option of one call: strike and premium at the scan time, SL / targets with the real IV, then the ⭐ checks the premium decides
   async function realOption(c, id, exps) {
     const type = c.side === -1 ? "PE" : "CE", first = dte(exps[0], c.d) <= 1 ? 2 : 1;
-    const make = async code => { const A = await prem(id, c.d, type, code, 0); if (!A || !A[0].length) return null;
-      const i = A[0].findIndex(t => t >= c.t); if (i < 0 || A[0][i] > c.t + 300) return null;
-      const p = A[1][i], k = A[6][i], spot = A[7][i] > 0 ? A[7][i] : c.lp, exp = exps[code - 1]; let iv = A[5][i]; if (iv > 0 && iv < 3) iv *= 100; if (!(p > 0 && k > 0 && iv > 0)) return null;
+    const make = async code => { const A = await prem(id, c.d, type, code, 0); if (!A || !A[0].length) { c.why = A ? "empty" : "refused"; return null; }
+      const i = A[0].findIndex(t => t >= c.t); if (i < 0 || A[0][i] > c.t + 300) { c.why = "notrade"; return null; }
+      const p = A[1][i], k = A[6][i], spot = A[7][i] > 0 ? A[7][i] : c.lp, exp = exps[code - 1]; let iv = A[5][i]; if (iv > 0 && iv < 3) iv *= 100; if (!(p > 0 && k > 0 && iv > 0)) { c.why = "noiv"; return null; }
       const g = F.at(c.t, () => F.greeks(type, spot, k, nse(exp), iv)), sc = spot / c.lp;      // share candles and option data can differ after a split
       return Object.assign({ exp, code, k, type, p, iv, i, A, thp: g ? -g.theta / p * 100 : null, fit: p / bs(type, spot, k, yrs(exp, c.t), iv / 100) }, F.optLevels(p, g, { sl: c.a.sl * sc }, spot)); };
     let o = await make(first); if (o && o.thp > F.PICK.THETA_MAX_PCT && exps[first]) o = await make(first + 1) || o;
@@ -274,16 +274,16 @@
 
   // all ⭐ calls of the days "test" with their real premiums; quick = no more requests for a call once it is over
   async function price(H, nifty, nd, sess, test, id, lots, quick) {
-    const C = [], ex = new Map(test.map(d => [d, expiries(d, sess)])), fit = [], ok = [], seen = new Set(), none = new Map(); let k = 0, no = 0, ivx = 0;
+    const C = [], ex = new Map(test.map(d => [d, expiries(d, sess)])), fit = [], ok = [], seen = new Set(), none = new Map(), why = {}; let k = 0, no = 0, ivx = 0;
     await scans(H, nifty, nd, sess, test, () => C.length, c => { if (c.pre) C.push(c); });
-    await pool(C, 4, async c => { const skip = quick && none.get(c.s) >= 3, o = skip ? null : await realOption(c, id[c.s], ex.get(c.d)); say(`Premiums ${++k}/${C.length} · ${ok.length} ⭐ call(s)`);
-      if (quick && !skip) none.set(c.s, o ? -1e9 : (none.get(c.s) || 0) + 1);      // three calls without any premium: the share had no options then
-      if (!o || !o.sl) { no++; return; } fit.push(o.fit);
+    await pool(C, 4, async c => { const nd3 = none.get(c.s), skip = quick && nd3 && nd3.size >= 3 && (nd3.n = (nd3.n || 0) + 1) % 8 !== 0, o = skip ? null : await realOption(c, id[c.s], ex.get(c.d)); say(`Premiums ${++k}/${C.length} · ${ok.length} ⭐ call(s)`);
+      if (quick && !skip) { if (o || !/^(empty|refused)$/.test(c.why)) none.set(c.s, new Set()); else { const D = none.get(c.s) || new Set(); D.add(c.d); none.set(c.s, D); } }      // three days in a row without any data: the share had no options then
+      if (!o || !o.sl) { no++; const w = skip ? "skipped" : c.why || "other"; why[w] = (why[w] || 0) + 1; return; } fit.push(o.fit);
       if (o.lv !== "greeks" || o.thp == null || o.thp > F.PICK.THETA_MAX_PCT) return;
       if (o.iv > F.PICK.IV_HV_MAX * c.a.hv) { ivx++; return; }
       const b = await strikeBars(o, id[c.s], c.d, quick ? overAt(o, c.two) : null); delete o.A; ok.push({ d: c.d, h: c.h, s: c.s, t: c.t, f: Object.assign(c.f, { iv: num2(o.iv / c.f.hv), th: num2(o.thp) }), o, one: walk(o, b, false), tw: c.two ? walk(o, b, true) : null }); });
     const rows = ok.sort((a, b) => a.t - b.t || (a.s < b.s ? -1 : 1)).filter(c => { const q = `${c.d}|${c.s}|${c.o.k}${c.o.type}`; return seen.has(q) ? false : seen.add(q); }).map(c => rowOf(c, lots, c.one, c.tw));
-    return { rows, fit, no, ivx };
+    return { rows, fit, no, ivx, why };
   }
   const runD = () => job("d", "errD", async () => {
     Object.assign(cp, { ok: 0, bad: 0, last: "" });
@@ -315,12 +315,24 @@
         await pool(syms, 4, async s => { const A = id[s] ? await candles(id[s], "NSE_EQ", "EQUITY", add(a, -P80), end) : null; say(`Candles ${++done}/${syms.length}`); if (A && A[0].length) H.set(s, wrapT(A)); else miss++; });
         if (H.size < 50) throw Object.assign(new Error("candles of only " + H.size + " shares"), { fatal: true });
         const p = await price(H, nifty, nd, sess, test, id, lots, true); p.fit.sort((x, y) => x - y);
-        const res = { v: 1, a, days: test, n: H.size, miss, no: p.no, ivx: p.ivx, fit: p.fit.length ? r2(p.fit[Math.floor(p.fit.length / 2)]) : null, rows: p.rows };
+        const res = { v: 1, a, days: test, n: H.size, miss, no: p.no, why: p.why, ivx: p.ivx, fit: p.fit.length ? r2(p.fit[Math.floor(p.fit.length / 2)]) : null, rows: p.rows };
         await dbPut("5r|" + a, res); G5.parts[a] = res;
         await dbDel((await dbKeys("5o|")).concat((await dbKeys("5c|NSE_EQ|")).filter(k => k.split("|")[3] >= a))); F.redraw();
       }
     }
   });
+  // 🩺 how much of the old option data does Dhan have? 4 old days, the ATM call of every 4th share + shares that have left F&O
+  const GONE = ["BATAINDIA", "PVRINOX", "UBL", "ABBOTINDIA", "MRF", "APOLLOTYRE", "DEEPAKNTR", "ESCORTS"], OLDD = ["2022-08-10", "2023-08-09", "2024-08-07", "2025-02-05"];
+  const probe5 = () => job("5", "err5", async () => {
+    px = "5"; S.strict = true; const id = await ids(), syms = (await dbGet("5syms")) || await names(), pick = syms.filter((x, i) => i % 4 === 0 && id[x]), gone = GONE.filter(x => id[x]), out = []; Object.assign(cp, { ok: 1, bad: 0, last: "" });
+    let k = 0; const all = OLDD.length * (pick.length + gone.length);
+    for (const d of OLDD) for (const [name, L] of [["today's list", pick], ["left F&O", gone]]) { const o = { d, name, n: L.length, data: 0, ref: 0, use: 0, of: 0 };
+      await pool(L, 4, async s => { const A = await prem(id[s], d, "CE", 1, 0, true); say(`Old data ${++k}/${all}`); if (!A) { o.ref++; return; } if (!A[0].length) return; o.data++;
+        for (const h of ["10:00", "11:00", "12:00", "13:00", "14:00"]) { o.of++; const i = A[0].findIndex(t => hm(t) >= h); if (i >= 0 && +hm(A[0][i]).replace(":", "") - +h.replace(":", "") <= 5 && A[1][i] > 0 && A[5][i] > 0) o.use++; } }); out.push(o); }
+    await dbDel(await dbKeys("5o|")); S.probe = { out, last: cp.last };
+  });
+  const probeBox = () => { const Q = S.probe; if (!Q) return ""; const pc = (a, b) => b ? Math.round(a / b * 100) + " %" : "-";
+    return `<div class="fSub">🩺 Old data</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Shares</th><th>With data</th><th>Refused</th><th>Usable</th></tr></thead><tbody>${Q.out.map(o => `<tr><td class="btN">${o.d.split("-").reverse().join("-")}<br><small>${o.name}</small></td><td>${o.n}</td><td>${o.data}</td><td>${o.ref}</td><td>${pc(o.use, o.of)}</td></tr>`).join("")}</tbody></table></div>${Q.last ? `<small>${esc(Q.last)}</small>` : ""}`; };
   function sum5(P) {      // P = the finished parts: per year and in all, after charges
     const X = P.flatMap(p => p.rows).filter(x => x.f && x.lot > 0 && x.e > x.sl), dy = X.map(x => x.d), Y = [...new Set(P.flatMap(p => p.days).map(d => d.slice(0, 4)))].sort().reverse(), nd = y => P.reduce((n, p) => n + p.days.filter(d => !y || d.slice(0, 4) === y).length, 0);
     const val = (k, q) => X.map(x => { const a = x[k]; if (!a || !a[0]) return null; const u = a[0][q], m = u[2] * x.lot - cost(x.e, x.e + u[2], x.lot); return [m, m / ((x.e - x.sl) * x.lot)]; });
@@ -332,7 +344,7 @@
   function page5() {
     const L = parts5(), P = Object.values(G5.parts).sort((x, y) => x.a < y.a ? 1 : -1), full = L.every(a => G5.parts[a]), dm = d => d.split("-").reverse().join("-");
     const c = s => s.n ? `<td>${s.n}</td>` : "<td>0</td>", tab = (T, title) => `<div class="fSub">${title}</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Calls</th><th>a day</th><th>R / call</th><th>₹ / call</th><th>t</th></tr></thead><tbody>${T.map(([n, s, d]) => `<tr><td>${n}</td>${c(s)}<td>${d ? (s.n / d).toFixed(1) : "-"}</td>${s.n ? `<td class="${cls(s.r)}">${sg2(s.r)}</td><td class="${cls(s.m)}">${inr(s.m)}</td><td>${s.t.toFixed(1)}</td>` : "<td>-</td><td>-</td><td>-</td>"}</tr>`).join("")}</tbody></table></div>`;
-    const bar = barD(true); let h = "";
+    const bar = barD(true) + (S.busy || !tok().has ? "" : `<button type="button" data-act="dhprobe" class="scrGo">🩺 Old data</button>`) + probeBox(); let h = "";
     if (P.length) { const Z = sum5(P), V = { yes: "✅ The rule held", weak: "⚠️ Profit, but it can be luck", no: "❌ The rule failed", few: "⚠️ Too few calls" }, days = P.flatMap(p => p.days).sort(), odd = P.filter(p => p.fit != null && (p.fit < 0.8 || p.fit > 1.25)), n = k => P.reduce((x, p) => x + p[k], 0), nf = P.reduce((x, p) => x + p.rows.filter(y => !y.a || !y.a[0]).length, 0);
       h = `<div class="fSub">${days.length ? dm(days[0]) + " → " + dm(days[days.length - 1]) : ""} · ${days.length} days</div>${odd.length ? `<div class="fWarn">⚠️ The premiums do not fit the expected expiry in ${odd.length} part(s) (×${odd.map(p => p.fit).join(", ×")}) - send this to Claude before using the result.</div>` : ""}
         <div class="${full && Z.ok === "yes" ? "fSub" : "fWarn"}">${full ? V[Z.ok] : `⏳ ${P.length}/${L.length} parts - no verdict yet`}</div>
@@ -349,7 +361,7 @@
     await step("Expired share options", async () => { cp.last = ""; for (let i = 0; i < 4; i++) { const A = await prem("2885", d, "CE", 1, 0, true); if (A && A[0].length) return `${A[0].length} minutes · ${d.split("-").reverse().join("-")}`; do d = add(d, -1); while ([0, 6].includes(new Date(d).getUTCDay())); } throw new Error(cp.last || "no premiums in the answer"); });
   });
   function dhan(a) {
-    if (a === "dhkey") { if (hasDhan()) MoltrixApp.dhanAsk(); } else if (a === "dhchk") checkD(); else if (a === "dhrun") runD(); else if (a === "dhrun5") run5();
+    if (a === "dhkey") { if (hasDhan()) MoltrixApp.dhanAsk(); } else if (a === "dhchk") checkD(); else if (a === "dhrun") runD(); else if (a === "dhrun5") run5(); else if (a === "dhprobe") probe5();
   }
   window.mzDhanSet = () => { S.chk = null; S.errD = ""; S.err5 = ""; F.redraw(); };
 
@@ -445,5 +457,5 @@
       <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}. ✓ = the rule of the calls now.</small><br>`}
       <small>Not checked: bid–ask, ${R.real ? "" : "IV cost, "}index calls${R.real && S.view === 4 ? "" : ", charges"}. SL and target in one ${R.real ? "minute" : "candle"} = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
   }
-  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, page5, tile5, run, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, _test: { price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, study, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
+  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, page5, tile5, run, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, _test: { probe5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, study, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
 })();
