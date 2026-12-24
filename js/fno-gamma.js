@@ -6,11 +6,9 @@
   const K = window.mzFnoBt && mzFnoBt.kit; if (!K) return;
   const { S, F, dbGet, dbPut, dbKeys, dbDel, add, day, hm, esc, r2, inr, cls } = K;
   const FROM = "13:00", OUT = "15:20", MAXP = 10, BUDGET = 10000, M0 = 12 * 60 + 30, NM = 180, SPLIT = "2025-01-01", FREEZE = 1800;      // minutes 12:30 – 15:29
-  // spot range = a check that Dhan's id is really this index
+  // only NIFTY and BANKNIFTY (24-Dec-2026, user). spot range = a check that Dhan's id is really this index
   const IX = [["NIFTY", "13", 12000, 45000, d => d < "2025-09-01" ? [4] : [2]],
-    ["BANKNIFTY", "25", 28000, 110000, d => d < "2023-09-04" ? [4] : d < "2025-01-01" ? [3, 4] : d < "2025-09-01" ? [4] : [2]],
-    ["FINNIFTY", "27", 13000, 50000, d => d < "2025-01-01" ? [2] : d < "2025-09-01" ? [4] : [2]],
-    ["MIDCPNIFTY", "442", 5000, 25000, d => d < "2023-08-21" ? [3] : d < "2025-01-01" ? [1] : d < "2025-09-01" ? [4] : [2]]];
+    ["BANKNIFTY", "25", 28000, 110000, d => d < "2023-09-04" ? [4] : d < "2025-01-01" ? [3, 4] : d < "2025-09-01" ? [4] : [2]]];
   const OF = ["timestamp", "open", "high", "low", "close", "strike", "spot"], D = {}; let loaded = false, loading = null, have = 0;
   // days on which an index can expire: the weekday (or the session before a holiday); weekly for all till Nov-2024, then only NIFTY, the others monthly
   function plan(sess, today) {
@@ -42,7 +40,7 @@
     return { d: q.d, s: q.s, flag, spot, K: G };
   }
   const key = (s, d) => `gz|${d}|${s}`;
-  const load = async () => { if (loaded || !F.native()) return; const L = await dbKeys("gz|"); for (const k of L) { if (!D[k]) D[k] = prep(await dbGet(k)); } loaded = true; };
+  const load = async () => { if (loaded || !F.native()) return; const L = await dbKeys("gz|"); for (const k of L) { if (!IX.some(x => k.endsWith("|" + x[0]))) continue; if (!D[k]) D[k] = prep(await dbGet(k)); } loaded = true; };
   const run = () => K.job("g", "errG", async () => {
     K.setPx("5"); S.strict = true; await load(); K.say("Nifty…"); const today = day(Date.now() / 1000), from = add(today, -5 * 365 + 5);
     const N = await K.candles("13", "IDX_I", "INDEX", from, today), sess = [...new Set(Array.from(N[0], t => day(t)))]; if (sess.length < 250) throw new Error("Dhan gave only " + sess.length + " days of Nifty candles");
@@ -97,7 +95,7 @@
   function page() {
     if (!loaded && !loading && S.busy !== "g") { loading = load().catch(() => { loaded = true; }).then(() => { F.redraw(); }); }
     if (!loaded && S.busy !== "g") return K.CSS + '<div class="fBox"><div class="fHead">⚡ Gamma Hero Zero</div><div class="fSub">Reading the saved days…</div></div>';
-    const n = Object.values(D).filter(v => v && v.C).length, none = Object.values(D).filter(v => v && v.none).length, dm = d => d.split("-").reverse().join("-"), hd = K.CSS + `<div class="fBox"><div class="fHead">⚡ Gamma Hero Zero <small>real premium</small></div>${K.barD(false, true)}`; if (n < 30) return hd + "</div>";
+    const n = Object.values(D).filter(v => v && v.C).length, none = Object.values(D).filter(v => v && v.none).length, dm = d => d.split("-").reverse().join("-"), hd = K.CSS + `<div class="fBox"><div class="fHead">⚡ Gamma Hero Zero <small>NIFTY · BANKNIFTY</small></div>${K.barD(false, true)}`; if (n < 30) return hd + "</div>";
     const T = study(), xn = x => x === "half" ? "Half at 10×, half till 15:20" : x === "hold" ? "Till 15:20" : x + "×", all = T.base.map(r => r.d);
     const tb = rows => `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Calls</th><th>10×</th><th>₹ / call</th><th>₹ total</th><th>t</th></tr></thead><tbody>${rows.map(([a, z]) => `<tr><td class="btN">${a}</td><td>${z.n}</td><td>${z.hit}</td><td class="${cls(z.m)}">${inr(z.m)}</td><td class="${cls(z.tot)}">${inr(z.tot)}</td><td>${z.t.toFixed(1)}</td></tr>`).join("")}</tbody></table></div>`;
     const V = { yes: "✅ Held in 2025-26", weak: "⚠️ Profit in 2025-26, but it can be luck", no: "❌ Failed in 2025-26", few: "⚠️ Too few calls in 2025-26", none: "❌ No rule made a profit before 2025" };
@@ -115,6 +113,6 @@
       <div class="fSub">Biggest calls</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Bought</th><th>₹</th><th>Highest</th></tr></thead><tbody>${tops.map(r => `<tr><td class="btN">${dm(r.d)}<br><small>${esc(r.s)} ${r.strike} ${r.type}</small></td><td>${tm(r.m)}</td><td>${r.e.toFixed(2)}</td><td>${r.top.toFixed(1)}×</td></tr>`).join("")}</tbody></table></div>
       <small>After charges. Not checked: bid–ask, whole lots. NOT FOUND: ${none} day(s) without data of an expiring contract; strikes further than 10 from the money.</small></div>`;
   }
-  (async () => { await null; try { if (F.native()) { S.gzDone = !!(await dbGet("gzdone")); have = (await dbKeys("gz|")).length; if (have) F.redraw(); } } catch (e) {} })();
+  (async () => { await null; try { if (F.native()) { S.gzDone = !!(await dbGet("gzdone")); have = (await dbKeys("gz|")).filter(k => IX.some(x => k.endsWith("|" + x[0]))).length; if (have) F.redraw(); } } catch (e) {} })();
   window.mzGamma = { run, tile, page, _test: { D, plan, dies, one, prep, first, follow, setLoaded: v => { loaded = v; }, days, sum, study, money, gain, BASE, tm, mi, M0, NM, reset: () => { st = null; } } };
 })();
