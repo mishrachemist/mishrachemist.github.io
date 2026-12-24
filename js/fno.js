@@ -666,7 +666,7 @@
     const tile = K => { const t = K.filter(e => e.day === today); return `<span>${t.length} today</span><small>${K.length} in all</small>`; };
     const pages = {}; [["star", 2, "⭐ Calls"], ["star2", 3, "⭐⭐ Calls"], ["scr", 1, "🔎 Screener"], ["chain", 0, "📋 Option chain"]].forEach(([k, i, name]) => { const K = L.filter(LOG_PARTS[i][1]); pages[k] = [name, tile(K), () => part(LOG_PARTS[i]) + days(K)]; });
     pages.study = ["📊 Study", "<span>What works</span><small>checks · scores · times</small>", () => studyHtml(logLoad())];
-    if (bt) { const y = bt.tile(false, bd), d = bt.tile(true, bd); if (y) pages.bt = ["🕰️ Backtest", y, () => bt.page(false, bd)]; if (d) pages.btd = ["🕰️ Dhan 6 months", d, () => bt.page(true, bd)]; const y5 = bt.tile5(rm); if (y5) pages.bt5 = ["🕰️ Dhan 5 years", y5, () => bt.page5()]; const ls = bt.lossTile(rm); if (ls) pages.loss = ["📉 Why calls lose", ls, () => bt.lossPage()]; const gm = window.mzGamma && mzGamma.tile(rm); if (gm) pages.gam = ["⚡ Gamma Hero Zero", gm, () => mzGamma.page()]; const su = window.mzSetup && mzSetup.tile(rm); if (su) pages.setup = ["🎯 Set-up", su, () => mzSetup.page()]; const lv = window.mzLive && mzLive.tile(rm); if (lv) pages.live = ["🔍 Live or backtest?", lv, () => mzLive.page()]; const nx = window.mzNext && mzNext.tile(rm); if (nx) pages.next = ["🌙 Next day · future", nx, () => mzNext.page()]; }
+    if (bt) { const y = bt.tile(false, bd), d = bt.tile(true, bd); if (y) pages.bt = ["🕰️ Backtest", y, () => bt.page(false, bd)]; if (d) pages.btd = ["🕰️ Dhan 6 months", d, () => bt.page(true, bd)]; const y5 = bt.tile5(rm); if (y5) pages.bt5 = ["🕰️ Dhan 5 years", y5, () => bt.page5()]; const ls = bt.lossTile(rm); if (ls) pages.loss = ["📉 Why calls lose", ls, () => bt.lossPage()]; const gm = window.mzGamma && mzGamma.tile(rm); if (gm) pages.gam = ["⚡ Gamma Hero Zero", gm, () => mzGamma.page()]; const su = window.mzSetup && mzSetup.tile(rm); if (su) pages.setup = ["🎯 Set-up", su, () => mzSetup.page()]; const lv = window.mzLive && mzLive.tile(rm); if (lv) pages.live = ["🔍 Live or backtest?", lv, () => mzLive.page()]; const nx = window.mzNext && mzNext.tile(rm); if (nx) pages.next = ["🌙 Next day · future", nx, () => mzNext.page()]; const xi = window.mzIndex && mzIndex.tile(rm); if (xi) pages.ixf = ["🧭 Index filter", xi, () => mzIndex.page()]; }
     pages.all = ["📒 All calls", tile(L), () => days(L)];
     v.innerHTML = `<div class="fBar"><button type="button" data-act="logupd" class="scrGo" ${lb ? "disabled" : ""}>${lb ? "…" : rm ? "⟳ Reload" : "⟳ Update results"}</button>
         <span class="fStatus scrStat"><span>${L.length} calls</span><span class="mzInfoNote fRules" data-info-for="#${v.id} .scrStat">${esc(logRules())}</span></span>
@@ -1106,13 +1106,23 @@
   // the 📊 Study table "⭐ Pick" shows whether they work. Every other call is still made and logged as before.
   // 18-Dec-2026 (user): no daily limit - every call passing all checks is a ⭐ Pick (was at most 4 a day).
   const PICK = { SCORE_MIN: 8, THETA_MAX_PCT: 5, IV_HV_MAX: 1.3, SPREAD_MAX_PCT: 3, SL_MIN: 10, SL_MAX: 35, FROM_DAY: "2026-12-18" };
-  const PK_SHORT = { ag: "TIME+RSI", tm: "TIME", sc: "8+", all: "ALL", room: "ROOM", th: "Θ", iv: "IV", spr: "B/A", lv: "SL" };
+  const PK_SHORT = { ag: "TIME+RSI", tm: "TIME", sc: "8+", all: "ALL", room: "ROOM", th: "Θ", iv: "IV", spr: "B/A", lv: "SL", ix: "INDEX" };
   function pickChecks(S, r) {
     const a = r.a, o = r.opt, dn = r.q.side === -1, chk = [], add = (k, name, ok, txt) => chk.push({ k, name, ok, txt });
     add("ag", `Time ${AG.FNO_FROM}–${AG.FNO_TO} and RSI ✓`, timeRsi(S, r), istHM(new Date(S.at || Date.now())));
     add("sc", `Score ≥ ${PICK.SCORE_MIN}/10`, a.score >= PICK.SCORE_MIN, a.score + "/10");
     add("room", `No ${dn ? "support" : "resistance"} before the share's T1`, !a.block, a.block ? f2(a.block) : "clear");
+    // 25-Dec-2026 (user): no PUT while the share's own index is bullish, no CALL while it is bearish (not counted when its candles are not there)
+    { const x = r.ix || {}; add("ix", `${x.n || "Index"} not ${dn ? "bullish" : "bearish"}`, x.up == null ? null : dn ? !x.up : !x.dn, x.txt || NF); }
     return optChecks(chk, add, a, o);
+  }
+  // the index of each share (data/fno-index.json, from NSE's lists) and its trend now, by the same rule as the Nifty check
+  let IXL = null;
+  async function indexTrend(rows, nifty, m) {
+    if (!IXL) { const q = await fetch("data/fno-index.json", { cache: "no-cache" }); if (!q.ok) throw new Error("HTTP " + q.status); const j = await q.json(); if (!j || !j.s || !j.ix) throw new Error("not complete"); IXL = j; }
+    const last = IXL.ix.length - 1, B = new Map(), of = r => { const i = IXL.s[r.q.symbol]; return i == null ? last : i; };
+    await Promise.all([...new Set(rows.map(of))].map(async i => { let b = null; try { if (i === last) b = nifty; else { const y = await yahoo(IXL.ix[i].y, "15m", "1mo"); b = y && mDay(m, y[y.length - 1].t) === mDate(m) ? niftyBias(y, m) : null; } } catch (e) {} B.set(i, b); }));
+    rows.forEach(r => { const i = of(r), b = B.get(i); r.ix = Object.assign({ n: IXL.ix[i].n }, b || { up: null, dn: null, txt: NF }); });
   }
   // indices: the Option chain checklist all ✓ (it already holds trend, VWAP / last 15 min, PCR, OI writing, room to the OI wall, time)
   function idxPickChecks(S, r) {
@@ -1224,6 +1234,7 @@
       {
         // the option of each call (the background scan: only calls inside the entry time)
         const want = out.filter(x => x.a && (S.bg ? x.a.go === "now" : x.a.go)).slice(0, C.optTop);
+        try { await indexTrend(want.filter(r => r.a.go === "now"), S.nifty, m); } catch (e) { mzErrAdd("F&O Screener · index of the shares", String(e && e.message || e)); }
         for (const r of want) {
           try { r.opt = await optFor(r.q.symbol, r.q.side, r.a); } catch (e) { r.opt = { err: e.message }; }
           if (r.a.go === "now" && r.opt && r.opt.p) r.pick = pickChecks(S, r);
@@ -1366,7 +1377,7 @@
           `Greeks (Δ delta, Γ gamma, Θ theta a day): Black-Scholes on NSE's IV of that strike, interest ${(RISK_FREE * 100).toFixed(2)} % (RBI repo rate, 04-Dec-2026), no dividend; HV 20 = the share's own yearly volatility from its last 20 days. ` +
           `SL = the share's SL (${c.ATR_MULT} × ATR below / above the entry) turned into premium with delta + gamma, kept between −${PICK.SL_MIN} % and −${PICK.SL_MAX} %; book everything at 1:2 (⭐⭐ at 1:3), SL stays till then (fixed SL −${FNO_CFG.SL_PCT} % only when NSE gives no IV). Options are read for the first ${C.optTop} calls. Tap a call for its option chain. ` +
           `Indices (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY) are checked in every scan too: the Option chain checklist all ✓ = BUY CE / PE on the ATM option (expiry and theta rule as above); the index's SL = spot ∓ ${c.ATR_MULT} × ATR(14) of 15-min candles. ` +
-          `⭐ Pick (no daily limit): shares = signal ${AG.FNO_FROM}–${AG.FNO_TO} with RSI ✓ + score ≥ ${PICK.SCORE_MIN}/10 + no resistance / support before the share's T1 + theta ≤ ${PICK.THETA_MAX_PCT} % a day + IV ≤ ${PICK.IV_HV_MAX}× HV 20 + bid–ask ≤ ${PICK.SPREAD_MAX_PCT} % (when NSE gives bid / ask) + SL from the Greeks; indices = time ${AG.FNO_FROM}–${AG.FNO_TO} + checklist all ✓ + the same theta / IV / bid–ask / SL checks. ⭐⭐: the ⭐ shares (no index) without the low-volatility ones - HV 20 at or above the middle HV of all shares checked in that scan; same SL, T1 = 1:2, T2 = 1:3. ⭐ and ⭐⭐ calls get the phone notification and go to Moltrix Edge. These limits are a starting proposal, to be checked in the 📊 Study. ` +
+          `⭐ Pick (no daily limit): shares = signal ${AG.FNO_FROM}–${AG.FNO_TO} with RSI ✓ + score ≥ ${PICK.SCORE_MIN}/10 + no resistance / support before the share's T1 + the share's own index not against the call + theta ≤ ${PICK.THETA_MAX_PCT} % a day + IV ≤ ${PICK.IV_HV_MAX}× HV 20 + bid–ask ≤ ${PICK.SPREAD_MAX_PCT} % (when NSE gives bid / ask) + SL from the Greeks; indices = time ${AG.FNO_FROM}–${AG.FNO_TO} + checklist all ✓ + the same theta / IV / bid–ask / SL checks. ⭐⭐: the ⭐ shares (no index) without the low-volatility ones - HV 20 at or above the middle HV of all shares checked in that scan; same SL, T1 = 1:2, T2 = 1:3. ⭐ and ⭐⭐ calls get the phone notification and go to Moltrix Edge. These limits are a starting proposal, to be checked in the 📊 Study. ` +
       `Scan again every ${c.RESCAN_MIN} min while this tab is open; with 🔔 Background scan ON the app scans F&O every ${c.RESCAN_MIN} min ${c.WINDOW[0]}–${c.WINDOW[1]} on weekdays with the app closed (skipped when this tab scanned in the last 10 min) and adds the calls to the Log; a phone notification only for a new ⭐ Pick call (once per stock per day). ` +
       `Delay of Yahoo data: NOT FOUND. A checklist, not a prediction; not investment advice.`;
   }
@@ -1398,7 +1409,7 @@
       PICK, AG, RISK_FREE, PER: SCRS.fno.per, TOP: SCRS.fno.optTop, day: t => mDay(MK.in, t), hm: t => mSlot(MK.in, t), at: (t, f) => { clock = t * 1000; try { return f(); } finally { clock = 0; } },
       lots: async () => { try { await lotCsv(); } catch (e) {} return lotLoad().l; }, redraw: () => renderLog(), saved: () => relayQueue() },
     _test: { btSaved, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, twoOf, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
-      scrChecks: (bars, nb, side) => tenChecks(bars, nb, side, MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
+      indexTrend, pickChecks, scrChecks: (bars, nb, side) => tenChecks(bars, nb, side, MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); });
 })();
