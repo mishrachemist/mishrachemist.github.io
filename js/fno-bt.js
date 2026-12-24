@@ -56,11 +56,14 @@
     const set = (i, st, x, k) => { if (!u[i]) u[i] = [st, r2(k != null ? k : (x - o.p) / R), r2(x - o.p)]; };
     return {
       // one candle / minute (premium's low, high); true = nothing left open. The low is looked at first.
-      bar(lo, hi) {
-        if (lo <= o.sl) { if (hi >= (hit ? t2 : t1)) both = 1; if (hit) set(1, "ENTRY", o.p, 0); [0, 1, 2].forEach(i => set(i, "SL", o.sl, -1)); return true; }
-        if (hit && lo <= o.p) set(1, "ENTRY", o.p, 0);
-        if (hi >= t1) { hit = true; set(0, "T1", t1, 1 + n); }
-        if (hi >= t2) { [1, 2].forEach(i => set(i, "T2", t2, 2 + n)); return true; }
+      // jump (25-Dec-2026): the premium can jump over a price between two minutes - a whole minute below the SL is sold at that minute's
+      // high, a whole minute above the target at its low (before, both were taken at the very price: the SL looked better than it is)
+      bar(lo, hi, jump) {
+        const dn = x => jump && hi < x ? hi : x, up = x => jump && lo > x ? lo : x, K = (x, y, k) => x === y ? k : null, e0 = dn(o.p), s0 = dn(o.sl), a = up(t1), b = up(t2);
+        if (lo <= o.sl) { if (hi >= (hit ? t2 : t1)) both = 1; if (hit) set(1, "ENTRY", e0, K(e0, o.p, 0)); [0, 1, 2].forEach(i => set(i, "SL", s0, K(s0, o.sl, -1))); return true; }
+        if (hit && lo <= o.p) set(1, "ENTRY", e0, K(e0, o.p, 0));
+        if (hi >= t1) { hit = true; set(0, "T1", a, K(a, t1, 1 + n)); }
+        if (hi >= t2) { [1, 2].forEach(i => set(i, "T2", b, K(b, t2, 2 + n))); return true; }
         return false;
       },
       end(x, at) { if (x != null) [0, 1, 2].forEach(i => set(i, "15:15", x)); return { u, at, both, t1hit: hit }; }
@@ -168,7 +171,7 @@
   const ready = (async () => { await null; for (const k of F.native() ? [KEY, KEYD] : []) { try {
     const c = await dbGet("r|" + k); if (c && !RES[k]) RES[k] = c;
     const t = localStorage.getItem(k); if (t) { const j = JSON.parse(t); if (j && !RES[k]) { await dbPut("r|" + k, j); if (!RES[k]) RES[k] = j; } localStorage.removeItem(k); }
-  } catch (e) {} } if (F.native()) await load5().catch(() => {}); if (RES[KEY] || RES[KEYD] || Object.keys(cur5()).length) F.redraw(); })();
+  } catch (e) {} } if (F.native()) { await load5().catch(() => {}); await rejumpAll().catch(() => {}); } if (RES[KEY] || RES[KEYD] || Object.keys(cur5()).length) F.redraw(); })();
   const dbKeys = async (a, b) => { const d = await db(); return new Promise((ok, no) => { const q = d.transaction("d").objectStore("d").getAllKeys(IDBKeyRange.bound(a, b || a + "\uffff")); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); };
   const dbDel = async L => { const d = await db(); return new Promise((ok, no) => { const t = d.transaction("d", "readwrite"), o = t.objectStore("d"); L.forEach(k => o.delete(k)); t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error); }); };
   // ---- requests: one every DH_GAP ms; "wait" answers are asked again ----
@@ -265,7 +268,7 @@
     const T = track(o, two), nf = at => ({ nf: 1, at, both: 0 }), lost = t => bars.lost.filter(y => y < t).length > 10; let last = null;
     for (const b of bars) {
       if (hm(b.t) >= SQ) return lost(b.t) ? nf(hm(b.t)) : T.end(b.o, hm(b.t));
-      if (T.bar(b.l, b.h)) return lost(b.t) ? nf(hm(b.t)) : T.end(null, hm(b.t));
+      if (T.bar(b.l, b.h, b !== bars[0])) return lost(b.t) ? nf(hm(b.t)) : T.end(null, hm(b.t));
       last = b;
     }
     return !last || hm(last.t) < "15:00" || lost(last.t) ? nf("") : T.end(last.c, hm(last.t));
@@ -277,6 +280,16 @@
   // premium: Uint16, 3 a minute (high, low, close) from the entry minute to 15:20, in 1/1000 of the entry price; 0 = no trade known
   const PMIN = 15 * 60 + 20;
   function premPath(o, bars) { const m0 = +hm(bars[0].t).slice(0, 2) * 60 + +hm(bars[0].t).slice(3, 5), n = PMIN - m0 + 1, A = new Uint16Array(Math.max(0, n) * 3), q = x => Math.max(1, Math.min(65535, Math.round(x / o.p * 1000))); bars.forEach(b => { const i = Math.round((b.t - bars[0].t) / 60); if (i < n) { A[i * 3] = q(b.h); A[i * 3 + 1] = q(b.l); A[i * 3 + 2] = q(b.c); } }); return A; }
+  // 25-Dec-2026: a part made before "jump" gets the same filling rule from its saved minutes; endings stay, only prices change
+  function rejump(x, P) {
+    const e = x.e, tol = e * 6e-4, n = P.length / 3, z = v => v * e / 1000, R = e - x.sl;
+    [x.a, x.b].forEach((q, two) => { if (!q || !q[0]) return; const t1 = two ? F.tick(e + 2 * R) : x.t1, t2 = two ? F.tick(e + 3 * R) : x.t2;
+      q[0].forEach(u => { if (!u || u[0] === "15:15") return; const dn = u[0] === "SL" || u[0] === "ENTRY", lv = u[0] === "SL" ? x.sl : u[0] === "ENTRY" ? e : u[0] === "T1" ? t1 : t2; let hit = u[0] !== "ENTRY";
+        for (let m = 0; m < n; m++) { if (!P[m * 3]) continue; const h = z(P[m * 3]), l = z(P[m * 3 + 1]);
+          if (hit && (dn ? l <= lv + tol : h >= lv - tol)) { const p = m > 0 && dn && h < lv - tol ? h : m > 0 && !dn && l > lv + tol ? l : lv; if (p !== lv) { u[1] = r2((p - e) / R); u[2] = r2(p - e); } break; }
+          if (!hit && h >= t1 - tol) hit = true; } }); });
+  }
+  async function rejumpAll() { let n = 0; for (const a of Object.keys(G5.parts)) { const p = G5.parts[a]; if (p.j || !p.rows) continue; const W = await dbGet("7p|" + a); if (!W || W.prem.length !== p.rows.length) continue; p.rows.forEach((x, i) => { if (W.prem[i]) rejump(x, W.prem[i]); }); p.j = 1; await dbPut("7r|" + a, p); n++; } return n; }
   // share: Float32, SW a call = 24 × 15-min candles (open, high, low, close) from the call on, then open + close of the next 5 sessions; as a part of the call's price
   const SC = 24, SN = 5, SW = SC * 4 + SN * 2;
   function sharePath(H, sess, c, A, at) {
@@ -335,7 +348,7 @@
         await pool(syms, 4, async s => { const A = ids6[s] ? await candles(ids6[s], "NSE_EQ", "EQUITY", add(a, -P80), end) : null; say(`Candles ${++done}/${syms.length}`); if (A && A[0].length) H.set(s, wrapT(A)); else miss++; });
         if (H.size < 50) throw Object.assign(new Error("candles of only " + H.size + " shares"), { fatal: true });
         const p = await price(H, nifty, nd, sess, test, ids6, lots, true, mem); p.fit.sort((x, y) => x - y);
-        const res = { v: 1, a, days: test, n: H.size, miss, no: p.no, why: p.why, ivx: p.ivx, fit: p.fit.length ? r2(p.fit[Math.floor(p.fit.length / 2)]) : null, rows: p.rows };
+        const res = { v: 1, j: 1, a, days: test, n: H.size, miss, no: p.no, why: p.why, ivx: p.ivx, fit: p.fit.length ? r2(p.fit[Math.floor(p.fit.length / 2)]) : null, rows: p.rows };
         p.way.a = a; await dbPut("7p|" + a, p.way); await dbPut("7r|" + a, res); G5.parts[a] = res; if (window.mzSetup) mzSetup.partDone();
         await dbDel((await dbKeys("5o|")).concat((await dbKeys("5c|NSE_EQ|")).filter(k => k.split("|")[3] >= a))); F.redraw();
       }
@@ -522,5 +535,5 @@
       <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}. ✓ = the rule of the calls now.</small><br>`}
       <small>Not checked: bid–ask, ${R.real ? "" : "IV cost, "}index calls${R.real && S.view === 4 ? "" : ", charges"}. SL and target in one ${R.real ? "minute" : "candle"} = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
   }
-  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, page5, tile5, lossTile, lossPage, run, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, kit: { prem, ids, S, F, job, say, pool, dh, candles, sessions, dbGet, dbPut, dbKeys, dbDel, add, day, hm, iso, esc, r2, inr, cls, barD, CSS, setPx: v => { px = v; } }, _test: { iso8: x => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(x); return m ? `${m[3]}-${String(MON.findIndex(z => z.toLowerCase() === m[2].toLowerCase()) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}` : String(x).slice(0, 10); }, premPath, SW, SC, PMIN, old5, END5, cur5, setLists: x => { LISTS = x; }, lossStudy, lossRows, probe5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, study, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
+  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, page5, tile5, lossTile, lossPage, run, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, kit: { prem, ids, S, F, job, say, pool, dh, candles, sessions, dbGet, dbPut, dbKeys, dbDel, add, day, hm, iso, esc, r2, inr, cls, barD, CSS, setPx: v => { px = v; } }, _test: { track, rejump, rejumpAll, iso8: x => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(x); return m ? `${m[3]}-${String(MON.findIndex(z => z.toLowerCase() === m[2].toLowerCase()) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}` : String(x).slice(0, 10); }, premPath, SW, SC, PMIN, old5, END5, cur5, setLists: x => { LISTS = x; }, lossStudy, lossRows, probe5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, study, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
 })();
