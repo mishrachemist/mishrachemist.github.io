@@ -64,6 +64,14 @@
   const relayPack = S => ({ at: S.at, universe: S.universe, src: S.src || "", total: S.total, err: S.err || "", nifty: S.nifty || null,
     list: S.list.filter(x => x.a && (x.a.go || x.a.signal === "WATCH")).map(x => ({ q: x.q, a: x.a, opt: x.opt || null, pick: x.pick || null, isPick: !!x.isPick, two: x.two || null, isTwo: !!x.isTwo })),
     idx: (S.idx || []).map(x => ({ q: x.q, a: x.a, opt: x.opt || null, pick: x.pick || null, isPick: !!x.isPick, exp: x.exp || "", err: x.err || "" })) });
+  // the backtest's last results [60 days, Dhan 6 months]. The background scan page has no js/fno-bt.js: it reads the phone's IndexedDB itself
+  async function btSaved() {
+    const K = ["fnoBt", "fnoBtD"], B = window.mzFnoBt; if (B) { await B.ready; return K.map(k => B.load(k)); }
+    const old = k => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } };
+    const d = await new Promise(ok => { try { const q = indexedDB.open("mzDhan", 1); q.onupgradeneeded = () => q.result.createObjectStore("d"); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); } catch (e) { ok(null); } });
+    const out = await Promise.all(K.map(k => new Promise(ok => { if (!d) { ok(old(k)); return; } const q = d.transaction("d").objectStore("d").get("r|" + k); q.onsuccess = () => ok(q.result || old(k)); q.onerror = () => ok(old(k)); })));
+    if (d) d.close(); return out;
+  }
   async function relayPush() {
     if (!native()) return;
     let P = {}; try { P = JSON.parse(localStorage.getItem(RELAY_KEY) || "{}") || {}; } catch (e) { P = {}; }
@@ -74,7 +82,8 @@
     const withAg = L => L.map(e => Object.assign({}, e, { ag: !!e.pk && !e.ds, ag2: !!e.ds }, e.bk ? { t1: tgt(e), t2: tgt(e), bk: undefined, bx: tgtR(e) } : null));   // the one price to book at; bx = 2 / 3 (1:2 / 1:3), read by Moltrix Calls version 13 (version 12 took bk as 1:2 only)
     let sum = null; try { sum = JSON.parse(localStorage.getItem("callSumMeta") || "null"); } catch (e) {}
     let holidays = null; try { holidays = await nseHolidays(); } catch (e) {}
-    const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: withAg(logLoad()) }, sum, holidays, ...Object.fromEntries([["bt", "fnoBt"], ["btd", "fnoBtD"]].map(([k, n]) => { try { return [k, JSON.parse(localStorage.getItem(n) || "null")]; } catch (e) { return [k, null]; } })) });
+    const [bt, btd] = await btSaved();
+    const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: withAg(logLoad()) }, sum, holidays, bt, btd });
     const tok = await relayToken();
     const r = await fetch(RELAY_URL, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body });
     if (!r.ok) throw new Error("OneDrive HTTP " + r.status);
@@ -1388,7 +1397,7 @@
     _bt: { native, callT, yahoo, listOf, logLoad: () => logLoad(), prefilter, hvMedian, greeks, nCdf, tick, optLevels, niftyBias: b => niftyBias(b, MK.in), tenChecks: (b, nb, side) => tenChecks(b, nb, side, MK.in),
       PICK, AG, RISK_FREE, PER: SCRS.fno.per, TOP: SCRS.fno.optTop, day: t => mDay(MK.in, t), hm: t => mSlot(MK.in, t), at: (t, f) => { clock = t * 1000; try { return f(); } finally { clock = 0; } },
       lots: async () => { try { await lotCsv(); } catch (e) {} return lotLoad().l; }, redraw: () => renderLog(), saved: () => relayQueue() },
-    _test: { hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, twoOf, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
+    _test: { btSaved, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, twoOf, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
       scrChecks: (bars, nb, side) => tenChecks(bars, nb, side, MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); });

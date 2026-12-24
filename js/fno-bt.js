@@ -14,7 +14,8 @@
   const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
   const r2 = v => Math.round(v * 100) / 100, zip = x => x && [x.nf ? null : x.u, x.at, x.both, x.t1hit ? 1 : 0];
   const nap = ms => new Promise(r => setTimeout(r, ms));
-  const load = k => { try { const j = JSON.parse(localStorage.getItem(k || KEY) || "null"); return j && j.v === V ? j : null; } catch (e) { return null; } };
+  // the last results (24-Dec-2026: in IndexedDB, 6 months of calls do not fit into localStorage); RES = the copy in memory
+  const RES = {}, load = k => { const j = RES[k || KEY]; return j && j.v === V ? j : null; };
   const day = t => F.day(t), hm = t => F.hm(t);
   // usual strike steps by price (NSE's own steps per share are not in this data) - ESTIMATED
   const stepOf = p => p < 50 ? 1 : p < 250 ? 2.5 : p < 500 ? 5 : p < 1000 ? 10 : p < 2500 ? 20 : p < 5000 ? 50 : 100;
@@ -128,7 +129,7 @@
     try { await fn(); } catch (e) { S[ek] = e.message === "stopped" ? "Stopped" : String(e && e.message || e); }
     finally { S.busy = ""; S.msg = ""; if (lock) lock.release().catch(() => {}); F.redraw(); }
   }
-  const keep = (k, res, ek) => { try { localStorage.setItem(k, JSON.stringify(res)); } catch (e) { S[ek] = "not saved on the phone: " + e.message; } F.saved(); };
+  const keep = async (k, res, ek) => { RES[k] = res; try { await dbPut("r|" + k, res); localStorage.removeItem(k); } catch (e) { S[ek] = "not saved on the phone: " + (e && e.message || e); } F.saved(); };
 
   const run = () => job("y", "err", async () => {
     say("NSE's F&O list…");
@@ -151,7 +152,7 @@
     const lots = await F.lots().catch(() => ({}));
     const rows = calls.map(c => { let b = M.get(c.s); if (b.sec === 300 && !b.some(x => x.t === c.t)) b = b15(c.s);
       return rowOf(c, lots, follow(c.o, c.side, c.iv, c.t, c.d, b, false), c.two ? follow(c.o, c.side, c.iv, c.t, c.d, b, true) : null); });
-    keep(KEY, { v: V, at: Date.now(), days: test, n: H.size, miss, ivk: r2(ivk), ivn: ra.length, no5, rows, log: realLog(test) }, "err");
+    await keep(KEY, { v: V, at: Date.now(), days: test, n: H.size, miss, ivk: r2(ivk), ivn: ra.length, no5, rows, log: realLog(test) }, "err");
   });
 
   // =============== Dhan · 6 months, real premiums ===============
@@ -161,6 +162,11 @@
   const db = () => dbP || (dbP = new Promise((ok, no) => { const r = indexedDB.open("mzDhan", 1); r.onupgradeneeded = () => r.result.createObjectStore("d"); r.onsuccess = () => ok(r.result); r.onerror = () => { dbP = null; no(r.error); }; }));
   const dbGet = async k => { const d = await db(); return new Promise((ok, no) => { const q = d.transaction("d").objectStore("d").get(k); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); };
   const dbPut = async (k, v) => { const d = await db(); return new Promise((ok, no) => { const t = d.transaction("d", "readwrite"); t.objectStore("d").put(v, k); t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error || new Error("phone storage full")); }); };
+  // results of an earlier run; one still in localStorage is moved over (that frees its space there)
+  const ready = (async () => { for (const k of F.native() ? [KEY, KEYD] : []) { try {
+    const c = await dbGet("r|" + k); if (c && !RES[k]) RES[k] = c;
+    const t = localStorage.getItem(k); if (t) { const j = JSON.parse(t); if (j && !RES[k]) { await dbPut("r|" + k, j); if (!RES[k]) RES[k] = j; } localStorage.removeItem(k); }
+  } catch (e) {} } if (RES[KEY] || RES[KEYD]) F.redraw(); })();
   // ---- requests: one every DH_GAP ms; "wait" answers are asked again ----
   let slot = 0;
   const turn = async () => { const w = Math.max(0, slot - Date.now()); slot = Date.now() + w + (S.gap == null ? DH_GAP : S.gap); if (w) await nap(w); };
@@ -271,7 +277,7 @@
     const lots = await F.lots().catch(() => ({}));
     const rows = ok.sort((a, b) => a.t - b.t || (a.s < b.s ? -1 : 1)).filter(c => { const q = `${c.d}|${c.s}|${c.o.k}${c.o.type}`; return seen.has(q) ? false : seen.add(q); }).map(c => rowOf(c, lots, c.one, c.tw));
     fit.sort((a, b) => a - b);
-    keep(KEYD, { v: V, real: 1, at: Date.now(), days: test, n: H.size, miss, no, ivx, fit: fit.length ? r2(fit[Math.floor(fit.length / 2)]) : null, rows, log: realLog(test) }, "errD");
+    await keep(KEYD, { v: V, real: 1, at: Date.now(), days: test, n: H.size, miss, no, ivx, fit: fit.length ? r2(fit[Math.floor(fit.length / 2)]) : null, rows, log: realLog(test) }, "errD");
   });
   // a try before the long run: is the token alive, does the plan give shares' candles and - separately - expired share options?
   const checkD = () => job("c", "errD", async () => {
@@ -336,5 +342,5 @@
       <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}. ✓ = the rule of the calls now.</small><br>`}
       <small>Not checked: bid–ask, ${R.real ? "" : "IV cost, "}index calls, charges. SL and target in one ${R.real ? "minute" : "candle"} = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
   }
-  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, run, dhan, load, stop() { S.stop = true; }, busy: () => !!S.busy, _test: { runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
+  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, run, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, _test: { keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
 })();

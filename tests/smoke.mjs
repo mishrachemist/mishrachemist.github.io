@@ -237,7 +237,13 @@ const NATIVE_MOCK = (today) => {
   if (process.env.BTSHOT) for (const [k, n] of [["#fnoRoot", ""], ["back", "2"]]) { if (k === "back") await p.evaluate(() => document.querySelector("#fnoRoot .fLogBack").click());
     await p.evaluate(() => { const d = document.createElement("div"); d.id = "section-marketdash"; d.dataset.shot = "1"; d.style.cssText = "display:block;position:fixed;inset:0;z-index:2147483647;overflow:auto;background:#efe9dd;padding:8px"; d.append(document.getElementById("fnoRoot").cloneNode(true)); document.body.append(d); });
     await p.waitForTimeout(700); await p.screenshot({ path: process.env.BTSHOT.replace(".png", n + ".png") }); await p.evaluate(() => document.querySelector("[data-shot]").remove()); }
-  await p.evaluate(() => localStorage.removeItem("fnoBt"));
+  // 24-Dec-2026: results too big for localStorage are kept in IndexedDB, also found by the background page (no js/fno-bt.js there)
+  const big = await p.evaluate(async () => {
+    const B = mzFnoBt, T = B._test, o = {}, R = { v: 2, at: 1, days: [], rows: Array.from({ length: 60000 }, (_, i) => ({ s: "SHARE" + i, pad: "x".repeat(100) })) };
+    localStorage.setItem("fnoBtD", "{}"); await T.keep("fnoBtD", R, "errD"); o.err = T.S.errD; o.ls = localStorage.getItem("fnoBtD"); o.n = B.load("fnoBtD").rows.length;
+    window.mzFnoBt = null; o.bg = (await mzFno._test.btSaved()).map(x => x ? x.rows.length > 0 : null).join(); window.mzFnoBt = B;
+    delete T.RES.fnoBtD; delete T.RES.fnoBt; const q = indexedDB.open("mzDhan"); await new Promise(r => { q.onsuccess = () => { const x = q.result.transaction("d", "readwrite"); x.objectStore("d").clear(); x.oncomplete = r; }; }); q.result.close(); return o; });
+  if (JSON.stringify(big) !== JSON.stringify({ err: "", ls: null, n: 60000, bg: "true,true" })) fails.push("B: big backtest result " + JSON.stringify(big));
   const btWant = { err: "", days: 18, some: true, same: true, diff: true, shown: "18,18", exp: "2026-11-23", bs: "10.99/5.17", f: "SL-1/SL-1/SL-1,T11/T22/T22,T11/ENTRY0/SL-1,SL-1/SL-1/SL-1" };
   if (JSON.stringify(bt) !== JSON.stringify(btWant)) fails.push("B: backtest " + JSON.stringify(bt));
   // 23-Dec-2026: the 6-month backtest from Dhan: real premium minute by minute, the strike followed at ATM±1…3, a dead token named, nothing asked twice
