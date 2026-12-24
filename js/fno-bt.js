@@ -336,7 +336,7 @@
         if (H.size < 50) throw Object.assign(new Error("candles of only " + H.size + " shares"), { fatal: true });
         const p = await price(H, nifty, nd, sess, test, ids6, lots, true, mem); p.fit.sort((x, y) => x - y);
         const res = { v: 1, a, days: test, n: H.size, miss, no: p.no, why: p.why, ivx: p.ivx, fit: p.fit.length ? r2(p.fit[Math.floor(p.fit.length / 2)]) : null, rows: p.rows };
-        p.way.a = a; await dbPut("7p|" + a, p.way); await dbPut("7r|" + a, res); G5.parts[a] = res;
+        p.way.a = a; await dbPut("7p|" + a, p.way); await dbPut("7r|" + a, res); G5.parts[a] = res; if (window.mzSetup) mzSetup.partDone();
         await dbDel((await dbKeys("5o|")).concat((await dbKeys("5c|NSE_EQ|")).filter(k => k.split("|")[3] >= a))); F.redraw();
       }
     }
