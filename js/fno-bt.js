@@ -361,9 +361,9 @@
     await step("Expired share options", async () => { cp.last = ""; for (let i = 0; i < 4; i++) { const A = await prem("2885", d, "CE", 1, 0, true); if (A && A[0].length) return `${A[0].length} minutes · ${d.split("-").reverse().join("-")}`; do d = add(d, -1); while ([0, 6].includes(new Date(d).getUTCDay())); } throw new Error(cp.last || "no premiums in the answer"); });
   });
   function dhan(a) {
-    if (a === "dhkey") { if (hasDhan()) MoltrixApp.dhanAsk(); } else if (a === "dhchk") checkD(); else if (a === "dhrun") runD(); else if (a === "dhrun5") run5(); else if (a === "dhprobe") probe5();
+    if (a === "dhkey") { if (hasDhan()) MoltrixApp.dhanAsk(); } else if (a === "dhchk") checkD(); else if (a === "dhrun") runD(); else if (a === "dhrun5") run5(); else if (a === "dhprobe") probe5(); else if (a === "dhgam" && window.mzGamma) mzGamma.run();
   }
-  window.mzDhanSet = () => { S.chk = null; S.errD = ""; S.err5 = ""; F.redraw(); };
+  window.mzDhanSet = () => { S.chk = null; S.errD = ""; S.err5 = ""; S.errG = ""; F.redraw(); };
 
   // ---------- the table ----------
   const CSS = `<style>.btT{max-height:340px;overflow:auto}.btD{border-top:1px solid rgba(148,163,184,.25);padding:6px 0}.btD summary{cursor:pointer;font-weight:700}.btV{grid-template-columns:repeat(4,1fr)!important}.btV3{grid-template-columns:repeat(3,1fr)!important}.btH{color:#93c5fd;padding-top:8px!important}.btN{white-space:normal!important}.btR{display:flex;flex-wrap:wrap;gap:2px 12px;justify-content:space-between;font-size:12px;padding:5px 0;border-top:1px dashed rgba(148,163,184,.2)}</style>`;
@@ -468,11 +468,11 @@
     if (!R) return `<span>Not run yet</span><small>${d ? "real premium" : "60 days · estimated"}</small>`;
     const o = sum(R.rows, "a", 0); return `<span>${R.days.length} days</span><small>⭐ ${o.n} calls</small>`;
   }
-  function barD(y5) {
+  function barD(y5, g) {      // g = the gamma check (js/fno-gamma.js)
     const t = hasDhan() ? tok() : {}, left = t.exp ? t.exp - Date.now() / 1000 : null, b = (a, x, off) => `<button type="button" data-act="${a}" class="scrGo" ${off ? "disabled" : ""}>${x}</button>`;
     if (!hasDhan()) return `<div class="fBar"><span class="fStatus">⚠️ Update the Moltrix app (☰ → Download Android App)</span></div>`;
-    const mine = S.busy === "c" || S.busy === (y5 ? "5" : "d"), er = (y5 && S.err5) || S.errD, ok = t.has && !(left != null && left <= 0);
-    return `<div class="fBar">${b("dhkey", "🔑 Token", mine)}${b("dhchk", "✓ Check", !ok || S.busy)}${mine ? b("btstop", "■ Stop") : b(y5 ? "dhrun5" : "dhrun", y5 ? "▶ Run 5 years" : "▶ Run 6 months", !ok || S.busy)}</div>
+    const mine = S.busy === "c" || S.busy === (g ? "g" : y5 ? "5" : "d"), er = (g ? S.errG : y5 && S.err5) || S.errD, ok = t.has && !(left != null && left <= 0);
+    return `<div class="fBar">${b("dhkey", "🔑 Token", mine)}${b("dhchk", "✓ Check", !ok || S.busy)}${mine ? b("btstop", "■ Stop") : b(g ? "dhgam" : y5 ? "dhrun5" : "dhrun", y5 || g ? "▶ Run 5 years" : "▶ Run 6 months", !ok || S.busy)}</div>
       <div class="fBar"><span class="fStatus" ${mine ? 'id="fnoBtMsg"' : ""}>${esc(mine ? S.msg : er ? "⚠️ " + er : !t.has ? "No token" : left == null ? "Token saved" : left <= 0 ? "⚠️ Token expired" : "Token: " + Math.floor(left / 3600) + " h left")}</span></div>
       ${(S.chk || []).map(x => `<div class="btR"><span>${x[1] ? "✅" : "❌"} ${esc(x[0])}</span><span>${esc(x[2])}</span></div>`).join("")}`;
   }
@@ -500,5 +500,5 @@
       <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}. ✓ = the rule of the calls now.</small><br>`}
       <small>Not checked: bid–ask, ${R.real ? "" : "IV cost, "}index calls${R.real && S.view === 4 ? "" : ", charges"}. SL and target in one ${R.real ? "minute" : "candle"} = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
   }
-  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, page5, tile5, lossTile, lossPage, run, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, _test: { lossStudy, lossRows, probe5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, study, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
+  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, page5, tile5, lossTile, lossPage, run, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, kit: { S, F, job, say, pool, dh, candles, sessions, dbGet, dbPut, dbKeys, dbDel, add, day, hm, iso, esc, r2, inr, cls, barD, CSS, setPx: v => { px = v; } }, _test: { lossStudy, lossRows, probe5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, study, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
 })();

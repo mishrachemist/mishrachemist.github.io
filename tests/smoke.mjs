@@ -213,7 +213,7 @@ const NATIVE_MOCK = (today) => {
   const lgt = await p.evaluate(async () => { const q = x => [...document.querySelectorAll("#fnoRoot " + x)], keys = q(".fLogTile").map(x => x.dataset.log), o = { keys: keys.join(), bad: [] };
     const hid = []; for (let el = document.getElementById("fnoRoot"); el && el !== document.body; el = el.parentElement) if (el.classList.contains("hidden")) { hid.push(el); el.classList.remove("hidden"); }
     for (const k of keys) { q(`.fLogTile[data-log="${k}"]`)[0].click(); if (q(".fLogTile").length || !q(".fLogBack").length || !q(".fBox").length) o.bad.push(k); if (!appBackStep() || q(".fLogTile").length !== keys.length) o.bad.push(k + " back"); if (q(".fLogBack")[0]) q(".fLogBack")[0].click(); } hid.forEach(el => el.classList.add("hidden")); return o; });
-  if (JSON.stringify(lgt) !== '{"keys":"star,star2,scr,chain,study,bt,btd,bt5,all","bad":[]}') fails.push("B: Log tiles " + JSON.stringify(lgt));
+  if (JSON.stringify(lgt) !== '{"keys":"star,star2,scr,chain,study,bt,btd,bt5,gam,all","bad":[]}') fails.push("B: Log tiles " + JSON.stringify(lgt));
   await p.evaluate(() => document.querySelector('#fnoRoot [data-log="bt"]').click());
   const bt = await p.evaluate(async () => {
     const F = mzFno._bt, keep = { yahoo: F.yahoo, listOf: F.listOf, lots: F.lots, saved: F.saved }, T = mzFnoBt._test, days = [], o = {}; let cut = null;
@@ -288,6 +288,29 @@ const NATIVE_MOCK = (today) => {
     const o = {}, t0 = performance.now(), A = T.lossStudy(make(5, true)), b = A.best; o.found = b.ok + " " + b.cs.some(c => c.name === "Volume ×" && /≥/.test(c.t)); o.out = b.out[1].l > b.out[1].w * 3; o.fast = performance.now() - t0 < 4000; o.ends = A.ends.reduce((n, x) => n + x[1].n, 0) === A.nl && A.ends.length === 4;
     let y = 0; for (let i = 1; i <= 15; i++) if (T.lossStudy(make(i * 997, false)).best.ok === "yes") y++; o.noise = y <= 2; const f = R => { const q = T.lossStudy(R).best; return JSON.stringify([q.q, q.cs.map(c => [c.name, c.t]), q.tr]); }; o.blind = f(make(5, true)) === f(make(5, true, true));
     const L = T.parts5(); L.forEach((a, i) => { T.G5.parts[a] = { v: 1, a, days: [], rows: i ? [] : make(5, true), no: 0, ivx: 0, miss: 0, fit: 1 }; }); const h = document.createElement("div"); h.innerHTML = mzFnoBt.lossPage(); o.page = h.querySelectorAll("table").length + " " + /NaN|undefined|Infinity/.test(h.textContent); L.forEach(a => delete T.G5.parts[a]); return o; });
+  // 24-Dec-2026: ⚡ Gamma Hero Zero - expiry days, contract of the day, one call worked out by hand, bought only after the alert, resume
+  const gz = await p.evaluate(async () => {
+    const G = mzGamma._test, F = mzFno._bt, kt = mzFnoBt.kit, S = kt.S, o = {}, { M0, NM } = G, nan = () => new Float32Array(NM).fill(NaN);
+    const sess = Array.from({ length: 1700 }, (_, i) => new Date(Date.UTC(2022, 0, 3 + i)).toISOString().slice(0, 10)).filter(d => ![0, 6].includes(new Date(d + "T00:00:00Z").getUTCDay()) && d !== "2025-10-02" && d !== "2024-08-15"), PL = G.plan(sess, "2026-08-01"), has = (s, d) => PL.some(q => q.s === s && q.d === d);
+    o.plan = [has("NIFTY", "2024-08-14"), has("NIFTY", "2025-08-28"), has("NIFTY", "2025-09-02"), !has("NIFTY", "2025-09-04"), has("BANKNIFTY", "2024-11-13"), !has("BANKNIFTY", "2025-01-09"), has("BANKNIFTY", "2025-01-30"), has("FINNIFTY", "2026-06-30"), !has("FINNIFTY", "2026-06-23"), has("MIDCPNIFTY", "2023-08-21"), has("MIDCPNIFTY", "2024-11-18")].map(Number).join("");
+    const mk = (path, k) => { const v = { d: "2026-06-30", s: "NIFTY", spot: nan().fill(24000), K: {} }, g = [nan(), nan(), nan(), nan()]; for (let m = 0; m < NM; m++) { const x = path(m); g[0][m] = g[3][m] = x; g[1][m] = x * 1.0; g[2][m] = x; } v.K[k || "CE|24100"] = g; return v; }, at = h => G.mi(h);
+    // 2.00 till 13:29, 3.20 from 13:30 (+60 %) → bought 13:31 at 3.20, 40 at 14:30 (12.5×), 0.05 at 15:20
+    const A = G.prep(mk(m => m < at("13:30") ? 2 : m < at("14:30") ? 3.2 : m < at("14:40") ? 40 : 0.05)), q = G.first(A, G.BASE); o.call = [G.tm(q.m), q.e.toFixed(2), q.top.toFixed(2), q.end.toFixed(2)].join();
+    const qy = 10000 / 3.2, sale = qy * 32, ord = Math.ceil(qy / 1800) * 2, tx = (10000 + sale) * 0.0003553, se = (10000 + sale) * 1e-6; o.gain = Math.abs(G.gain(q, 10) - (sale - 10000 - (20 * ord + tx + se) * 1.18 - sale * 0.0015 - 0.3)) < 0.5; o.zero = Math.round(G.money(3.2, 0, 1)); 
+    o.early = !G.first(G.prep(mk(m => m < at("12:40") ? 2 : 3.2)), G.BASE); o.dear = !G.first(G.prep(mk(m => m < at("13:30") ? 8 : 12.5)), G.BASE);
+    // a made-up Dhan: only WEEK expires that day; three days left to do, then a second run asks for nothing
+    const keep = F.callT, had = MoltrixApp.dhanGet; MoltrixApp.dhanGet = () => {}; S.gap = 0; let reqs = 0; const lv = { 13: 24000, 25: 52000, 27: 24500, 442: 13000 };
+    F.callT = async (ms, fn, what, body) => { const b = JSON.parse(body), g = {}; if (what === "intraday") { ["timestamp", "open", "high", "low", "close", "volume"].forEach(k => g[k] = []); for (let t = Date.parse(b.fromDate) / 1000; t < Date.parse(b.toDate) / 1000; t += 86400) if (![0, 6].includes(new Date(t * 1000).getUTCDay())) { g.timestamp.push(t + 13500); ["open", "high", "low", "close", "volume"].forEach(k => g[k].push(24000)); } return { s: 200, t: JSON.stringify(g) }; }
+      reqs++; const S0 = lv[b.securityId], st = 50, ce = b.drvOptionType === "CALL", off = +(b.strike.slice(3) || 0), t0 = Date.parse(b.fromDate) / 1000 + 13500; ["open", "high", "low", "close", "strike", "spot", "timestamp"].forEach(k => g[k] = []);
+      for (let i = 0; i < 375; i++) { const sp = S0 + (i > 300 ? (i - 300) * 4 : 0), k = Math.round(sp / st) * st + off * st, T = (b.expiryFlag === "WEEK" ? 375 - i + 0.5 : 375 - i + 7 * 1440) / 525600, x = mzFnoBt._test.bs(ce ? "CE" : "PE", sp, k, T, 0.12); g.timestamp.push(t0 + i * 60); ["open", "high", "low", "close"].forEach(z => g[z].push(Math.max(0.05, x))); g.strike.push(k); g.spot.push(sp); } return { s: 200, t: JSON.stringify({ data: { ce: ce ? g : null, pe: ce ? null : g } }) }; };
+    const today = new Date().toISOString().slice(0, 10), ss = []; for (let d = kt.add(today, -5 * 365 + 5 - 80); d < today; d = kt.add(d, 1)) if (![0, 6].includes(new Date(d + "T00:00:00Z").getUTCDay())) ss.push(d);
+    const all = G.plan(ss, today); G.setLoaded(true); all.forEach((x, i) => { if (i > 5) G.D["gz|" + x.d + "|" + x.s] = { none: 1, d: x.d, s: x.s }; }); await mzGamma.run(); o.err = S.errG; const six = all.slice(0, 6).map(x => G.D["gz|" + x.d + "|" + x.s]); o.six = six.filter(v => v && v.C).length; o.found = six.every(v => v && v.C && v.C.some(x => x.type === "CE" && x.top > 3)); const n1 = reqs; await mzGamma.run(); o.again = reqs === n1; o.done = S.gzDone;
+    // the page with made-up days
+    Object.keys(G.D).forEach(k => delete G.D[k]); let sd = 3; const rnd = () => { sd = sd + 0x6D2B79F5 | 0; let t = Math.imul(sd ^ sd >>> 15, 1 | sd); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    all.forEach(x => { G.D["gz|" + x.d + "|" + x.s] = { d: x.d, s: x.s, C: Array.from({ length: 12 }, () => { const m = at("13:01") + Math.floor(rnd() * 100); return { m, sm: m - 1, e: 0.5 + rnd() * 9.4, jump: 1.3 + rnd(), tr: rnd() - 0.4, type: "CE", strike: 100, k: "CE|100", top: rnd() < 0.08 ? 12 : rnd() * 6, end: 0 }; }).sort((a, b) => a.m - b.m) }; });
+    G.reset(); const t1 = performance.now(), h = document.createElement("div"); h.innerHTML = mzGamma.page(); o.fast = performance.now() - t1 < 3000; o.page = h.querySelectorAll("table").length + " " + /NaN|undefined|Infinity/.test(h.textContent);
+    Object.keys(G.D).forEach(k => delete G.D[k]); G.reset(); S.gzDone = false; F.callT = keep; S.gap = null; if (had) MoltrixApp.dhanGet = had; else delete MoltrixApp.dhanGet; await kt.dbDel((await kt.dbKeys("gz")).concat(await kt.dbKeys("5c|"))); return o; });
+  if (JSON.stringify(gz) !== JSON.stringify({ plan: "11111111111", call: "13:31,3.20,12.50,0.05", gain: true, zero: -10052, early: true, dear: true, err: "", six: 6, found: true, again: true, done: true, fast: true, page: "5 false" })) fails.push("B: gamma " + JSON.stringify(gz));
   if (JSON.stringify(lo) !== JSON.stringify({ found: "yes true", out: true, fast: true, ends: true, noise: true, blind: true, page: "4 false" })) fails.push("B: loss study " + JSON.stringify(lo));
   if (JSON.stringify(big) !== JSON.stringify({ err: "", ls: null, n: 60000, bg: "true,true" })) fails.push("B: big backtest result " + JSON.stringify(big));
   const btWant = { err: "", days: 18, some: true, same: true, diff: true, shown: "18,18", exp: "2026-11-23", bs: "10.99/5.17", f: "SL-1/SL-1/SL-1,T11/T22/T22,T11/ENTRY0/SL-1,SL-1/SL-1/SL-1" };
@@ -635,6 +658,7 @@ const NATIVE_MOCK = (today) => {
   if (!det.open || det.sel !== "STK1" || !/Zone|NOT FOUND/.test(det.txt)) fails.push("H: stock chart " + JSON.stringify(det));
   await p.screenshot({ path: "/tmp/ob-detail.png" }).catch(() => {});
   await p.waitForTimeout(2000);
+  for (let i = 0; i < 20 && !store.ob; i++) await p.waitForTimeout(1000);
   if (!store.ob) fails.push("H: phone did not save ob_relay.json");
   // the background scan (scr-bg.html → mzOb.bgScan): skipped right after a scan on the screen, runs (and saves for the website) otherwise
   const bg1 = await p.evaluate(() => mzOb.bgScan());
