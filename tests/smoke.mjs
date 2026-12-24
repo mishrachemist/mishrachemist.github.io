@@ -243,6 +243,18 @@ const NATIVE_MOCK = (today) => {
     localStorage.setItem("fnoBtD", "{}"); await T.keep("fnoBtD", R, "errD"); o.err = T.S.errD; o.ls = localStorage.getItem("fnoBtD"); o.n = B.load("fnoBtD").rows.length;
     window.mzFnoBt = null; o.bg = (await mzFno._test.btSaved()).map(x => x ? x.rows.length > 0 : null).join(); window.mzFnoBt = B;
     delete T.RES.fnoBtD; delete T.RES.fnoBt; const q = indexedDB.open("mzDhan"); await new Promise(r => { q.onsuccess = () => { const x = q.result.transaction("d", "readwrite"); x.objectStore("d").clear(); x.oncomplete = r; }; }); q.result.close(); return o; });
+  // 24-Dec-2026: 📊 Study - charges, a real edge is found and holds, pure noise is (nearly) never called proven, the last 2 months do not touch the choice
+  const std = await p.evaluate(() => { const T = mzFnoBt._test, days = Array.from({ length: 126 }, (_, i) => new Date(Date.UTC(2026, 5, 24 + i)).toISOString().slice(0, 10));
+    const make = (seed, edge, late) => { const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }, rows = [];
+      days.forEach((d, di) => { for (let i = 0; i < 14; i++) { const iv = +(0.6 + rnd() * 0.7).toFixed(2), y = rnd() < 0.5 ? "CE" : "PE", win = rnd() < 0.35 + (edge && iv < 0.8 ? 0.25 : 0) - (late && di >= 84 ? 0.3 : 0), u = win ? ["T2", 2, 40] : ["SL", -1, -20], z = [[u, u, u], "", 0, 0];
+        rows.push({ d, h: "1" + Math.floor(rnd() * 4) + ":" + (rnd() < 0.5 ? "00" : "30"), s: "S" + i, k: 100, y, x: new Date(Date.parse(d) + (3 + Math.floor(rnd() * 28)) * 864e5).toISOString().slice(0, 10), e: 100, sl: 80, t1: 120, t2: 140, lot: 150, a: z, b: i % 2 ? z : null, f: { sc: 8 + i % 3, rs: +(50 + rnd() * 20).toFixed(2), rv: +(1 + rnd() * 3).toFixed(2), hv: 20, hm: +(rnd() * 2).toFixed(2), ch: +(rnd() * 4).toFixed(2), nf: i % 5 ? 1 : 0, iv, th: +(2 + rnd() * 3).toFixed(2) } }); } });
+      return { v: 2, real: 1, at: seed, days, n: 218, no: 0, ivx: 0, rows, log: {} }; };
+    const o = { c: T.cost(100, 100, 100).toFixed(1) }, t0 = performance.now(), E = T.study(make(7, true)).best; o.edge = E.ok + " " + E.cs.some(c => c.name === "IV ÷ HV"); o.fast = performance.now() - t0 < 4000;
+    let y = 0; for (let i = 1; i <= 20; i++) { const b = T.study(make(i * 977, false)).best; if (b && b.ok === "yes") y++; } o.noise = y <= 2;
+    const f = R => JSON.stringify(((b => [b.k, b.q, b.cs.map(c => [c.name, c.t]), b.tr])(T.study(R).best))); o.blind = f(make(7, true)) === f(make(7, true, true)); o.late = T.study(make(7, true, true)).best.te.r < E.te.r;
+    T.RES.fnoBtD = make(7, true); T.S.view = 4; const h = document.createElement("div"); h.innerHTML = mzFnoBt.page(true, null); o.rows = h.querySelectorAll("table").length + "/" + h.querySelectorAll('[data-act^="btview"]').length; o.bad = /NaN|undefined|Infinity/.test(h.textContent);
+    T.RES.fnoBtD.rows.forEach(x => delete x.f); T.RES.fnoBtD = Object.assign({}, T.RES.fnoBtD); h.innerHTML = mzFnoBt.page(true, null); o.old = /once more/.test(h.textContent); delete T.RES.fnoBtD; T.S.view = 0; return o; });
+  if (JSON.stringify(std) !== JSON.stringify({ c: "70.9", edge: "yes true", fast: true, noise: true, blind: true, late: true, rows: "2/5", bad: false, old: true })) fails.push("B: Dhan study " + JSON.stringify(std));
   if (JSON.stringify(big) !== JSON.stringify({ err: "", ls: null, n: 60000, bg: "true,true" })) fails.push("B: big backtest result " + JSON.stringify(big));
   const btWant = { err: "", days: 18, some: true, same: true, diff: true, shown: "18,18", exp: "2026-11-23", bs: "10.99/5.17", f: "SL-1/SL-1/SL-1,T11/T22/T22,T11/ENTRY0/SL-1,SL-1/SL-1/SL-1" };
   if (JSON.stringify(bt) !== JSON.stringify(btWant)) fails.push("B: backtest " + JSON.stringify(bt));

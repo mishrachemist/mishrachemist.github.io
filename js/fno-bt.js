@@ -87,6 +87,7 @@
 
   // ---------- every scan of every past day, with the Screener's own rules ----------
   // H: symbol -> { by: day -> { i0, i1 }, at(i), win(day, i0, j) }; one(c) gets every call the scan made (its first time that day)
+  const num2 = v => v == null || !isFinite(v) ? null : r2(v);
   const wrap = b => { const by = new Map(); b.forEach((x, i) => { const d = day(x.t); let r = by.get(d); if (!r) by.set(d, r = { i0: i, i1: i }); r.i1 = i; }); return { by, at: i => b[i], win: (d, i0, j) => b.slice(i0, j) }; };
   function sessions(nifty) { const nd = new Map(); nifty.forEach((x, i) => { const d = day(x.t); if (!nd.has(d)) nd.set(d, i); }); return { nd, sess: [...nd.keys()] }; }
   async function scans(H, nifty, nd, sess, test, count, one) {
@@ -110,15 +111,15 @@
         out.filter(x => x.a && x.a.go === "now").sort((x, y) => (y.a.score - x.a.score) || (Math.abs(y.q.ch) - Math.abs(x.q.ch))).slice(0, F.TOP).forEach(x => {
           if (!(x.a.hv > 0)) return;
           const lp = x.q.lp, st = stepOf(lp), key = `${d}|${x.q.symbol}|${Math.round(lp / st) * st}|${x.q.side}`; if (seen.has(key)) return; seen.add(key);      // decided at its first call, like the Log
-          const rsi = x.a.chk.find(c => c.k === "rsi");
-          one({ d, t: T, h, s: x.q.symbol, side: x.q.side, lp, a: x.a, two: med > 0 && x.a.hv >= med,
+          const rsi = x.a.chk.find(c => c.k === "rsi"), nfC = x.a.chk.find(c => c.k === "nifty");
+          one({ d, t: T, h, s: x.q.symbol, side: x.q.side, lp, a: x.a, f: { sc: x.a.score, rs: num2(x.a.rsi), rv: num2(x.a.rv), hv: num2(x.a.hv), hm: num2(med > 0 ? x.a.hv / med : null), ch: num2(x.q.side * x.q.ch), nf: nfC && nfC.ok != null ? +nfC.ok : null }, two: med > 0 && x.a.hv >= med,
             pre: h >= F.AG.FNO_FROM && h < F.AG.FNO_TO && !!rsi && rsi.ok === true && x.a.score >= F.PICK.SCORE_MIN && !x.a.block });
         });
         if (++n % 4 === 0) { say(`Checking ${d.slice(8)}-${d.slice(5, 7)} · ${count()} ⭐ call(s) so far`); await nap(0); if (S.stop) throw new Error("stopped"); }
       }
     }
   }
-  const rowOf = (c, lots, one, two) => ({ d: c.d, h: c.h, s: c.s, k: c.o.k, y: c.o.type, x: c.o.exp, e: c.o.p, sl: c.o.sl, t1: c.o.t1, t2: c.o.t2, lot: lots[c.s] || null, a: zip(one), b: zip(two) });
+  const rowOf = (c, lots, one, two) => ({ d: c.d, h: c.h, s: c.s, k: c.o.k, y: c.o.type, x: c.o.exp, e: c.o.p, sl: c.o.sl, t1: c.o.t1, t2: c.o.t2, lot: lots[c.s] || null, a: zip(one), b: zip(two), f: c.f });
   // the real ⭐ calls of the Log on the same days (R with everything booked at T1), to see how near the backtest is (shares only)
   function realLog(test) { const log = {}; F.logLoad().filter(e => e.src === "scr" && !e.idx && (e.pk || e.ds) && test.includes(e.day)).forEach(e => { const L = log[e.day] || (log[e.day] = [0, 0, 0, 0]), i = e.ds ? 2 : 0; L[i]++; if (e.r != null) L[i + 1] = r2(L[i + 1] + (e.t1hit || /^T[12]$/.test(e.status) ? (e.ds ? 2 : 1) : e.r)); }); return log; }
   const names = async () => (await F.listOf("SECURITIES IN F&O")).map(x => x.symbol);
@@ -273,7 +274,7 @@
       if (!o || !o.sl) { no++; return; } fit.push(o.fit);
       if (o.lv !== "greeks" || o.thp == null || o.thp > F.PICK.THETA_MAX_PCT) return;
       if (o.iv > F.PICK.IV_HV_MAX * c.a.hv) { ivx++; return; }
-      const b = await strikeBars(o, id[c.s], c.d); delete o.A; ok.push({ d: c.d, h: c.h, s: c.s, t: c.t, o, one: walk(o, b, false), tw: c.two ? walk(o, b, true) : null }); });
+      const b = await strikeBars(o, id[c.s], c.d); delete o.A; ok.push({ d: c.d, h: c.h, s: c.s, t: c.t, f: Object.assign(c.f, { iv: num2(o.iv / c.f.hv), th: num2(o.thp) }), o, one: walk(o, b, false), tw: c.two ? walk(o, b, true) : null }); });
     const lots = await F.lots().catch(() => ({}));
     const rows = ok.sort((a, b) => a.t - b.t || (a.s < b.s ? -1 : 1)).filter(c => { const q = `${c.d}|${c.s}|${c.o.k}${c.o.type}`; return seen.has(q) ? false : seen.add(q); }).map(c => rowOf(c, lots, c.one, c.tw));
     fit.sort((a, b) => a - b);
@@ -293,12 +294,54 @@
   window.mzDhanSet = () => { S.chk = null; S.errD = ""; F.redraw(); };
 
   // ---------- the table ----------
-  const CSS = `<style>.btT{max-height:340px;overflow:auto}.btD{border-top:1px solid rgba(148,163,184,.25);padding:6px 0}.btD summary{cursor:pointer;font-weight:700}.btV{grid-template-columns:repeat(4,1fr)!important}.btH{color:#93c5fd;padding-top:8px!important}.btN{white-space:normal!important}.btR{display:flex;flex-wrap:wrap;gap:2px 12px;justify-content:space-between;font-size:12px;padding:5px 0;border-top:1px dashed rgba(148,163,184,.2)}</style>`;
-  const inr = v => (v < 0 ? "−₹" : "₹") + Math.abs(Math.round(v)).toLocaleString("en-IN"), cls = v => v > 0 ? "fOk" : v < 0 ? "fNo" : "", sg = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1);
+  const CSS = `<style>.btT{max-height:340px;overflow:auto}.btD{border-top:1px solid rgba(148,163,184,.25);padding:6px 0}.btD summary{cursor:pointer;font-weight:700}.btV{grid-template-columns:repeat(4,1fr)!important}.btV3{grid-template-columns:repeat(3,1fr)!important}.btH{color:#93c5fd;padding-top:8px!important}.btN{white-space:normal!important}.btR{display:flex;flex-wrap:wrap;gap:2px 12px;justify-content:space-between;font-size:12px;padding:5px 0;border-top:1px dashed rgba(148,163,184,.2)}</style>`;
+  const inr = v => (v < 0 ? "−₹" : "₹") + Math.abs(Math.round(v)).toLocaleString("en-IN"), cls = v => v > 0 ? "fOk" : v < 0 ? "fNo" : "", sg2 = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(2), sg = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1);
   function sum(rows, k, q) {
     const o = { n: 0, w: 0, l: 0, r: 0, pl: 0, np: 0, nl: 0, nf: 0, both: 0, back: 0, nz: 0 };
     rows.forEach(x => { const a = x[k]; if (!a) return; o.n++; if (!a[0]) { o.nf++; return; } const u = a[0][q || 0]; o[u[1] > 0 ? "w" : u[1] < 0 ? "l" : "nz"]++; o.r += u[1]; o.both += a[2]; if (a[3] && a[0][2][0] === "SL") o.back++; if (x.lot > 0) { o.pl += u[2] * x.lot; o.np++; } else o.nl++; });
     return o;
+  }
+  // ---------- 📊 Study (24-Dec-2026): which calls earn after charges? ----------
+  // Zerodha's option charges of Dec-2026: brokerage 20 an order, STT 0.15 % of the sale, NSE 0.03553 % both ways, SEBI 10 a crore,
+  // stamp 0.003 % of the purchase, GST 18 % on brokerage + NSE + SEBI. The bid-ask gap is NOT in it (no source has its past).
+  const cost = (e, x, lot) => { const b = e * lot, v = Math.max(0, x) * lot, tx = (b + v) * 0.0003553, se = (b + v) * 1e-6; return 40 + tx + se + (40 + tx + se) * 0.18 + v * 0.0015 + b * 0.00003; };
+  const FEAT = [["Time", x => x.h, ["11:00", "12:00", "13:00"]], ["CE / PE", x => x.y], ["Score", x => x.f.sc + "/10"], ["Nifty", x => x.f.nf == null ? null : x.f.nf ? "with the call" : "not with it"],
+    ["RSI strength", x => x.f.rs == null ? null : x.y === "PE" ? r2(100 - x.f.rs) : x.f.rs, 3], ["Volume ×", x => x.f.rv, 3], ["Share's move today %", x => x.f.ch, 3], ["HV ÷ middle HV", x => x.f.hm, 3], ["IV ÷ HV", x => x.f.iv, 3],
+    ["Theta % a day", x => x.f.th, 3], ["SL % of premium", x => r2((x.e - x.sl) / x.e * 100), 3], ["Premium of 1 lot ₹", x => Math.round(x.e * x.lot), 3], ["Days to expiry", x => dte(x.x, x.d), 3]];
+  // n, ₹ and R a call after charges, and t = how far the average is from zero, days taken as the unit (calls of one day move together)
+  function score(ix, V, dy) {
+    let n = 0, r = 0, m = 0; const D = new Map(); for (const i of ix) { const v = V[i]; if (!v) continue; n++; m += v[0]; r += v[1]; const q = D.get(dy[i]) || [0, 0]; q[0]++; q[1] += v[1]; D.set(dy[i], q); }
+    if (!n) return { n: 0, m: 0, r: 0, t: 0, days: 0 }; const a = r / n; let z = 0; D.forEach(q => { z += (q[1] - q[0] * a) ** 2; }); return { n, m: m / n, r: a, t: z > 0 ? r / Math.sqrt(z) : 0, days: D.size };
+  }
+  let stC = null;
+  function study(R) {
+    if (stC && stC.R === R) return stC;
+    const X = R.rows.filter(x => x.f && x.lot > 0 && x.e > x.sl), nT = Math.round(R.days.length * 2 / 3), split = R.days[nT], dy = X.map(x => x.d), tr = [], te = []; X.forEach((x, i) => (x.d < split ? tr : te).push(i));
+    const val = (k, q) => X.map(x => { const a = x[k]; if (!a || !a[0]) return null; const u = a[0][q], m = u[2] * x.lot - cost(x.e, x.e + u[2], x.lot); return [m, m / ((x.e - x.sl) * x.lot)]; });
+    const V = { a: [0, 1, 2].map(q => val("a", q)), b: [0, 1, 2].map(q => val("b", q)) };
+    // groups of every feature; the limits come from the first 4 months only
+    const G = FEAT.map(([name, f, cut]) => { const v = X.map(f); let c = cut, L;
+      if (cut === 3) { const o = tr.map(i => v[i]).filter(z => z != null).sort((p, q) => p - q); c = o.length ? [...new Set([o[Math.floor(o.length / 3)], o[Math.floor(o.length * 2 / 3)]])] : []; }
+      if (c) { const g = v.map(z => z == null ? -1 : c.filter(w => z >= w).length); L = [...Array(c.length + 1).keys()].map(j => ({ t: j === 0 ? "< " + c[0] : j === c.length ? "≥ " + c[j - 1] : c[j - 1] + " – " + c[j], on: g.map(z => z === j) }));
+        const all = L.slice(); if (L.length > 2) for (let j = 1; j < c.length; j++) all.push({ t: "< " + c[j], on: g.map(z => z >= 0 && z <= j) }, { t: "≥ " + c[j - 1], on: g.map(z => z >= j) }); return { name, L, all }; }
+      L = [...new Set(v)].filter(z => z != null).sort((p, q) => parseFloat(p) - parseFloat(q) || (p < q ? -1 : 1)).map(z => ({ t: String(z), on: v.map(w => w === z) })); return { name, L, all: L }; });
+    // the rule: one or two conditions + one way of booking, chosen on the first 4 months alone (at least 1 call a day, on half of the days)
+    let best = null, tried = 0; const test = (k, q, cs) => { const s = score(tr.filter(i => cs.every(c => c.on[i])), V[k][q], dy); tried++; if (s.n >= nT && s.days >= nT / 2 && s.r > 0 && (!best || s.t > best.tr.t)) best = { k, q, cs, tr: s }; };
+    for (const k of ["a", "b"]) for (let q = 0; q < 3; q++) { test(k, q, []); G.forEach((g, i) => g.all.forEach(c => { const A = Object.assign({ name: g.name }, c); test(k, q, [A]); for (let j = i + 1; j < G.length; j++) G[j].all.forEach(d => test(k, q, [A, Object.assign({ name: G[j].name }, d)])); })); }
+    // ... and only then looked at on the last 2 months, once
+    if (best) { const ix = te.filter(i => best.cs.every(c => c.on[i])); best.te = score(ix, V[best.k][best.q], dy); const w = ix.filter(i => V[best.k][best.q][i]), pv = w.reduce((s, i) => s + X[i].e * X[i].lot, 0) / (w.length || 1); best.room = pv ? best.te.m / pv * 100 : 0; best.ok = best.te.n < 20 ? "few" : best.te.r <= 0 ? "no" : best.te.t >= 2 ? "yes" : "weak"; }
+    return stC = { R, n: X.length, tr, te, nT, nE: R.days.length - nT, split, V, G, dy, best, tried };
+  }
+  function studyBox(R, q, dt) {
+    if (!R.rows.some(x => x.f)) return `<div class="fWarn">▶ Run 6 months once more</div>`;
+    const T = study(R), B = T.best, c2 = s => s.n ? `<td>${s.n}</td><td class="${cls(s.m)}">${inr(s.m)}</td>` : "<td>0</td><td>-</td>";
+    const last = dt(R.days[R.days.length - 1]), h1 = `${dt(R.days[0])} → ${dt(R.days[T.nT - 1])}`, h2 = `${dt(T.split)} → ${last}`;
+    const row = (t, on) => { const f = ix => score(on ? ix.filter(i => on[i]) : ix, T.V.a[q], T.dy); return `<tr><td class="btN">${esc(t)}</td>${c2(f(T.tr))}${c2(f(T.te))}</tr>`; };
+    const V = { yes: "✅ Held in the last 2 months", weak: "⚠️ Profit in the last 2 months, but it can be luck", no: "❌ Failed in the last 2 months", few: "⚠️ Too few calls in the last 2 months" };
+    const rule = B ? `<div class="fSub">${esc((B.k === "a" ? "⭐" : "⭐⭐") + " · " + RULES[B.q])}</div>${B.cs.map(c => `<div class="btR"><span>${esc(c.name)}</span><b>${esc(c.t)}</b></div>`).join("")}
+      <div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Calls</th><th>a day</th><th>R / call</th><th>₹ / call</th><th>t</th></tr></thead><tbody>${[["Chosen on " + h1, B.tr, T.nT], ["Tested on " + h2, B.te, T.nE]].map(([n, s, d]) => `<tr><td class="btN">${n}</td><td>${s.n}</td><td>${(s.n / d).toFixed(1)}</td><td class="${cls(s.r)}">${sg2(s.r)}</td><td class="${cls(s.m)}">${inr(s.m)}</td><td>${s.t.toFixed(1)}</td></tr>`).join("")}</tbody></table></div>
+      <div class="${B.ok === "yes" ? "fSub" : "fWarn"}">${V[B.ok]}</div>${B.te.m > 0 ? `<small>Room for bid–ask: ${B.room.toFixed(1)} % of the premium</small>` : ""}` : `<div class="fWarn">❌ No rule made a profit in the first 4 months</div>`;
+    return `<div class="fSub">Best rule of ${T.tried.toLocaleString("en-IN")}</div>${rule}<div class="fSub">⭐ · ${RULES[q]} · ₹ a call after charges</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th colspan="2">${h1}</th><th colspan="2">${h2}</th></tr></thead><tbody>${row("All ⭐")}${T.G.map(g => `<tr><td colspan="5" class="btH">${esc(g.name)}</td></tr>${g.L.map(l => row(l.t, l.on)).join("")}`).join("")}</tbody></table></div>`;
   }
   // 🕰️ Backtest: Yahoo's box and Dhan's box; the website shows the phone's last results
   // rd = the website's copy of the phone's results (null in the app)
@@ -336,11 +379,11 @@
     return `${CSS}
       <div class="fBox"><div class="fHead">🕰️ Backtest <small>${dhn ? "Dhan · " : ""}${dt(D[D.length - 1])} → ${dt(D[0])} · ${D.length} days · ${R.n} shares</small></div>${bar}
       ${R.real ? (R.fit != null && (R.fit < 0.8 || R.fit > 1.25) ? `<div class="fWarn">⚠️ The premiums do not fit the expected expiry (×${R.fit}) - send this to Claude before using the result.</div>` : "") : `<div class="fWarn">⚠️ ₹ and R are ESTIMATED: the premium is worked out (IV = HV × ${R.ivk}${R.ivn >= 5 ? ", from " + R.ivn + " real calls" : ", no real calls to go by"}), not the market's.</div>`}
-      <div class="fTabs btV">${["Total", "⭐ Days", "⭐⭐ Days", "Calls"].map((x, i) => `<button type="button" data-act="btview${i}" class="${i === S.view ? "on" : ""}">${x}</button>`).join("")}</div>
+      <div class="fTabs btV${R.real ? " btV3" : ""}">${["Total", "⭐ Days", "⭐⭐ Days", "Calls"].concat(R.real ? ["📊 Study"] : []).map((x, i) => `<button type="button" data-act="btview${i}" class="${i === S.view ? "on" : ""}">${x}</button>`).join("")}</div>
       ${S.view ? `<div class="fTabs">${RULES.map((x, i) => `<button type="button" data-act="btrule${i}" class="${i === q ? "on" : ""}">${x}</button>`).join("")}</div>` : ""}
-      ${S.view === 1 ? tbl("a") : S.view === 2 ? tbl("b") : S.view === 3 ? list || "<small>-</small>" : `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Profit</th><th>Loss</th><th>R</th><th>₹ 1 lot</th><th>₹ / call</th></tr></thead><tbody>${tot("a")}${tot("b")}</tbody></table></div>
+      ${S.view === 1 ? tbl("a") : S.view === 2 ? tbl("b") : S.view === 3 ? list || "<small>-</small>" : S.view === 4 && R.real ? studyBox(R, q, dt) + "<br>" : `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Profit</th><th>Loss</th><th>R</th><th>₹ 1 lot</th><th>₹ / call</th></tr></thead><tbody>${tot("a")}${tot("b")}</tbody></table></div>
       <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}. ✓ = the rule of the calls now.</small><br>`}
-      <small>Not checked: bid–ask, ${R.real ? "" : "IV cost, "}index calls, charges. SL and target in one ${R.real ? "minute" : "candle"} = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
+      <small>Not checked: bid–ask, ${R.real ? "" : "IV cost, "}index calls${R.real && S.view === 4 ? "" : ", charges"}. SL and target in one ${R.real ? "minute" : "candle"} = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
   }
-  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, run, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, _test: { keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
+  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, run, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, _test: { study, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
 })();
