@@ -273,18 +273,30 @@
   const hasDhan = () => { try { return typeof MoltrixApp.dhanGet === "function"; } catch (e) { return false; } };
   const tok = () => { try { return JSON.parse(MoltrixApp.dhanStatus()); } catch (e) { return {}; } };
 
+  // ---- 24-Dec-2026: the whole way of every call, for finding a set-up later ("7p|<first day>") ----
+  // premium: Uint16, 3 a minute (high, low, close) from the entry minute to 15:20, in 1/1000 of the entry price; 0 = no trade known
+  const PMIN = 15 * 60 + 20;
+  function premPath(o, bars) { const m0 = +hm(bars[0].t).slice(0, 2) * 60 + +hm(bars[0].t).slice(3, 5), n = PMIN - m0 + 1, A = new Uint16Array(Math.max(0, n) * 3), q = x => Math.max(1, Math.min(65535, Math.round(x / o.p * 1000))); bars.forEach(b => { const i = Math.round((b.t - bars[0].t) / 60); if (i < n) { A[i * 3] = q(b.h); A[i * 3 + 1] = q(b.l); A[i * 3 + 2] = q(b.c); } }); return A; }
+  // share: Float32, SW a call = 24 × 15-min candles (open, high, low, close) from the call on, then open + close of the next 5 sessions; as a part of the call's price
+  const SC = 24, SN = 5, SW = SC * 4 + SN * 2;
+  function sharePath(H, sess, c, A, at) {
+    A.fill(NaN, at, at + SW); const x = H.get(c.s), r = x.by.get(c.d); let j = r.i0; while (j <= r.i1 && x.at(j).t < c.t) j++;
+    for (let i = 0; i < SC && j + i <= r.i1; i++) { const b = x.at(j + i), k = Math.round((b.t - c.t) / 900); if (k < SC) { A[at + k * 4] = b.o / c.lp; A[at + k * 4 + 1] = b.h / c.lp; A[at + k * 4 + 2] = b.l / c.lp; A[at + k * 4 + 3] = b.c / c.lp; } }
+    const n = sess.indexOf(c.d); for (let i = 0; i < SN; i++) { const q = x.by.get(sess[n + 1 + i]); if (q) { A[at + SC * 4 + i * 2] = x.at(q.i0).o / c.lp; A[at + SC * 4 + i * 2 + 1] = x.at(q.i1).c / c.lp; } }
+  }
   // all ⭐ calls of the days "test" with their real premiums; quick = no more requests for a call once it is over
   async function price(H, nifty, nd, sess, test, id, lots, quick, mem) {
-    const C = [], ex = new Map(test.map(d => [d, expiries(d, sess)])), fit = [], ok = [], seen = new Set(), none = new Map(), why = {}; let k = 0, no = 0, ivx = 0;
-    await scans(H, nifty, nd, sess, test, () => C.length, c => { if (c.pre) C.push(c); }, mem);
+    const C = [], all = [], ex = new Map(test.map(d => [d, expiries(d, sess)])), fit = [], ok = [], seen = new Set(), none = new Map(), why = {}; let k = 0, no = 0, ivx = 0;
+    await scans(H, nifty, nd, sess, test, () => C.length, c => { if (c.pre) C.push(c); if (quick) all.push(c); }, mem);
     await pool(C, 4, async c => { const nd3 = none.get(c.s), skip = quick && nd3 && nd3.size >= 3 && (nd3.n = (nd3.n || 0) + 1) % 8 !== 0, o = skip ? null : await realOption(c, id[c.s], ex.get(c.d)); say(`Premiums ${++k}/${C.length} · ${ok.length} ⭐ call(s)`);
       if (quick && !skip) { if (o || !/^(empty|refused)$/.test(c.why)) none.set(c.s, new Set()); else { const D = none.get(c.s) || new Set(); D.add(c.d); none.set(c.s, D); } }      // three days in a row without any data: the share had no options then
-      if (!o || !o.sl) { no++; if (S.left && S.left.has(c.s)) why.left = (why.left || 0) + 1; const w = skip ? "skipped" : c.why || "other"; why[w] = (why[w] || 0) + 1; return; } fit.push(o.fit);
-      if (o.lv !== "greeks" || o.thp == null || o.thp > F.PICK.THETA_MAX_PCT) return;
-      if (o.iv > F.PICK.IV_HV_MAX * c.a.hv) { ivx++; return; }
-      const b = await strikeBars(o, id[c.s], c.d, quick ? overAt(o, c.two) : null); delete o.A; ok.push({ d: c.d, h: c.h, s: c.s, t: c.t, f: Object.assign(c.f, { iv: num2(o.iv / c.f.hv), th: num2(o.thp) }), o, one: walk(o, b, false), tw: c.two ? walk(o, b, true) : null }); });
-    const rows = ok.sort((a, b) => a.t - b.t || (a.s < b.s ? -1 : 1)).filter(c => { const q = `${c.d}|${c.s}|${c.o.k}${c.o.type}`; return seen.has(q) ? false : seen.add(q); }).map(c => rowOf(c, lots, c.one, c.tw));
-    return { rows, fit, no, ivx, why };
+      if (!o || !o.sl) { no++; c.st = "nf"; if (S.left && S.left.has(c.s)) why.left = (why.left || 0) + 1; const w = skip ? "skipped" : c.why || "other"; why[w] = (why[w] || 0) + 1; return; } fit.push(o.fit);
+      if (o.lv !== "greeks" || o.thp == null || o.thp > F.PICK.THETA_MAX_PCT) { c.st = "th"; return; }
+      if (o.iv > F.PICK.IV_HV_MAX * c.a.hv) { ivx++; c.st = "iv"; return; } c.st = "ok";
+      const b = await strikeBars(o, id[c.s], c.d, null); delete o.A; ok.push({ pp: quick ? premPath(o, b) : null, d: c.d, h: c.h, s: c.s, t: c.t, f: Object.assign(c.f, { iv: num2(o.iv / c.f.hv), th: num2(o.thp) }), o, one: walk(o, b, false), tw: c.two ? walk(o, b, true) : null }); });
+    const L = ok.sort((a, b) => a.t - b.t || (a.s < b.s ? -1 : 1)).filter(c => { const q = `${c.d}|${c.s}|${c.o.k}${c.o.type}`; return seen.has(q) ? false : seen.add(q); }), rows = L.map(c => rowOf(c, lots, c.one, c.tw)); let way = null;
+    if (quick) { const A = new Float32Array(all.length * SW); all.forEach((c, i) => sharePath(H, sess, c, A, i * SW)); way = { v: 1, prem: L.map(c => c.pp), share: A, calls: all.map(c => ({ d: c.d, h: c.h, s: c.s, sd: c.side, lp: r2(c.lp), sl: c.a.sl ? Math.round(c.a.sl / c.lp * 1e5) / 1e5 : null, two: c.two ? 1 : 0, pre: c.pre ? 1 : 0, st: c.st || "", lot: lotOf(lots, c.s, c.d), left: S.left && S.left.has(c.s) ? 1 : 0, f: c.f })) }; }
+    return { rows, fit, no, ivx, why, way };
   }
   const runD = () => job("d", "errD", async () => {
     Object.assign(cp, { ok: 0, bad: 0, last: "" });
@@ -300,31 +312,31 @@
   // =============== Dhan · 5 years (24-Dec-2026): is the Study's rule true on days it was not made from? ===============
   // The rule was chosen on 24-Jun → 23-Oct-2026 and is FIXED here; only days before 24-Jun-2026 are used, newest part first.
   // A part = 80 days; its rows are kept ("5r|<first day>"), its candles and premiums are thrown away, so the phone does not fill up.
-  const RULE5 = { txt: [["Theta % a day", "< 1.73"], ["SL % of premium", "≥ 10"]], k: "a", q: 1, on: x => x.f && x.f.th < 1.73 && r2((x.e - x.sl) / x.e * 100) >= 10 }, END5 = "2026-06-24";
+  const RULE5 = { txt: [["Theta % a day", "< 1.73"], ["SL % of premium", "≥ 10"]], k: "a", q: 1, on: x => x.f && x.f.th < 1.73 && r2((x.e - x.sl) / x.e * 100) >= 10 }, END5 = "2026-06-24", END7 = "2026-12-24";      // END7: the new run goes on to 23-Dec-2026
   const P80 = 80, al80 = d => iso(new Date(Math.floor(Date.parse(d) / (P80 * 864e5)) * P80 * 864e5)), G5 = { parts: {}, old: {}, all: 0 };
-  function parts5() { const L = [], first = add(al80(add(day(Date.now() / 1000), -5 * 365 + 5)), 2 * P80); for (let a = al80(add(END5, -1)); a >= first; a = add(a, -P80)) L.push(a); return L; }
-  // 24-Dec-2026: "6r|" = made with the shares that were really in F&O that month and their lots then (data/fno-lists.json, from NSE's
+  function parts5() { const L = [], first = add(al80(add(day(Date.now() / 1000), -5 * 365 + 5)), 2 * P80); for (let a = al80(add(END7, -1)); a >= first; a = add(a, -P80)) L.push(a); return L; }
+  const old5 = () => parts5().filter(a => a < END5), upto5 = p => Object.assign({}, p, { days: p.days.filter(d => d < END5), rows: p.rows.filter(x => x.d < END5) });
+  // 24-Dec-2026: "7r|" = made with the shares that were really in F&O that month and their lots then (data/fno-lists.json, from NSE's
   // own daily files); "5r|" = the earlier run with today's list, shown till the new one is complete
-  const load5 = async () => { for (const [q, o] of [["6r|", G5.parts], ["5r|", G5.old]]) for (const k of await dbKeys(q)) if (!o[k.slice(3)]) o[k.slice(3)] = await dbGet(k); };
-  const cur5 = () => { const full = o => parts5().every(a => o[a]); return full(G5.parts) || !full(G5.old) ? G5.parts : G5.old; };
+  const load5 = async () => { for (const [q, o] of [["7r|", G5.parts], ["5r|", G5.old]]) for (const k of await dbKeys(q)) if (!o[k.slice(3)]) o[k.slice(3)] = await dbGet(k); };
+  const cur5 = () => { const full = (o, L) => L.every(a => o[a]); return full(G5.parts, parts5()) || !full(G5.old, old5()) ? G5.parts : G5.old; };
   // a share's name then -> Dhan's name now (only names; a merged company has no candles any more)
   const NOWN = { CADILAHC: "ZYDUSLIFE", MOTHERSUMI: "MOTHERSON", LTI: "LTM", LTIM: "LTM", SRTRANSFIN: "SHRIRAMFIN", PVR: "PVRINOX", "L&TFH": "LTF", "MCDOWELL-N": "UNITDSPR", GMRINFRA: "GMRAIRPORT", ZOMATO: "ETERNAL", TATAMOTORS: "TMPV", ICICIPRULI: "ICICILIFE", IBULHSGFIN: "SAMMAANCAP", AMARAJABAT: "ARE&M", PEL: "PIRAMALFIN" };
   let LISTS = null; async function lists() { if (LISTS) return LISTS; const r = await fetch("data/fno-lists.json", { cache: "no-cache" }); if (!r.ok) throw new Error("F&O share lists: HTTP " + r.status); const j = await r.json(); if (!j || !j.m || Object.keys(j.m).length < 50) throw new Error("The F&O share lists are not complete"); return LISTS = j; }
   const run5 = () => job("5", "err5", async () => {
-    px = "5"; S.strict = true; await load5(); const L = parts5(), id = await ids(); say("F&O share lists…"); const LM = (await lists()).m, mon = d => (LM[d.slice(0, 7)] || { s: {} }).s, idOf = x => id[NOWN[x]] || id[x], mem = (x, d) => x in mon(d), lots = (x, d) => mon(d)[x]; { const M = Object.keys(LM).sort(), now = LM[M[M.length - 1]].s; S.left = new Set(M.flatMap(m => Object.keys(LM[m].s)).filter(x => !(x in now) && !((NOWN[x] || "") in now))); }
-    const today = day(Date.now() / 1000);
-    say("Nifty…"); const N = await candles("13", "IDX_I", "INDEX", add(L[L.length - 1], -P80), add(al80(today), 0)), nifty = Array.from(N[0], (_, i) => barAt(N, i)), { nd, sess } = sessions(nifty); if (sess.length < 250) throw new Error("Dhan gave only " + sess.length + " days of Nifty candles");
+    px = "5"; S.strict = true; await dbDel(await dbKeys("6r|")); await load5(); const L = parts5(), id = await ids(); say("F&O share lists…"); const LM = (await lists()).m, mon = d => (LM[d.slice(0, 7)] || { s: {} }).s, idOf = x => id[NOWN[x]] || id[x], mem = (x, d) => x in mon(d), lots = (x, d) => mon(d)[x]; { const M = Object.keys(LM).sort(), now = LM[M[M.length - 1]].s; S.left = new Set(M.flatMap(m => Object.keys(LM[m].s)).filter(x => !(x in now) && !((NOWN[x] || "") in now))); }
+    say("Nifty…"); const N = await candles("13", "IDX_I", "INDEX", add(L[L.length - 1], -P80), END7), nifty = Array.from(N[0], (_, i) => barAt(N, i)), { nd, sess } = sessions(nifty); if (sess.length < 250) throw new Error("Dhan gave only " + sess.length + " days of Nifty candles");
     const gap = sess.findIndex((d, i) => i && Date.parse(d) - Date.parse(sess[i - 1]) > 10 * 864e5); if (gap > 0) throw new Error(`Nifty candles missing after ${sess[gap - 1]}`);
     for (let i = 0; i < L.length; i++) { const a = L[i]; if (G5.parts[a]) continue;
       S.pre = `Part ${i + 1}/${L.length} · ${MON[+a.slice(5, 7) - 1]}-${a.slice(0, 4)} · `; S.bad5 = 0; Object.assign(cp, { ok: 0, bad: 0, last: "" });
       {
-        const H = new Map(); let done = 0, miss = 0; const end = add(a, P80), test = sess.filter((d, n) => n >= 21 && d >= a && d < end && d < END5);
+        const H = new Map(); let done = 0, miss = 0; const e80 = add(a, P80), end = e80 > END7 ? END7 : e80, test = sess.filter((d, n) => n >= 21 && d >= a && d < end);
         const syms = [...new Set(test.flatMap(d => Object.keys(mon(d))))].sort(), ids6 = Object.fromEntries(syms.map(x => [x, idOf(x)])); if (test.length && syms.length < 50) throw new Error("No F&O list for " + a);
         await pool(syms, 4, async s => { const A = ids6[s] ? await candles(ids6[s], "NSE_EQ", "EQUITY", add(a, -P80), end) : null; say(`Candles ${++done}/${syms.length}`); if (A && A[0].length) H.set(s, wrapT(A)); else miss++; });
         if (H.size < 50) throw Object.assign(new Error("candles of only " + H.size + " shares"), { fatal: true });
         const p = await price(H, nifty, nd, sess, test, ids6, lots, true, mem); p.fit.sort((x, y) => x - y);
         const res = { v: 1, a, days: test, n: H.size, miss, no: p.no, why: p.why, ivx: p.ivx, fit: p.fit.length ? r2(p.fit[Math.floor(p.fit.length / 2)]) : null, rows: p.rows };
-        await dbPut("6r|" + a, res); G5.parts[a] = res;
+        p.way.a = a; await dbPut("7p|" + a, p.way); await dbPut("7r|" + a, res); G5.parts[a] = res;
         await dbDel((await dbKeys("5o|")).concat((await dbKeys("5c|NSE_EQ|")).filter(k => k.split("|")[3] >= a))); F.redraw();
       }
     }
@@ -348,14 +360,14 @@
     const w = rl.filter(i => V[i]), pv = w.reduce((n, i) => n + X[i].e * X[i].lot, 0) / (w.length || 1), rule = f(rl, V), t = rule[0][1];
     return { rule, now: f(all, W), room: pv ? t.m / pv * 100 : 0, ok: t.n < 100 ? "few" : t.r <= 0 ? "no" : t.t >= 2 ? "yes" : "weak", noLot: P.reduce((n, p) => n + p.rows.filter(x => !(x.lot > 0)).length, 0) };
   }
-  function tile5(rd) { if (rd || !F.native()) return ""; const n = Object.keys(cur5()).length, m = parts5().length; return S.busy === "5" ? "<span>Running…</span><small>keep the app open</small>" : `<span>${n ? `${Math.min(n, m)}/${m} parts` : "Not run yet"}</span><small>rule check · real premium</small>`; }
+  function tile5(rd) { if (rd || !F.native()) return ""; const n = Object.keys(cur5()).length, m = (cur5() === G5.old ? old5() : parts5()).length; return S.busy === "5" ? "<span>Running…</span><small>keep the app open</small>" : `<span>${n ? `${Math.min(n, m)}/${m} parts` : "Not run yet"}</span><small>rule check · real premium</small>`; }
   function page5() {
-    const L = parts5(), C = cur5(), old = C === G5.old, nn = L.filter(a => G5.parts[a]).length, P = Object.values(C).sort((x, y) => x.a < y.a ? 1 : -1), full = L.every(a => C[a]), dm = d => d.split("-").reverse().join("-");
+    const C = cur5(), old = C === G5.old, L = old ? old5() : parts5(), nn = parts5().filter(a => G5.parts[a]).length, P = L.filter(a => C[a] && a < END5).map(a => upto5(C[a])), full = L.every(a => C[a]), dm = d => d.split("-").reverse().join("-");
     const c = s => s.n ? `<td>${s.n}</td>` : "<td>0</td>", tab = (T, title) => `<div class="fSub">${title}</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Calls</th><th>a day</th><th>R / call</th><th>₹ / call</th><th>t</th></tr></thead><tbody>${T.map(([n, s, d]) => `<tr><td>${n}</td>${c(s)}<td>${d ? (s.n / d).toFixed(1) : "-"}</td>${s.n ? `<td class="${cls(s.r)}">${sg2(s.r)}</td><td class="${cls(s.m)}">${inr(s.m)}</td><td>${s.t.toFixed(1)}</td>` : "<td>-</td><td>-</td><td>-</td>"}</tr>`).join("")}</tbody></table></div>`;
     const bar = barD(true) + (S.busy || !tok().has ? "" : `<button type="button" data-act="dhprobe" class="scrGo">🩺 Old data</button>`) + probeBox(); let h = "";
     if (P.length) { const Z = sum5(P), V = { yes: "✅ The rule held", weak: "⚠️ Profit, but it can be luck", no: "❌ The rule failed", few: "⚠️ Too few calls" }, days = P.flatMap(p => p.days).sort(), odd = P.filter(p => p.fit != null && (p.fit < 0.8 || p.fit > 1.25)), n = k => P.reduce((x, p) => x + p[k], 0), nf = P.reduce((x, p) => x + p.rows.filter(y => !y.a || !y.a[0]).length, 0);
       const left = P.reduce((x, p) => x + ((p.why || {}).left || 0), 0);
-      h = `${old ? `<div class="fWarn">Made with today's share list. Real lists: ${nn}/${L.length} parts</div>` : '<div class="fSub">Shares and lots of each month (NSE)</div>'}<div class="fSub">${days.length ? dm(days[0]) + " → " + dm(days[days.length - 1]) : ""} · ${days.length} days</div>${odd.length ? `<div class="fWarn">⚠️ The premiums do not fit the expected expiry in ${odd.length} part(s) (×${odd.map(p => p.fit).join(", ×")}) - send this to Claude before using the result.</div>` : ""}
+      h = `${old ? `<div class="fWarn">Made with today's share list. Real lists: ${nn}/${parts5().length} parts</div>` : '<div class="fSub">Shares and lots of each month (NSE)</div>'}<div class="fSub">${days.length ? dm(days[0]) + " → " + dm(days[days.length - 1]) : ""} · ${days.length} days</div>${odd.length ? `<div class="fWarn">⚠️ The premiums do not fit the expected expiry in ${odd.length} part(s) (×${odd.map(p => p.fit).join(", ×")}) - send this to Claude before using the result.</div>` : ""}
         <div class="${full && Z.ok === "yes" ? "fSub" : "fWarn"}">${full ? V[Z.ok] : `⏳ ${P.length}/${L.length} parts - no verdict yet`}</div>
         ${RULE5.txt.map(x => `<div class="btR"><span>${x[0]}</span><b>${x[1]}</b></div>`).join("")}${tab(Z.rule, "The rule · ⭐ · " + RULES[RULE5.q])}${full && Z.room > 0 ? `<small>Room for bid–ask: ${Z.room.toFixed(1)} % of the premium</small>` : ""}${tab(Z.now, "All ⭐ · " + RULES[2] + " ✓")}
         <small>After charges (rates of today). ${old ? "Today's F&O list and lot sizes. " : ""}Not checked: bid–ask, index calls. ${n("ivx")} left out for a costly IV. NOT FOUND: ${n("no")} without a premium${left ? ` (${left} of shares that have left F&O)` : ""}, ${nf} with minutes missing.${Z.noLot ? ` ${Z.noLot} without a lot size.` : ""}</small>`; }
@@ -430,7 +442,7 @@
   // ---------- 📉 Why calls lose (24-Dec-2026): which calls are better left out? ----------
   // Up to 3 "leave out" filters, only from what is known when the call comes. Chosen on the calls before 2025, then looked at once on 2025-26.
   const LSPLIT = "2025-01-01"; let lsC = null;
-  const lossRows = () => Object.values(cur5()).flatMap(p => p.rows).concat(((load(KEYD) || {}).rows || []).filter(x => x.d >= END5)).filter(x => x.f && x.lot > 0 && x.e > x.sl).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+  const lossRows = () => Object.values(cur5()).flatMap(p => p.rows).concat(cur5() === G5.old ? ((load(KEYD) || {}).rows || []).filter(x => x.d >= END5) : []).filter(x => x.f && x.lot > 0 && x.e > x.sl).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
   function lossStudy(X) {
     let key = X.length; for (const x of X) { const u = x.a && x.a[0]; key = (key * 31 + Math.round(x.e * 100) + (x.f.rv || 0) * 1000 + (x.f.ch || 0) * 100 + (u ? u[1][1] * 7 + u[2][1] * 13 : 0)) % 2147483647; } if (lsC && lsC.key === key) return lsC;
     const dy = X.map(x => x.d), all = X.map((_, i) => i), tr = all.filter(i => dy[i] < LSPLIT), te = all.filter(i => dy[i] >= LSPLIT), nd = ix => new Set(ix.map(i => dy[i])).size;
@@ -455,7 +467,7 @@
     const same = G.map(g => [score(tr.filter(i => g.on[i]), V[2], dy), score(te.filter(i => g.on[i]), V[2], dy), g]);
     return lsC = { key, n: X.length, X, tr, te, ntr: nd(tr), nte: nd(te), best, tried, ends: Object.entries(L).sort((a, b) => b[1].n - a[1].n), nl, nw, same };
   }
-  function lossTile(rd) { if (rd || !F.native() || !parts5().every(a => cur5()[a])) return ""; return "<span>5 years</span><small>which calls to leave out</small>"; }
+  function lossTile(rd) { if (rd || !F.native() || !(cur5() === G5.old ? old5() : parts5()).every(a => cur5()[a])) return ""; return "<span>5 years</span><small>which calls to leave out</small>"; }
   function lossPage() {
     const T = lossStudy(lossRows()), B = T.best, dm = d => d.split("-").reverse().join("-"); if (T.tr.length < 200 || T.te.length < 200) return `${CSS}<div class="fBox"><div class="fWarn">Not enough calls</div></div>`;
     const V = { yes: "✅ Held in 2025-26", weak: "⚠️ Profit in 2025-26, but it can be luck", less: "⚠️ Less loss in 2025-26, but still a loss", no: "❌ Failed in 2025-26", few: "⚠️ Too few calls in 2025-26", none: "❌ No filter made the old calls better" };
@@ -509,5 +521,5 @@
       <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}. ✓ = the rule of the calls now.</small><br>`}
       <small>Not checked: bid–ask, ${R.real ? "" : "IV cost, "}index calls${R.real && S.view === 4 ? "" : ", charges"}. SL and target in one ${R.real ? "minute" : "candle"} = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
   }
-  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, page5, tile5, lossTile, lossPage, run, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, kit: { S, F, job, say, pool, dh, candles, sessions, dbGet, dbPut, dbKeys, dbDel, add, day, hm, iso, esc, r2, inr, cls, barD, CSS, setPx: v => { px = v; } }, _test: { cur5, setLists: x => { LISTS = x; }, lossStudy, lossRows, probe5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, study, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
+  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, page5, tile5, lossTile, lossPage, run, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, kit: { S, F, job, say, pool, dh, candles, sessions, dbGet, dbPut, dbKeys, dbDel, add, day, hm, iso, esc, r2, inr, cls, barD, CSS, setPx: v => { px = v; } }, _test: { premPath, SW, SC, PMIN, old5, END5, cur5, setLists: x => { LISTS = x; }, lossStudy, lossRows, probe5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, study, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
 })();
