@@ -121,7 +121,7 @@ try { const sv = JSON.parse(localStorage.getItem("csSty2") || "null"); if (sv &&
 /* drawn width = the line's own thickness × "all lines" thickness (Indicators panel) */
 const csLw = w => Math.max(0.5, Math.min(9, Math.round(w * (CS_STY.mul || 1) * 4) / 4));
 const csRgba = (c, op) => { if (op === undefined || op === null || op >= 100) return c; const n = parseInt(c.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${(op / 100).toFixed(2)})`; };
-const CS_LSDEF = { ema1: 2, ema2: 2, ema3: 2, vwap: 1 };
+const CS_LSDEF = { vwap: 1 };
 /* a line's style: [colour, thickness 1-6, line style (-1 = the indicator's own, 0 solid, 1 dotted, 2 dashed), opacity 0-100, shown 1/0] */
 const csStR = k => { const s = CS_STY[k] || CS_STY_DEF[k] || ["#e5e7eb", 1]; return [s[0], s[1], typeof s[2] === "number" ? s[2] : -1, typeof s[3] === "number" ? s[3] : 100, s[4] === 0 ? 0 : 1]; };
 const csSt = k => { const s = csStR(k); return [csRgba(s[0], s[3]), s[1], s[2], s[4]]; };
@@ -349,7 +349,7 @@ function csDraw(d, keepRange) {
   }
   if (I.sma) { const on = []; [[I.sma1, "sma1"], [I.sma2, "sma2"], [I.sma3, "sma3"]].forEach(([n, sk]) => { if (n > 0 && N > n) { line(M.chart, csSmaA(C, n), sk, 0, "SMA " + n); legend.push(`SMA ${n}`); on.push([n, sk]); } });
     if (on.length) chips.push(["sma", "SMA " + on.map(x => x[0]).join(" · "), on.map(x => x[1])]); }
-  if (I.ema) { const on = []; [[I.ema1, "ema1"], [I.ema2, "ema2"], [I.ema3, "ema3"]].forEach(([n, sk]) => { if (n > 0 && N > n) { line(M.chart, csEmaA(C, n), sk, 2, "EMA " + n); legend.push(`EMA ${n} (dashed)`); on.push([n, sk]); } });
+  if (I.ema) { const on = []; [[I.ema1, "ema1"], [I.ema2, "ema2"], [I.ema3, "ema3"]].forEach(([n, sk]) => { if (n > 0 && N > n) { line(M.chart, csEmaA(C, n), sk, 0, "EMA " + n); legend.push(`EMA ${n}`); on.push([n, sk]); } });
     if (on.length) chips.push(["ema", "EMA " + on.map(x => x[0]).join(" · "), on.map(x => x[1])]); }
   if (I.vwap && intra && hasVol) { line(M.chart, csVwap(d, H, L, C, V, keys), "vwap", 1, "VWAP"); legend.push("VWAP (dotted)"); chips.push(["vwap", "VWAP", ["vwap"]]); }
   if (I.bb && N > I.bbP) { const mid = csSmaA(C, I.bbP), sd = csStd(C, I.bbP, mid);

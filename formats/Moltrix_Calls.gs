@@ -7,6 +7,7 @@
  *  Moltrix Edge (F&O)       : ⭐ and ⭐⭐ F&O Screener option calls (BUY CE / PE) + T1 / T2 / SL / close updates
  *  Moltrix Orbit (Swing)    : stocks newly in the V5 PRO "V&T breakout screen" list with CAR Rating "Buy…" (alert only, no SL / target)
  *
+ *  25-Dec-2026 (4): Moltrix Orbit: every Swing share with its cap group and market cap (Screener.in): small 5,000-30,000, mid 30,000-1,00,000, large from 1,00,000 Cr.
  *  25-Dec-2026 (3): 3.5⭐ calls (ag4): a ⭐⭐⭐ call that did not fall below its price in 5 minutes, bought at the price then; own messages, own summary.
  *  25-Dec-2026 (2): ⭐⭐⭐ calls (ag3): the best half of the ⭐ calls, trailing SL (1:2 → SL 1:2, 1:3 → SL 1:3, all booked at 1:4); own messages, own summary.
  *  25-Dec-2026: SL also in % of the premium; the day-end summary's net is after charges.
@@ -489,6 +490,32 @@ function sendSummaries(j) {
   if (bad.length) throw new Error(bad.join(" | "));
 }
 
+// ================= Orbit: cap group of a share (25-Dec-2026, user's limits in ₹ Cr) =================
+const capName = c => c >= 100000 ? "Large cap" : c >= 30000 ? "Mid cap" : c >= 5000 ? "Small cap" : "Below small cap";
+const capText = c => typeof c === "number" && c > 0 ? capName(c) + " · ₹" + Math.round(c).toLocaleString("en-IN") + " Cr" : "Cap: NOT FOUND";
+/** Market cap (₹ Cr) in the page of a share on Screener.in, null when it is not there. */
+function capRead(html) {
+  const ul = (String(html).match(/<ul[^>]*id="top-ratios"[\s\S]*?<\/ul>/) || [""])[0];
+  const li = (ul.match(/<li[\s\S]*?<\/li>/g) || []).find(x => /<span class="name">\s*Market Cap\s*<\/span>/.test(x)) || "";
+  const v = Number(((li.match(/<span class="number">([\s\S]*?)<\/span>/) || ["", ""])[1]).replace(/[,\s]/g, "")); return v > 0 ? v : null;
+}
+/** { symbol: market cap }: a share that could not be read is left out, so a message never waits or fails for it. */
+function capGet(syms) {
+  const out = {}, cache = CacheService.getScriptCache(), t0 = Date.now(); let need = [...new Set(syms)];
+  need = need.filter(s => { const h = cache.get("CAP_" + s); if (h) out[s] = Number(h); return !h; });
+  for (let k = 0; k < 2 && need.length; k++) {
+    const miss = [];
+    for (let i = 0; i < need.length; i += 5) {
+      const part = need.slice(i, i + 5); if (Date.now() - t0 > 90000) { miss.push(...part); continue; }
+      let R = []; try { R = UrlFetchApp.fetchAll(part.map(s => ({ url: "https://www.screener.in/company/" + encodeURIComponent(s) + "/", muteHttpExceptions: true, headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36" } }))); } catch (e) {}
+      part.forEach((s, j) => { let c = null; try { if (R[j] && R[j].getResponseCode() === 200) c = capRead(R[j].getContentText()); } catch (e) {} if (c) { out[s] = c; try { cache.put("CAP_" + s, String(c), 21600); } catch (e) {} } else miss.push(s); });
+      Utilities.sleep(1200);
+    }
+    need = miss;
+  }
+  return out;
+}
+
 // ================= Swing: V5 PRO V&T breakout screen, CAR Rating "Buy…" =================
 function swingCheck() {
   if (!tok("swing")) return;
@@ -507,14 +534,15 @@ function swingCheck() {
   if (!before) return;                                                       // first read: nothing old is posted
   const fresh = buy.filter(x => before.indexOf(x.code) < 0);
   const dd = esc(String(j.dataDate || j.date).replace(/\s*\|.*$/, "").replace(/^Data Date:\s*/i, ""));
-  const one = x => "📈 <b>" + esc(x.code) + "</b>" + chartIcon("swing", { s: x.code, tf: "1d" }) + " · Swing watch" + (x.fo === "F&O" ? " · F&O" : "") +
+  const CP = fresh.length ? capGet(fresh.map(x => x.code)) : {};
+  const one = x => "📈 <b>" + esc(x.code) + "</b>" + chartIcon("swing", { s: x.code, tf: "1d" }) + " · Swing watch" + (x.fo === "F&O" ? " · F&O" : "") + "\n🏷️ " + capText(CP[x.code]) +
     "\nCMP: " + n2(x.cmp) + "\nCAR Rating: " + esc(x.car) + "\nDiff from 200 DMA: " + (x.diff == null ? "NOT FOUND" : Number(x.diff).toFixed(2)) +
     "\nRSI D / W / M: " + [x.d, x.w, x.m].map(v => v == null ? "NOT FOUND" : Number(v).toFixed(1)).join(" / ");
   if (!fresh.length) return;
   const sw = x => ({ t: x.code, s: x.code, tf: "1d" });
   if (fresh.length <= 8) fresh.forEach(x => broadcast("swing", one(x) + "\n🗓️ Data: " + dd + FOOT, chartBtn("swing", [sw(x)])));
-  else broadcast("swing", "📈 <b>" + fresh.length + " new Swing watch stocks</b> (CAR Rating Buy)\n🗓️ Data: " + dd + "\n\n" +
-    fresh.map(x => "• <b>" + esc(x.code) + "</b>" + chartIcon("swing", { s: x.code, tf: "1d" }) + " " + n2(x.cmp) + " · " + esc(x.car) + (x.fo === "F&O" ? " · F&O" : "")).join("\n") + FOOT, chartBtn("swing", fresh.map(sw)));
+  else for (let i = 0; i < fresh.length; i += 30) broadcast("swing", "📈 <b>" + fresh.length + " new Swing watch stocks</b> (CAR Rating Buy)\n🗓️ Data: " + dd + "\n\n" +
+    fresh.slice(i, i + 30).map(x => "• <b>" + esc(x.code) + "</b>" + chartIcon("swing", { s: x.code, tf: "1d" }) + " " + n2(x.cmp) + " · " + esc(x.car) + (x.fo === "F&O" ? " · F&O" : "") + "\n    🏷️ " + capText(CP[x.code])).join("\n") + FOOT, chartBtn("swing", fresh.slice(i, i + 30).map(sw)));
 }
 
 // ================= Orbit: daily Fundamentals list (17-Dec-2026) =================
@@ -534,15 +562,16 @@ function fundDaily() {
   const builtDay = ist(new Date(j.built)).date;
   if (builtDay !== n.date && n.hm < "10:30") return;          // wait for today's run
   pSet("FUND_SENT", n.date);
-  const T = fundTexts(j, builtDay !== n.date), kb = chartBtn("swing", j.list.filter(x => x && x.sym && !x.err).map(x => ({ t: x.sym, s: x.sym, tf: "1d" })));
+  const T = fundTexts(j, builtDay !== n.date, capGet(j.list.filter(x => x && x.sym).map(x => x.sym))), kb = chartBtn("swing", j.list.filter(x => x && x.sym && !x.err).map(x => ({ t: x.sym, s: x.sym, tf: "1d" })));
   T.forEach((t, i) => broadcast("swing", t, i === T.length - 1 ? kb : null));
 }
-function fundTexts(j, old) {
+function fundTexts(j, old, cp) {
+  cp = cp || {};
   const dd = esc(String(j.dataDate || "").replace(/\s*\|.*$/, "").replace(/^Data Date:\s*/i, "") || "NOT FOUND");
   const head = "🔬 <b>Fundamentals · Volume + Turnover</b>\n🗓️ Data: " + dd + " · " + j.list.length + " shares" +
     (old ? "\n⚠️ Today's list is not ready - this is the list of " + Utilities.formatDate(new Date(j.built), "Asia/Kolkata", "dd-MMM-yyyy") : "") + "\n";
   if (!j.list.length) return [head + "\nNo share is in both Volume and Turnover lists today." + FOOT];
-  const line = (x, i) => (i + 1) + ". <b>" + esc(x.sym) + "</b>" + (x.err ? "" : chartIcon("swing", { s: x.sym, tf: "1d" })) + (x.name ? " <i>" + esc(String(x.name).slice(0, 28)) + "</i>" : "") +
+  const line = (x, i) => (i + 1) + ". <b>" + esc(x.sym) + "</b>" + (x.err ? "" : chartIcon("swing", { s: x.sym, tf: "1d" })) + (x.name ? " <i>" + esc(String(x.name).slice(0, 28)) + "</i>" : "") + "\n    🏷️ " + capText(cp[x.sym]) +
     (x.err ? "\n    NOT FOUND (" + esc(x.err) + ")" :
       "\n    ₹" + n2(x.price) + " · Score " + (typeof x.score === "number" ? x.score.toFixed(1) : "NOT FOUND") +
       " · Coverage " + (typeof x.coverage === "number" ? x.coverage + "%" : "NOT FOUND") + "\n    " + esc(x.verdict || "NOT FOUND"));
