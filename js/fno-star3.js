@@ -51,9 +51,22 @@
     const n = L.length; if (!n) return { n: 0, m: 0, r: 0, t: 0, w: 0 }; let m = 0, r = 0, w = 0; const D = new Map(); L.forEach(([d, a, b]) => { m += a; r += b; if (a > 0) w++; const g = D.get(d) || [0, 0]; g[0]++; g[1] += b; D.set(d, g); });
     const a = r / n; let z = 0; D.forEach(g => { z += (g[1] - g[0] * a) ** 2; }); return { n, m: m / n, r: a, t: z > 0 ? r / Math.sqrt(z) : 0, w: w / n * 100 };
   }
-  const fresh = () => ({ L: [], parts: 0, nf: 0, ag: 0, days: [], ix: 0 });
+  const fresh = () => ({ L: [], parts: 0, nf: 0, ag: 0, days: [], ix: 0, fun: {}, why: {} });
+  // 25-Dec-2026 (user: why are there fewer calls in the old years?): what became of every ⭐ signal, year by year. The end of each signal was kept by the run
+  // (st: nf = no premium, th = theta too high / no Greeks, iv = option too dear, ok = a call)
+  const yOf = (o, d) => { const y = d.slice(0, 4); return o.fun[y] || (o.fun[y] = { sig: 0, nf: 0, th: 0, iv: 0, ok: 0, un: 0, rows: 0, S: new Set(), P: new Set(), days: 0 }); };
+  function funnel(R, W, o) {
+    R.days.forEach(d => { yOf(o, d).days++; }); (W.calls || []).forEach(c => { if (!c.pre) return; const f = yOf(o, c.d); f.sig++; f.S.add(c.s); if (c.st === "nf" || c.st === "th" || c.st === "iv" || c.st === "ok") f[c.st]++; else f.un++; if (c.st && c.st !== "nf") f.P.add(c.s); }); R.rows.forEach(x => { yOf(o, x.d).rows++; });
+    if (R.days.length) { const y = R.days[Math.floor(R.days.length / 2)].slice(0, 4), w = o.why[y] || (o.why[y] = {}); Object.entries(R.why || {}).forEach(([k, n]) => { w[k] = (w[k] || 0) + n; }); }      // the reasons are counted per part of 80 days: put to the year of its middle day
+  }
+  function funnelBox(o) {
+    const Y = Object.keys(o.fun).sort(), pc = (a, b) => b ? Math.round(a / b * 100) + " %" : "-", one = v => v.toFixed(1), row = (n, f) => `<tr><td class="btN">${n}</td>${Y.map(y => `<td>${f(o.fun[y], y)}</td>`).join("")}</tr>`, th = `<thead><tr><th></th>${Y.map(y => `<th>${y}</th>`).join("")}</tr></thead>`, tab = b => `<div class="fChainWrap"><table class="fChain lStat">${th}<tbody>${b}</tbody></table></div>`;
+    const RS = [["skipped", "Not asked (rule of 3 days)"], ["empty", "Dhan: no data that day"], ["refused", "Dhan: refused"], ["notrade", "No trade within 5 minutes"], ["noiv", "No IV or price"], ["other", "Other"]];
+    return `<div class="fSub">Why fewer calls in the old years?</div>${tab([row("Trading days", f => f.days), row("⭐ signals", f => f.sig), row("Signals a day", f => f.days ? one(f.sig / f.days) : "-"), row("No premium", f => pc(f.nf, f.sig)), row("Theta too high", f => pc(f.th, f.sig)), row("IV too dear", f => pc(f.iv, f.sig)), row("Became a call", f => pc(f.ok, f.sig)), row("Calls, no strike twice", f => f.rows), row("Calls a day", f => f.days ? one(f.rows / f.days) : "-"), row("Shares with a signal", f => f.S.size), row("… with a premium", f => f.P.size)].concat(o.un ? [row("Not known", f => f.un)] : []).join(""))}
+      <div class="fSub">Why no premium</div>${tab(RS.map(([k, n]) => row(n, (f, y) => (o.why[y] || {})[k] || 0)).join("") + row("Of them, shares that have left F&O", (f, y) => (o.why[y] || {}).left || 0))}<small>The reasons are counted in parts of 80 days, so a few belong to the year beside.</small>`;
+  }
   function add(R, W, bias, j, o) {
-    o.days.push(...R.days); R.rows.forEach((x, i) => { const P = W.prem[i]; if (!x.f || !x.a || !x.a[0] || !P || !(x.lot > 0) || !(x.e > x.sl)) return;
+    funnel(R, W, o); o.days.push(...R.days); R.rows.forEach((x, i) => { const P = W.prem[i]; if (!x.f || !x.a || !x.a[0] || !P || !(x.lot > 0) || !(x.e > x.sl)) return;
       const T = Date.parse(`${x.d}T${x.h}:00+05:30`) / 1000, z = j.ix[j.s[x.s] == null ? j.ix.length - 1 : j.s[x.s]], v = bias(z.id, x.d, T); if (v == null) { o.nf++; return; } const rel = v * (x.y === "PE" ? -1 : 1); if (rel < 0) { o.ag++; return; }
       const c = { d: x.d, h: x.h, s: x.s, y: x.y, x: x.x, e: x.e, sl: x.sl, f: x.f, rel: rel > 0 ? 1 : 0 }; [["now", false], ["tr", true]].forEach(([k, t]) => { const g = play(t, x, P), m = (g.p - x.e) * x.lot - X.cost(x.e, g.p, x.lot); c[k] = [x.d, m, m / ((x.e - x.sl) * x.lot), g.k]; if (t) Object.assign(c, { out: g.p, lot: x.lot }); }); o.L.push(c); });
   }
@@ -107,10 +120,11 @@
       <div class="fSub">SL stays, book at 1:2</div>${tab(rows("now"))}
       <div class="fSub">How the ⭐⭐⭐ calls ended · 2025-26</div>${ends.map(([n, f]) => { const c = T3.filter(f).length; return `<div class="btR"><span>${n}</span><b>${c} · ${T3.length ? (c / T3.length * 100).toFixed(1) : 0} %</b></div>`; }).join("")}
       <div class="btR"><span>Check: the live rule chooses the same calls</span><b>${liveSame(D)} of ${D.L.length}</b></div>
+      ${funnelBox(D)}
       <details class="btD"><summary>Points of a call · from 2022-24 only</summary><div class="fChainWrap"><table class="fChain lStat"><tbody>${M.g.map((g, i) => `<tr><td colspan="2" class="btH">${esc(FEAT[i][1])}</td></tr>${g.p.map((p, j) => `<tr><td class="btN">${esc(lab(g, i, j))}</td><td class="${cls(p)}">${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p)}</td></tr>`).join("")}`).join("")}</tbody></table></div>
       <div class="btR"><span>⭐⭐⭐ from</span><b>${M.cut} points</b></div></details>
       <small>After charges. Not checked: bid–ask. Calls against the share's index are left out (${D.ag}). NOT FOUND: ${D.nf} calls without the index's candle.</small></div>`;
   }
   (async () => { await null; try { if (F.native()) { await window.mzFnoBt.ready; have = (await dbKeys("7p|")).length; if (have) F.redraw(); } } catch (e) {} })();
-  window.mzStar3 = { tile, page, _test: { report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
+  window.mzStar3 = { tile, page, _test: { funnel, funnelBox, report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
 })();
