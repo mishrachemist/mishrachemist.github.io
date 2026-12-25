@@ -7,6 +7,7 @@
  *  Moltrix Edge (F&O)       : ⭐ and ⭐⭐ F&O Screener option calls (BUY CE / PE) + T1 / T2 / SL / close updates
  *  Moltrix Orbit (Swing)    : stocks newly in the V5 PRO "V&T breakout screen" list with CAR Rating "Buy…" (alert only, no SL / target)
  *
+ *  25-Dec-2026 (5): a call that reaches the bot late says so; one that has already ended gets its result at once; what was sent is saved after every message.
  *  25-Dec-2026 (4): Moltrix Orbit: every Swing share with its cap group and market cap (Screener.in): small 5,000-30,000, mid 30,000-1,00,000, large from 1,00,000 Cr.
  *  25-Dec-2026 (3): 3.5⭐ calls (ag4): a ⭐⭐⭐ call that did not fall below its price in 5 minutes, bought at the price then; own messages, own summary.
  *  25-Dec-2026 (2): ⭐⭐⭐ calls (ag3): the best half of the ⭐ calls, trailing SL (1:2 → SL 1:2, 1:3 → SL 1:3, all booked at 1:4); own messages, own summary.
@@ -68,7 +69,7 @@ const descOf = b => BOTS[b].name + " - " + BOTS[b].about + "\n\n⚠️ For educa
 
 const BOTS = {
   swing: { prop: "TG_SWING", name: "Moltrix Orbit", about: "Swing: new CAR Rating 'Buy' stocks of the V&T breakout screen." },
-  fno:   { prop: "TG_FNO",   name: "Moltrix Edge", about: "F&O: ⭐ and ⭐⭐ option calls (BUY CE / PE) with live updates and day-end summaries." }
+  fno:   { prop: "TG_FNO",   name: "Moltrix Edge", about: "F&O: ⭐⭐⭐ and ⭐⭐⭐½ option calls (BUY CE / PE) with live updates and day-end summaries." }
 };
 
 const P = PropertiesService.getScriptProperties();
@@ -423,8 +424,8 @@ function relayCalls() {
   if (!j || !j.logs || Number(pGet("RELAY_T", 0)) === j.t) return;
   const today = ist().date;
   ["fno"].forEach(w => {
-    const b = w;
-    const L = (j.logs[w] || []).filter(e => e && e.key && (e.ag === true || e.ag2 === true || e.ag3 === true || e.ag4 === true) && e.kind === "opt");
+    const b = w, keep = Utilities.formatDate(new Date(Date.now() - 1 * 86400000), "Asia/Kolkata", "yyyy-MM-dd");      // only today and yesterday: a script property holds 9 KB
+    const L = (j.logs[w] || []).filter(e => e && e.key && e.day >= keep && (e.ag === true || e.ag2 === true || e.ag3 === true || e.ag4 === true) && e.kind === "opt");
     const first = P.getProperty("SENT_" + w) === null, S = pGet("SENT_" + w, {});
     const by = {}; L.forEach(e => { by[e.key] = e; });
     const isNew = e => S[e.key] === undefined, moved = e => !isNew(e) && S[e.key] !== e.status, done = {};
@@ -436,10 +437,14 @@ function relayCalls() {
       const both = tw && (nw ? isNew(tw) : moved(tw) && tw.status === e.status && /^(SL|SQ OFF|NOT WATCHED)$/.test(e.status)) ? tw : null;
       const prev = S[e.key]; S[e.key] = e.status; done[e.key] = 1;
       if (both) { S[both.key] = both.status; done[both.key] = 1; }
-      const t = nw ? (!first && e.day === today ? newCallText(e, b, both) : null) : updateText(e, prev, b, both);
+      let t = nw ? (!first && e.day === today ? newCallText(e, b, both) : null) : updateText(e, prev, b, both);
+      if (nw && t) {      // 25-Dec-2026: the phone was offline for a while - an old price must not look like a new call
+        const min = Math.round((Date.now() / 1000 - e.t) / 60), end = e.status === "ACTIVE" ? null : updateText(e, "", b, both);
+        if (end) t = "⏰ <b>Late, do not buy</b> - this call is already over or further on:\n\n" + t + "\n\n" + end; else if (min > 5) t = "⏰ <b>" + min + " minutes late</b> - the price below is old, check it first:\n\n" + t;
+      }
+      if (t && tok(b)) pSet("SENT_" + w, S);      // before the message: a stop in the middle must not send everything again
       if (t && tok(b)) broadcast(b, t, chartBtn(b, [callChart(b, e)]));
     });
-    const keep = Utilities.formatDate(new Date(Date.now() - 4 * 86400000), "Asia/Kolkata", "yyyy-MM-dd");
     Object.keys(S).forEach(k => { if (k.slice(0, 10) < keep) delete S[k]; });
     pSet("SENT_" + w, S);
   });
