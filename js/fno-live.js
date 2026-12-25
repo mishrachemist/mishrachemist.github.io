@@ -15,7 +15,7 @@
       if (hm(b.t) >= "15:15") return end("15:15", b.o, b); const one = b === bars[0];
       if (b.l <= sl + 1e-9) return end(k ? "TRAIL" : "SL", !one && b.h < sl ? b.h : sl, b);
       if (b.h >= tg - 1e-9) return end("1:4", !one && b.l > tg ? b.l : tg, b);
-      const g = Math.min(3, Math.floor((b.h - o) / R + 1e-9)); if (g >= 2 && g > k) { k = g; sl = F.tick(o + k * R); if (b.c <= sl) return end("TRAIL", sl, b); }
+      const g = Math.min(3, Math.floor((b.h - o) / R + 1e-9)); if (g >= (e.l1 ? 1 : 2) && g > k) { k = g; sl = F.tick(o + k * R); if (b.c <= sl) return end("TRAIL", sl, b); }
       last = b;
     }
     return last && hm(last.t) >= "15:00" ? end("15:15", last.c, last) : { nf: 1, why: "minutes" };

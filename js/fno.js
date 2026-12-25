@@ -597,6 +597,8 @@
   // went on as T2 - nobody can have both. T1 of a ⭐ call is only remembered (t1hit, for the study), no message.
   // 25-Dec-2026 (user): ⭐⭐⭐ calls (ts) trail their SL: at 1:2 it goes up to 1:2, at 1:3 to 1:3 (tk = 2 / 3, tsl = its price; ending there =
   // "TRAIL"), everything is booked at 1:4, the last target
+  // 25-Dec-2026 evening (user, after the 5-year test: better in 2022-24, 2025 and 2026): already at 1:1 the SL goes up to 1:1 (tk = 1). Such calls carry l1, the
+  // price of 1:1; a call without l1 trails from 1:2 on (⭐⭐⭐½ calls: not tested with it)
   const CLOSED = /^(SL|T1|T2|TRAIL|SQ OFF)$/;
   // 25-Dec-2026 (user): 3.5⭐ calls (hs): a ⭐⭐⭐ call is watched for 5 minutes (status WAITING, ref = its price). A reading a tick below ref = DIPPED, left
   // alone; none = bought at the price then (entry), with the SL and the 1:2 / 1:3 / 1:4 prices of the ⭐⭐⭐ call. Read too seldom, too late or already at
@@ -629,7 +631,7 @@
         const o = e.ref || e.entry, R = o - e.sl, k = Math.min(3, Math.floor((lp - o) / R + 1e-9)), rr = (x, n) => e.hs ? Math.round((x - e.entry) / (e.entry - e.sl) * 100) / 100 : n;
         if (lp <= (e.tsl || e.sl)) { if (e.tk) end("TRAIL", rr(e.tsl, e.tk)); else end("SL", -1); }
         else if (lp >= tgt(e)) end("T2", rr(tgt(e), 4));
-        else { if (k >= 2 && k > (e.tk || 0)) Object.assign(e, { tk: k, tsl: tick(o + k * R), status: "ACTIVE · 1:" + k }); if (istHM() >= OPT_SQ) end("SQ OFF", Math.round((lp - e.entry) / (e.entry - e.sl) * 100) / 100); }
+        else { if (k >= (e.l1 ? 1 : 2) && k > (e.tk || 0)) Object.assign(e, { tk: k, tsl: tick(o + k * R), status: "ACTIVE · 1:" + k }); if (e.tsl && lp <= e.tsl) end("TRAIL", rr(e.tsl, e.tk)); /* exactly on the new SL = out at it, as in the backtest */ else if (istHM() >= OPT_SQ) end("SQ OFF", Math.round((lp - e.entry) / (e.entry - e.sl) * 100) / 100); }
         return;
       }
       if (e.bk) {
@@ -722,7 +724,7 @@
     const row = (n, L, f) => { const s = netStats(L, f), c = s.tot > 0 ? "fOk" : s.tot < 0 ? "fNo" : ""; return `<tr><td>${n}</td><td>${s.n}</td>${s.n ? `<td>${Math.round(s.win / s.n * 100)} %</td><td class="${c}">${rs0(s.tot / s.n)}</td><td class="${c}">${rs0(s.tot)}</td>` : "<td>-</td><td>-</td><td>-</td>"}</tr>`; };
     const tab = R => `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Closed</th><th>Profit</th><th>₹ / call</th><th>₹ total</th></tr></thead><tbody>${R.join("")}</tbody></table></div>`;
     const caps = L => CAPN.map(([k, n]) => [n, L.filter(e => capOf(e) === k)]).filter(([n, L], i) => i < 3 || netStats(L).n).map(([n, L]) => row(n, L)), nw = K.filter(e => e.bk || e.bx), nf = netStats(K).nf, un = K.filter(e => e.status === "NOT WATCHED" || stale(e)).length;
-    return `<div class="fBox"><div class="fHead">After charges <small>1 lot</small></div>${tab([row("Today", K.filter(e => e.day === today)), row("7 days", K.filter(e => e.day >= wk)), row("New rule", nw), row("All", K)])}${K.some(e => realOf(e) != null) ? `<div class="fSub">Bought at the ask, sold at the bid</div>${tab([row("Today", K.filter(e => e.day === today), realOf), row("7 days", K.filter(e => e.day >= wk), realOf), row("All", K, realOf)])}` : ""}
+    return `<div class="fBox"><div class="fHead">After charges <small>1 lot</small></div>${tab([row("Today", K.filter(e => e.day === today)), row("7 days", K.filter(e => e.day >= wk)), row("New rule", nw), row("All", K)])}${K.some(e => realOf(e) != null) ? `<div class="fSub">Bought at the ask, sold at the bid</div>${tab([row("Today", K.filter(e => e.day === today), realOf), row("7 days", K.filter(e => e.day >= wk), realOf), row("All", K, realOf)])}` : ""}${(S => S.length ? `<small>Bid–ask at the call: middle ${S[S.length >> 1].toFixed(1)} %, widest ${S[S.length - 1].toFixed(1)} % (${S.length} calls)</small>` : "")(K.map(e => e.spr).filter(v => v != null).sort((a, b) => a - b))}
       <div class="fSub">New rule · by cap</div>${tab(caps(nw))}<div class="fSub">All · by cap</div>${tab(caps(K))}
       <small>After brokerage, STT and all other charges; the first table is without the bid–ask. "All" also holds the calls before 24-Dec-2026, which were counted too well (T1 touched = profit).${nf ? ` NOT FOUND: ${nf} calls without a lot size or a selling price.` : ""}${un ? ` Not read till 15:00, so in no result: ${un}.` : ""}</small></div>`;
   }
@@ -752,7 +754,7 @@
     };
     const cls = st => /T2|T1|TRAIL/.test(st) ? "fBuy" : st === "SL" ? "fSell" : /ACTIVE|PENDING/.test(st) ? "fWatch" : "fNone";
     const item = e => `<div class="lRow"><b>${esc(e.sym)} ${esc(e.strike)} ${esc(e.type)}${e.hs ? HS_BADGE : e.ts ? TS_BADGE : e.ds ? DS_BADGE : ""}</b><small>${esc(e.day.slice(5).split("-").reverse().join("-"))} ${esc(istHM(new Date(e.t * 1000)))}${/^[LMS]$/.test(capOf(e)) ? " · " + { L: "Large", M: "Mid", S: "Small" }[capOf(e)] : ""}</small>${(v => v == null ? "" : `<small class="${v > 0 ? "fOk" : "fNo"}" style="margin-left:auto;font-weight:700">${rs0(v)}</small>`)(netOf(e))}
-      <span>${f2(e.entry)} · <span class="fNo">${f2(e.sl)}${slPct(e.entry, e.sl)}</span> · <span class="fOk">${e.ts || e.hs ? [e.l2, e.l3, e.t2].map(f2).join(" / ") : e.bk || e.bx ? f2(tgt(e)) : f2(e.t1) + " / " + f2(e.t2)}</span>${(e.ts || e.hs) && e.tsl ? ` · SL → ${f2(e.tsl)}` : ""}</span>
+      <span>${f2(e.entry)} · <span class="fNo">${f2(e.sl)}${slPct(e.entry, e.sl)}</span> · <span class="fOk">${e.ts || e.hs ? (e.l1 ? [e.l1] : []).concat([e.l2, e.l3, e.t2]).map(f2).join(" / ") : e.bk || e.bx ? f2(tgt(e)) : f2(e.t1) + " / " + f2(e.t2)}</span>${(e.ts || e.hs) && e.tsl ? ` · SL → ${f2(e.tsl)}` : ""}</span>
       <i class="${cls(e.status)}">${esc((e.bk || e.bx) && /^T[12]$/.test(e.status) ? "TARGET" : stale(e) ? "NOT WATCHED" : e.status)}${e.r != null && isDone(e) ? ` ${e.r >= 0 ? "+" : ""}${e.r}R` : ""}</i></div>`;
     const rm = relayMode(), lb = rm ? relay.busy : LV.busy, bt = window.mzFnoBt, bd = rm ? relay.data || {} : null;
     // 23-Dec-2026 (user): the Log is a page of tiles, each opens its own part (all in one page was too long): key: [name, line on the tile, what it opens]
@@ -812,7 +814,7 @@
     return `<div class="fBox">${head}${out.join("")}<small>Greyed rows: fewer than ${STUDY_MIN} closed calls - too few to judge. Target = ended at a target or on the raised SL. Avg R = average profit / risk, before charges; ₹ / call = 1 lot after charges, not the bid–ask. Left out: ${all0.length - closed.length} calls before 24-Dec-2026 (counted too well then) and calls not read till 15:00.</small></div>`;
   }
   function logRules() {
-    const end = `One exit for every call: everything booked at 1:2, the SL stays till then; ⭐⭐⭐ calls: at 1:2 the SL goes up to 1:2, at 1:3 to 1:3, all booked at 1:4; ⭐⭐⭐½ calls: a ⭐⭐⭐ call whose premium did not fall below the call's price in 5 minutes, bought at the price then; 15:15 square-off. Calls before 24-Dec-2026 were counted the old way (T1 or T2, whichever came last) - "New rule" leaves them out. R = profit / risk. R is before brokerage and tax; the ₹ figures are after all charges on 1 lot. Saved on this device (included in Backup & Restore).`;
+    const end = `One exit for every call: everything booked at 1:2, the SL stays till then; ⭐⭐⭐ calls: at 1:1 the SL goes up to 1:1, at 1:2 to 1:2, at 1:3 to 1:3, all booked at 1:4; ⭐⭐⭐½ calls: a ⭐⭐⭐ call whose premium did not fall below the call's price in 5 minutes, bought at the price then, its SL goes up from 1:2 on; 15:15 square-off. Calls before 24-Dec-2026 were counted the old way (T1 or T2, whichever came last) - "New rule" leaves them out. R = profit / risk. R is before brokerage and tax; the ₹ figures are after all charges on 1 lot. Saved on this device (included in Backup & Restore).`;
     return `Option calls only: every Option chain BUY CE / PE and every F&O Screener BUY CE / PE is saved once per day per strike. ` +
       `NSE gives no premium candles here, so the premium is checked each time its option chain is read (this F&O screen, a Screener scan, ⟳ Update results, the background scan); SL / T1 / T2 are judged on those readings only. Calls not seen again are NOT WATCHED and not counted. Each scan reads again every open call of the day, the ones read longest ago first. ⭐⭐⭐ and ⭐⭐⭐½ calls are kept beside the Screener call with their own targets and result. ` + end;
   }
@@ -1297,7 +1299,7 @@
     const a = r.a, o = r.opt, sd = r.q.side === -1 ? -1 : 1, n = v => v == null || !isFinite(v) ? null : Math.round(v * 100) / 100, nf = ckOf(a.chk).nifty, X = r.ix || {}, R = o.p - o.sl, rs = n(a.rsi);
     const x = { tm: (+hm.slice(0, 2) * 60 + +hm.slice(3, 5)) / 60, sc: a.score, nf, ix: X.up == null ? null : (sd > 0 ? X.up : X.dn) ? 1 : 0, rs: rs == null ? null : sd < 0 ? n(100 - rs) : rs, rv: n(a.rv), ch: r.q.ch == null ? null : n(sd * r.q.ch), hm: med > 0 && a.hv > 0 ? n(a.hv / med) : null,
       iv: o.iv > 0 && a.hv > 0 ? n(o.iv / a.hv) : null, th: n(o.thp), sl: n(R / o.p * 100), dt: o.exp ? dte(o.exp) : null }, pt = s3Points(x);
-    return { x, pt, ok: pt >= S3.cut, l2: tick(o.p + 2 * R), l3: tick(o.p + 3 * R), t2: tick(o.p + 4 * R) };
+    return { x, pt, ok: pt >= S3.cut, l1: tick(o.p + R), l2: tick(o.p + 2 * R), l3: tick(o.p + 3 * R), t2: tick(o.p + 4 * R) };
   }
   // ---------- index calls in the Screener + 🔔 Background scan (18-Dec-2026) ----------
   // NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY: the Option chain screen's checklist on the expiry chosen like the shares' (nearest; the next
@@ -1343,7 +1345,7 @@
     if (!fresh.length) return;
     fresh.forEach(x => seen.syms.push(id(x)));
     try { localStorage.setItem(key, JSON.stringify(seen)); } catch (e) {}
-    const one = x => `${x.q.symbol} ${x.opt.k} ${x.opt.type} · ${f2(x.opt.p)} · SL ${f2(x.opt.sl)}${slPct(x.opt.p, x.opt.sl)} ${x.isThree ? ` · ⭐⭐⭐ ${f2(x.three.l2)} / ${f2(x.three.l3)} / ${f2(x.three.t2)}` : ""}`;
+    const one = x => `${x.q.symbol} ${x.opt.k} ${x.opt.type} · ${f2(x.opt.p)} · SL ${f2(x.opt.sl)}${slPct(x.opt.p, x.opt.sl)} ${x.isThree ? ` · ⭐⭐⭐ ${x.three.l1 ? f2(x.three.l1) + " / " : ""}${f2(x.three.l2)} / ${f2(x.three.l3)} / ${f2(x.three.t2)}` : ""}`;
     try { MoltrixApp.notify(fresh.length === 1 ? `📋 BUY ${fresh[0].q.symbol} ${fresh[0].opt.k} ${fresh[0].opt.type} (${"⭐⭐⭐"})` : `📋 ${fresh.length} new F&O calls`, fresh.slice(0, 6).map(one).join("\n")); } catch (e) {}
   }
   // the Market home-screen widget (Android app): PCR / signal / expiry of the indices + the last F&O Screener calls
@@ -1399,13 +1401,13 @@
         // ⭐⭐⭐: the better half of the ⭐ shares, decided once, when the call is first logged
         live.forEach(r => { r.isThree = false; if (!r.isPick || r.q.idx) return;
           const old = L0.find(e => e.key === keyOf(r)), ot = L0.find(e => e.key === keyOf(r) + "|3");
-          r.three = threeOf(r, med, istHM(new Date(S.at))); r.isThree = old ? !!ot : r.three.ok; if (ot) Object.assign(r.three, { l2: ot.l2, l3: ot.l3, t2: ot.t2, pt: ot.pt }); });
+          r.three = threeOf(r, med, istHM(new Date(S.at))); r.isThree = old ? !!ot : r.three.ok; if (ot) Object.assign(r.three, { l1: ot.l1, l2: ot.l2, l3: ot.l3, t2: ot.t2, pt: ot.pt }); });
         for (const r of live) { const o = r.opt, lot = r.isPick ? await lotOf(r.q.symbol, r.opt.exp).catch(() => null) : null;
-          const E = { kind: "opt", src: "scr", sym: r.q.symbol, idx: r.q.idx || undefined, lot: lot || undefined, exp: o.exp, strike: o.k, type: o.type, t: o.at || Math.floor(Date.now() / 1000), entry: o.p, ask: o.ask || undefined, sl: o.sl, t1: o.t1, t2: o.t2,
+          const E = { kind: "opt", src: "scr", sym: r.q.symbol, idx: r.q.idx || undefined, lot: lot || undefined, exp: o.exp, strike: o.k, type: o.type, t: o.at || Math.floor(Date.now() / 1000), entry: o.p, ask: o.ask || undefined, spr: r.isPick && o.spr != null ? Math.round(o.spr * 100) / 100 : undefined, sl: o.sl, t1: o.t1, t2: o.t2,
             score: r.a.score, of: r.a.of, ck: ckOf(r.a.chk), rsi: r.a.rsi, rv: r.a.rv, ch: r.q.ch, dte: dte(o.exp),
             pk: !!r.isPick, pc: r.pick ? ckOf(r.pick.chk) : null, iv: o.iv, hv: r.a.hv, dl: o.dl, gm: o.gm, th: o.th, thp: o.thp, lv: o.lv, hvm: r.isPick && !r.q.idx && med || undefined };
           logAdd(E);
-          if (r.isThree) logAdd(Object.assign({}, E, { ts: true, pk: false, t1: r.three.l2, t2: r.three.t2, l2: r.three.l2, l3: r.three.l3, pt: r.three.pt }));
+          if (r.isThree) logAdd(Object.assign({}, E, { ts: true, pk: false, t1: r.three.l2, t2: r.three.t2, l1: r.three.l1, l2: r.three.l2, l3: r.three.l3, pt: r.three.pt }));
           if (r.isThree) logAdd(Object.assign({}, E, { hs: true, pk: false, status: "WAITING", ref: E.entry, t0: E.t, t1: r.three.l2, t2: r.three.t2, l2: r.three.l2, l3: r.three.l3, pt: r.three.pt })); }
         hsWatch(60000);
         renderScr(S);
@@ -1498,7 +1500,7 @@
         <div class="sChips">${chips}</div>${lv}${a.go && r.three ? threeHtml(r) : ""}
         ${a.miss ? `<div class="sMiss">missing: ${esc(a.miss.join(", "))}</div>` : ""}</div>`;
     };
-    const threeHtml = r => r.isThree ? `<div class="fLv sCe"><span>⭐⭐⭐ ${r.three.pt} points</span><span class="fOk">1:2 ${f2(r.three.l2)} · 1:3 ${f2(r.three.l3)} · 1:4 ${f2(r.three.t2)}</span></div>` : `<div class="sMiss">⭐⭐⭐ ✗ ${r.three.ok ? "not at the first call" : `${r.three.pt} points, needs ${S3.cut}`}</div>`;
+    const threeHtml = r => r.isThree ? `<div class="fLv sCe"><span>⭐⭐⭐ ${r.three.pt} points</span><span class="fOk">${r.three.l1 ? `1:1 ${f2(r.three.l1)} · ` : ""}1:2 ${f2(r.three.l2)} · 1:3 ${f2(r.three.l3)} · 1:4 ${f2(r.three.t2)}</span></div>` : `<div class="sMiss">⭐⭐⭐ ✗ ${r.three.ok ? "not at the first call" : `${r.three.pt} points, needs ${S3.cut}`}</div>`;
     // 18-Dec-2026: the 4 indices on top of the F&O Screener
     const chipsOf = P => P ? `<div class="sChips">${P.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${PK_SHORT[x.k]}</span>`).join("")}</div>` : "";
     const gkLine = (o, hv) => `<div class="sMiss">Δ ${o.dl == null ? NF : o.dl.toFixed(2)} · Γ ${o.gm == null ? NF : o.gm.toFixed(4)} · Θ ${o.th == null ? NF : o.th.toFixed(2) + " (" + o.thp.toFixed(1) + " %/day)"} · IV ${o.iv == null ? NF : o.iv.toFixed(1)} · HV ${hv == null ? NF : hv.toFixed(1)}` +

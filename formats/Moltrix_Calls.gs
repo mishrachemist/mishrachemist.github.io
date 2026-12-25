@@ -7,6 +7,7 @@
  *  Moltrix Edge (F&O)       : ⭐ and ⭐⭐ F&O Screener option calls (BUY CE / PE) + T1 / T2 / SL / close updates
  *  Moltrix Orbit (Swing)    : stocks newly in the V5 PRO "V&T breakout screen" list with CAR Rating "Buy…" (alert only, no SL / target)
  *
+ *  25-Dec-2026 (6): ⭐⭐⭐ calls: already at 1:1 the SL goes up to 1:1 (calls with the price l1); ⭐⭐⭐½ calls as before, from 1:2 on.
  *  25-Dec-2026 (5): a call that reaches the bot late says so; one that has already ended gets its result at once; what was sent is saved after every message.
  *  25-Dec-2026 (4): Moltrix Orbit: every Swing share with its cap group and market cap (Screener.in): small 5,000-30,000, mid 30,000-1,00,000, large from 1,00,000 Cr.
  *  25-Dec-2026 (3): 3.5⭐ calls (ag4): a ⭐⭐⭐ call that did not fall below its price in 5 minutes, bought at the price then; own messages, own summary.
@@ -379,7 +380,7 @@ const callTitle = e => "BUY " + e.sym + " " + e.strike + " " + e.type;
 const stars = (e, two) => e.ag4 ? "⭐⭐⭐½ " : e.ag3 ? "⭐⭐⭐ " : two ? "⭐ + ⭐⭐ " : e.ag2 ? "⭐⭐ " : "⭐ ";
 function newCallText(e, b, two) {
   if (e.ag3 || e.ag4) return "📋 " + stars(e) + "<b>" + esc(callTitle(e)) + "</b>" + (b ? chartIcon(b, callChart(b, e)) : "") + (e.exp ? " · exp " + esc(e.exp) : "") +
-    "\nPremium: " + n2(e.entry) + (e.ag4 ? " (⭐⭐⭐ call at " + n2(e.ref) + ", no fall below it in 5 minutes)" : "") + "\nSL: " + n2(e.sl) + slPct(e) + "\n🎯 1:2 at " + n2(e.l2) + " → SL up to " + n2(e.l2) + "\n🎯 1:3 at " + n2(e.l3) + " → SL up to " + n2(e.l3) +
+    "\nPremium: " + n2(e.entry) + (e.ag4 ? " (⭐⭐⭐ call at " + n2(e.ref) + ", no fall below it in 5 minutes)" : "") + "\nSL: " + n2(e.sl) + slPct(e) + (e.l1 ? "\n🎯 1:1 at " + n2(e.l1) + " → SL up to " + n2(e.l1) : "") + "\n🎯 1:2 at " + n2(e.l2) + " → SL up to " + n2(e.l2) + "\n🎯 1:3 at " + n2(e.l3) + " → SL up to " + n2(e.l3) +
     "\n🎯 1:4 at <b>" + n2(e.t2) + "</b> → book full\nElse square-off 15:15\n🕒 " + hmOfUnix(e.t) + " IST" + FOOT;
   const ic = b ? chartIcon(b, callChart(b, e)) : "", t = x => "T1: " + n2(x.t1) + " · T2: " + n2(x.t2);
   return "📋 " + stars(two || e) + "<b>" + esc(callTitle(e)) + "</b>" + ic + (e.exp ? " · exp " + esc(e.exp) : "") +
@@ -390,7 +391,7 @@ function newCallText(e, b, two) {
 function updateText(e, prev, b, two) {
   const st = e.status, at = e.endAt ? " · " + esc(e.endAt) : "", r = e.r != null ? " (" + (e.r >= 0 ? "+" : "") + e.r + "R)" : "";
   const head = stars(e, two) + "<b>" + esc(callTitle(e)) + "</b>" + (b ? chartIcon(b, callChart(b, e)) : "");
-  if ((e.ag3 || e.ag4) && /^ACTIVE · 1:[23]$/.test(st)) return "🎯 " + head + " · " + st.slice(9) + " reached – SL up to <b>" + n2(e.tsl) + "</b>";
+  if ((e.ag3 || e.ag4) && /^ACTIVE · 1:[123]$/.test(st)) return "🎯 " + head + " · " + st.slice(9) + " reached – SL up to <b>" + n2(e.tsl) + "</b>";
   if (st === "TRAIL") return "✅ " + head + " · trailing SL " + n2(e.tsl) + " hit – closed at 1:" + (e.tk || e.r) + at + r;
   if (e.bx && st === "T2") return "🎯 " + head + " · target " + n2(e.t2) + " hit (1:" + e.bx + ") – book full" + at + r;
   if (st === "ACTIVE · T1") return "🎯 " + head + " · T1 " + n2(e.t1) + " hit – book profit / move SL to entry (T2 " + n2(e.t2) + " next)";
