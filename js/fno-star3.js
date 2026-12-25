@@ -25,8 +25,8 @@
   // minute lifts the SL at the end of that minute (closed below it = out at the new SL). A minute wholly under the SL = out at its high,
   // one wholly above the target (1:4, or 1:2 without trailing) = booked at its low.
   // low = the first level that lifts the SL: 1 = the live rule from 25-Dec-2026 evening, 2 = the way before
-  function play(trail, x, P, low) {
-    const e = x.e, R = e - x.sl, n = P.length / 3, m0 = X.PMIN - n + 1, q = v => v * e / 1000; let sl = x.sl, k = 0, last = e; low = low || 2; const top = trail ? 4 : 2, tg = e + top * R;
+  function play(trail, x, P, low, to) {      // to = another target than 1:2 for a call without trailing
+    const e = x.e, R = e - x.sl, n = P.length / 3, m0 = X.PMIN - n + 1, q = v => v * e / 1000; let sl = x.sl, k = 0, last = e; low = low || 2; const top = trail ? 4 : to || 2, tg = e + top * R;
     for (let m = 0; m < n && m0 + m < SQM; m++) { const h = P[m * 3]; if (!h) continue; const H = q(h), Lo = q(P[m * 3 + 1]), C = q(P[m * 3 + 2]);
       if (Lo <= sl + e * 5e-4) return { p: m > 0 && H < sl ? H : sl, k, why: "SL", m }; last = C;
       if (H >= tg - e * 5e-4) return { p: m > 0 && Lo > tg ? Lo : tg, k: top, why: "T" + top, m }; if (!trail) continue;

@@ -37,8 +37,12 @@
   }
   // the end of a call by the ⭐⭐⭐ rule; more than 10 minutes without a premium before it, or none after 15:00 = NOT FOUND
   function result(o, bars) {
-    const P = X.premPath(o, bars), g = Q3.play(true, { e: o.p, sl: o.sl }, P, 1), m0 = X.PMIN - P.length / 3 + 1, end = g.why === "15:15" ? SQM - m0 : g.m; let lost = 0, last = 0; for (let m = 0; m < end; m++) if (P[m * 3]) last = m; else lost++;
-    return { P, nf: lost > 10 || (g.why === "15:15" && m0 + last < 15 * 60) ? 1 : 0, p: g.p, k: g.k, sl: g.k === 0 && g.why === "SL" ? 1 : 0 };
+    const P = X.premPath(o, bars), g = Q3.play(true, { e: o.p, sl: o.sl }, P, 1);
+    return { P, nf: gaps(g, P), p: g.p, k: g.k, sl: g.k === 0 && g.why === "SL" ? 1 : 0 };
+  }
+  function gaps(g, P) {
+    const m0 = X.PMIN - P.length / 3 + 1, end = g.why === "15:15" ? SQM - m0 : g.m; let lost = 0, last = 0; for (let m = 0; m < end; m++) if (P[m * 3]) last = m; else lost++;
+    return lost > 10 || (g.why === "15:15" && m0 + last < 15 * 60) ? 1 : 0;
   }
   const run = () => K.job("x", "errX", async () => {
     K.setPx("5"); S.strict = true; S.bad5 = 0; await load(); K.say("Nifty, Sensex…"); const today = day(Date.now() / 1000), from = add(today, -5 * 365 + 5);
@@ -103,6 +107,33 @@
       <details class="btD"><summary>Every call · ${L.length}</summary><div class="btT">${tb(["Option", "Bought", "Sold", "End", "₹"], L.slice().reverse().map(x => [`${dm(x.d).slice(0, 6)} ${x.h}`, `<td>${x.k} ${x.y}</td><td>${x.e.toFixed(2)}</td><td>${x.o.toFixed(2)}</td><td>${END(x)}</td>${c(x.tr[1])}`]))}</div></details>
       <small>These days are a part of the 5 years in "Index backtest", not a new proof. The rule of the live INDEX calls. With today's lot. Not checked: bid–ask.${Z.nf ? ` NOT FOUND: ${Z.nf} call(s) with minutes missing.` : ""} Signals without any premium are counted only in "Index backtest".</small></div>`;
   }
+  // 🎯 Index 1:2 · 1:3 · 1:4 (25-Dec-2026, user): the same Nifty calls with the SL left where it was, all booked at 1:2, 1:3 or 1:4, else out at 15:15; beside
+  // them the live way (SL trails). The minutes of the whole day are saved, so nothing is asked again. All rows have the same calls: one with minutes
+  // missing for any of the four ways is in none of them. Only to look at: the live INDEX calls keep their rule
+  const TO = [2, 3, 4], WAY = ["SL trails (live)", "1:2", "1:3", "1:4"];
+  function fixed() {
+    const A = data(), all = A.P.flatMap(p => p.rows).filter(x => x.s === "NIFTY"), end = A.days[A.days.length - 1]; let nf = 0; if (!end) return null; const L = [];
+    all.forEach(x => { if (!x.fx) x.fx = TO.map(k => { const g = Q3.play(false, x, x.P, 1, k); return { o: g.p, w: g.why === "SL" ? "SL" : g.why === "15:15" ? "15:15" : "T", nf: gaps(g, x.P) }; }); if (x.nf || x.fx.some(f => f.nf)) { nf++; return; } if (!(A.lot.NIFTY > 0)) return;
+      const W = [{ o: x.o, w: x.z ? "SL" : x.l ? "T" : "15:15" }].concat(x.fx).map(f => ({ o: f.o, w: f.w, tr: money({ d: x.d, e: x.e, sl: x.sl, o: f.o }, A.lot.NIFTY) })); L.push({ d: x.d, h: x.h, k: x.k, y: x.y, e: x.e, sl: x.sl, lot: A.lot.NIFTY, W }); });
+    L.sort((a, b) => a.d + a.h < b.d + b.h ? -1 : a.d + a.h > b.d + b.h ? 1 : 0); return { L, nf, days: A.days, from: add(end, -183), lot: A.lot.NIFTY, odd: A.odd };
+  }
+  const tileT = () => S.busy === "x" ? "<span>Running…</span><small>keep the app open</small>" : `<span>${Object.keys(G).length ? "SL not moved" : "Not run yet"}</span><small>Nifty 50 · 6 months · 5 years</small>`;
+  function pageT() {
+    const MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], dm = d => `${d.slice(8)}-${MN[+d.slice(5, 7) - 1]}-${d.slice(2, 4)}`, Z = fixed(), hd = K.CSS + `<div class="fBox"><div class="fHead">🎯 Booked at 1:2, 1:3 or 1:4 <small>Nifty 50 · SL not moved · else out at 15:15</small></div>${K.barD(false, false, "6")}`; if (!Z) return hd + "</div>";
+    const full = S.ixAll && Object.keys(G).length >= S.ixAll, warn = `${full ? "" : `<div class="fWarn">⏳ ${Object.keys(G).length}/${S.ixAll || "?"} parts - no verdict yet</div>`}${Z.odd ? '<div class="fWarn">⚠️ The premiums do not fit the expected expiry - send this to Claude before using the result</div>' : ""}`; if (!(Z.lot > 0)) return hd + warn + '<div class="fWarn">⚠️ Lot size NOT FOUND: NIFTY</div></div>'; if (!Z.L.length) return hd + warn + '<div class="fWarn">No calls</div></div>';
+    const c = v => `<td class="${cls(v)}">${inr(v)}</td>`, na = "<td>-</td>", tb = (h, R) => `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th>${h.map(x => `<th>${x}</th>`).join("")}</tr></thead><tbody>${R.map(([n, r]) => `<tr><td class="btN">${n}</td>${r}</tr>`).join("")}</tbody></table></div>`, of = (L, i) => L.map(x => Object.assign({}, x, { o: x.W[i].o, tr: x.W[i].tr })), H4 = ["Trails", "1:2", "1:3", "1:4"];
+    const L6 = Z.L.filter(x => x.d >= Z.from), d0 = Z.days.find(d => d >= Z.from), dn = Z.days[Z.days.length - 1], main = L => tb(["Profit", "₹ / call", "₹ total", "Biggest fall", "t"], WAY.map((n, i) => { if (!L.length) return [n, na.repeat(5)]; const M = of(L, i), s = Q3.sum(M.map(x => x.tr)), R = Q3.report(M); return [n, `<td>${Math.round(s.w)} %</td>${c(s.m)}${c(R.tot)}${c(-R.dd)}<td>${s.t.toFixed(1)}</td>`]; }));
+    const endT = L => tb(["Target", "SL", "15:15"], TO.map((k, j) => ["1:" + k, ["T", "SL", "15:15"].map(w => { const n = L.filter(x => x.W[j + 1].w === w).length; return L.length ? `<td>${n} · ${Math.round(n / L.length * 100)} %</td>` : na; }).join("")])), avg = (L, i, p) => L.reduce((a, x) => a + money({ d: x.d, e: x.e, sl: x.sl, o: x.W[i].o }, x.lot, p)[1], 0) / L.length, tot = (L, i) => L.reduce((a, x) => a + x.W[i].tr[1], 0);
+    const V = { yes: "✅ In profit before 2025 and since 2025", weak: "⚠️ In profit, but it can be luck", no: "❌ A loss after charges", few: "⚠️ Too few calls" }, Y = [...new Set(Z.L.map(x => x.d.slice(0, 4)))], Mo = [...new Set(Z.days.filter(d => d >= Z.from).map(d => d.slice(0, 7)))];
+    return hd + warn + `<div class="fSub">6 months · ${dm(d0)} → ${dm(dn)} · ${L6.length} calls</div>${main(L6)}
+      <div class="fSub">${full ? "5 years" : "All so far"} · ${dm(Z.days[0])} → ${dm(dn)} · ${Z.L.length} calls</div>${main(Z.L)}${full ? WAY.map((n, i) => { const v = judge(of(Z.L, i)); return `<div class="${v === "yes" ? "fSub" : "fWarn"}">${n}: ${V[v]}</div>`; }).join("") : ""}
+      <div class="fSub">Year by year · ₹ / call</div>${tb(H4, Y.map(y => { const M = Z.L.filter(x => x.d.slice(0, 4) === y); return [`${y} · ${M.length}`, H4.map((_, i) => c(tot(M, i) / M.length)).join("")]; }))}
+      <div class="fSub">Last 6 months · ₹ total</div>${tb(H4, Mo.map(m => { const M = L6.filter(x => x.d.slice(0, 7) === m); return [`${MN[+m.slice(5) - 1]} ${m.slice(0, 4)} · ${M.length}`, H4.map((_, i) => c(tot(M, i))).join("")]; }))}
+      <div class="fSub">How the calls ended · 6 months</div>${endT(L6)}<div class="fSub">… ${full ? "5 years" : "all so far"}</div>${endT(Z.L)}
+      <div class="fSub">Bought dearer · ₹ / call · ${full ? "5 years" : "all so far"}</div>${tb(H4, [0, 0.5, 1, 2].map(p => [p ? p + " % dearer" : "At the call's price", H4.map((_, i) => c(avg(Z.L, i, p))).join("")]))}
+      <details class="btD"><summary>Every call of 6 months · ${L6.length}</summary><div class="btT">${tb(["Option"].concat(H4), L6.slice().reverse().map(x => [`${dm(x.d).slice(0, 6)} ${x.h}`, `<td>${x.k} ${x.y}</td>${x.W.map(w => c(w.tr[1])).join("")}`]))}</div></details>
+      <small>After charges, 1 lot (${Z.lot}). The same calls in every row. The best of several ways on old data looks better than it will be; the live INDEX calls keep their rule. Not checked: bid–ask.${Z.nf ? ` NOT FOUND: ${Z.nf} call(s) with minutes missing.` : ""}</small></div>`;
+  }
   (async () => { await null; try { await load(); if (Object.keys(G).length) F.redraw(); } catch (e) {} })();
-  window.mzIxBt = { run, tile, page, tile6, page6, _test: { six, expiries, signals, result, money, data, judge, G, IX, setExp: x => { EXP = x; }, load } };
+  window.mzIxBt = { run, tile, page, tile6, page6, tileT, pageT, _test: { six, fixed, expiries, signals, result, money, data, judge, G, IX, setExp: x => { EXP = x; }, load } };
 })();
