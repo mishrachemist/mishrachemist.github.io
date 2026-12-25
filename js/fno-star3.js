@@ -76,7 +76,7 @@
   function buys(x, P) {
     const R = (x.e - x.sl) * x.lot, z = (b, g) => { const m = (g.p - b) * x.lot - X.cost(b, g.p, x.lot); return [x.d, m, m / R]; }, m = limitFill(x, P), b1 = P[2] ? P[2] * x.e / 1000 : x.e, bw = waitBuy(x, P);
     const g5 = bw == null ? null : playFrom(x, P, LIM + 1, bw, false);
-    return { cu: CUTS.map(be => { const g = playCut(x, P, be); return z(x.e, g).concat(g.end); }), w5: g5 ? z(bw, g5).concat(bw, g5.p) : null, tv: TRAILS.map(([d, one]) => { const g = playTrail(x, P, d, one); return z(x.e, g).concat(g.two ? 1 : 0, g.end, g.k); }), l1: z(b1, playFrom(x, P, 1, b1, false)), lm: m < 0 ? null : z(x.e, playFrom(x, P, m, x.e, true)) };
+    return { cu: CUTS.map(be => { const g = playCut(x, P, be); return z(x.e, g).concat(g.end, g.p, g.k); }), w5: g5 ? z(bw, g5).concat(bw, g5.p) : null, tv: TRAILS.map(([d, one]) => { const g = playTrail(x, P, d, one); return z(x.e, g).concat(g.two ? 1 : 0, g.end, g.k); }), l1: z(b1, playFrom(x, P, 1, b1, false)), lm: m < 0 ? null : z(x.e, playFrom(x, P, m, x.e, true)) };
   }
   const mn = h => +h.slice(0, 2) * 60 + +h.slice(3, 5), dte = x => Math.round((Date.parse(x.x) - Date.parse(x.d)) / 864e5), f = k => x => x.f[k];
   // [key, name, value, cuts: a list = fixed limits, 0 = the values themselves, 3 = thirds of the 2022-24 calls]
@@ -183,6 +183,15 @@
     for (const k of await dbKeys("7p|")) { const W = await dbGet(k), R = await dbGet("7r|" + k.slice(3)); if (!W || !R || W.prem.length !== R.rows.length) continue; add(R, W, bias, j, o); o.parts++; await new Promise(r => setTimeout(r, 0)); }
     if (o.L.filter(x => x.d < TRAIN).length < 500) throw new Error("Not enough calls of 2022-24"); o.M = live(); o.L.forEach(x => { x.pt = points(o.M, x); }); return o;
   }
+  // the same calls with the SL put on 1:1 as soon as 1:1 is touched (cu[2]), beside the way of now - for the 6 months page (25-Dec-2026, user)
+  const oneOne = x => Object.assign({}, x, { tr: x.cu[2], out: x.cu[2][4] });
+  function oneBox(T, days) {
+    const W = [T, T.map(oneOne)], RP = W.map(report), TR = W.map(traded), n = T.length || 1, c = v => `<td class="${cls(v)}">${inr(v)}</td>`, pc = f => W.map((L, i) => `<td>${(L.filter((x, j) => f(x, T[j].cu[i ? 2 : 0])).length / n * 100).toFixed(1)} %</td>`), dear = p => W.map(L => c(L.reduce((a, x) => a + late(x, p), 0) / n)), box = b => `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Now</th><th>At 1:1, SL to 1:1</th></tr></thead><tbody>${b}</tbody></table></div>`;
+    const S = W.map(L => sum(L.map(x => x.tr))), Mo = [...new Set(days.map(month))].sort(), rows = [["SL hit", pc((x, u) => u[3] === "SL")], ["In profit", pc(x => x.tr[1] > 0)], ["Reached 1:2 or more", pc((x, u) => u[5] >= 2)], ["₹ / call", S.map(s => c(s.m))], ["<b>₹ total</b>", RP.map(r => c(r.tot))], ["Biggest fall", RP.map(r => c(-r.dd))], ["Worst day", RP.map(r => c(r.worst))], ["Losing calls in a row", RP.map(r => `<td>${r.lc}</td>`)], ["Charges", TR.map(z => `<td>${inr(z.x)}</td>`)], ["₹ / call, bought 0.5 % dearer", dear(0.5)], ["… 1 % dearer", dear(1)], ["… 2 % dearer", dear(2)]];
+    const v = S[1]; return `<div class="fSub">⭐⭐⭐ · now against "At 1:1, SL to 1:1" · 1 lot, after charges</div>${box(rows.map(([a, b]) => `<tr><td class="btN">${a}</td>${b.join("")}</tr>`).join(""))}
+      <div class="${v.n >= 30 && v.m > 0 && v.t >= 2 ? "fSub" : "fWarn"}">SL to 1:1: ${v.n < 30 ? "⚠️ Too few calls" : v.m <= 0 ? "❌ A loss after charges" : v.t >= 2 ? "✅ In profit after charges" : "⚠️ In profit, but it can be luck"}</div>
+      ${box(Mo.map(m => `<tr><td>${MN[+m.slice(5) - 1]} ${m.slice(0, 4)}</td>${W.map(L => c(L.filter(x => month(x.d) === m).reduce((a, x) => a + x.tr[1], 0))).join("")}</tr>`).join(""))}`;
+  }
   // ---- the new set-up on the days of the "Dhan 6 months" run (25-Dec-2026, user) ----  that run kept only how a call ended at 1:1 / 1:2 / 1:3, so the new
   // calls are taken from the 5-year data of the same days, which has every minute; the old set-up is that run itself, now after charges
   function sixData(R, o) {
@@ -200,6 +209,7 @@
     return `${Z.miss ? `<div class="fWarn">⚠️ ${Z.miss} of ${nd} days are not in the saved 5-year data</div>` : ""}<div class="fSub">Old set-up · after charges</div>${box(H, row("⭐ · all at 1:2", Z.a) + row("⭐⭐ · all at 1:3", Z.b))}
       <div class="fSub">New set-up · after charges</div>${box(H, row(N3, tr(Z.t3)) + row(N5, tr(Z.h5)))}${say(N3, tr(Z.t3))}${say(N5, tr(Z.h5))}
       <div class="fSub">Total trade in 6 months · 1 lot each</div>${box([N3, N5], (([p, q]) => [["Bought", "b"], ["Sold", "s"], ["<b>Total trade</b> (bought + sold)", "t"], ["Before charges", "g", 1], ["Charges", "x"], ["Profit after charges", "m", 1]].map(([n, k, col]) => `<tr><td class="btN">${n}</td>${[p, q].map(z => col ? c(z[k]) : `<td>${inr(z[k])}</td>`).join("")}</tr>`).join("") + `<tr><td class="btN">… of the money bought</td>${[p, q].map(z => `<td class="${cls(z.m)}">${z.b ? (z.m < 0 ? "−" : "") + Math.abs(z.m / z.b * 100).toFixed(2) + " %" : "-"}</td>`).join("")}</tr>`)([traded(Z.t3), traded(Z.h5)]))}
+      ${oneBox(Z.t3, R.days)}
       <div class="fSub">Month by month</div>${box(H2, Mo.map(m => `<tr><td>${MN[+m.slice(5) - 1]} ${m.slice(0, 4)}</td>${duo(d => month(d) === m)}</tr>`).join(""))}
       <div class="fSub">What it asks of you · 1 lot each</div>${box([N3, N5], [["₹ / call, bought 1 % dearer", c(dear(Z.t3)), c(dear(Z.h5))], ["Biggest fall", c(-A.dd), c(-B.dd)], ["Worst day", c(A.worst), c(B.worst)], ["Losing days in a row", `<td>${A.ld}</td>`, `<td>${B.ld}</td>`], ["Losing calls in a row", `<td>${A.lc}</td>`, `<td>${B.lc}</td>`], ["Money for a day's calls, average", `<td>${inr(A.pay)}</td>`, `<td>${inr(B.pay)}</td>`], ["… the most", `<td>${inr(A.payMost)}</td>`, `<td>${inr(B.payMost)}</td>`]].map(x => `<tr><td class="btN">${x[0]}</td>${x[1]}${x[2]}</tr>`).join(""))}
       <div class="fSub">How the ${N3} calls ended</div>${ends.map(([n, f]) => { const k = Z.t3.filter(f).length; return `<div class="btR"><span>${n}</span><b>${k} · ${Z.t3.length ? (k / Z.t3.length * 100).toFixed(1) : 0} %</b></div>`; }).join("")}
@@ -239,5 +249,5 @@
       <small>After charges. Not checked: bid–ask. Calls against the share's index are left out (${D.ag}). NOT FOUND: ${D.nf} calls without the index's candle.</small></div>`;
   }
   (async () => { await null; try { if (F.native()) { await window.mzFnoBt.ready; have = (await dbKeys("7p|")).length; if (have) F.redraw(); } } catch (e) {} })();
-  window.mzStar3 = { tile, page, six, reset: () => { D = null; }, _test: { CUTS, playCut, cutPick, cutBox, sixData, half, waitBuy, playTrail, TRAILS, trailPick, playFrom, limitFill, buys, live, funnel, funnelBox, report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
+  window.mzStar3 = { tile, page, six, reset: () => { D = null; }, _test: { oneOne, oneBox, CUTS, playCut, cutPick, cutBox, sixData, half, waitBuy, playTrail, TRAILS, trailPick, playFrom, limitFill, buys, live, funnel, funnelBox, report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
 })();
