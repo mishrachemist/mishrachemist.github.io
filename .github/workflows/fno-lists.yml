@@ -2,7 +2,7 @@ name: F&O share lists
 on:
   workflow_dispatch:
   push:
-    paths: [tools/fno-lists.py, tools/fno-verify.py]
+    paths: [tools/fno-lists.py]
 permissions:
   contents: write
 concurrency: fno-lists
@@ -13,7 +13,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: python3 tools/fno-lists.py
-      - run: python3 -u tools/fno-verify.py
       - name: Save
         run: |
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

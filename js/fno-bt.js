@@ -1,21 +1,19 @@
-/* ===================== F&O → Log → 🕰️ Backtest (23-Dec-2026) =====================
-   "How many ⭐ / ⭐⭐ calls would today's rules have made on every past day, and with what profit / loss on 1 lot?"
-   Data: Yahoo 15-min candles of every F&O share (Yahoo keeps about 60 days), 5-min candles for what happened after the call.
-   Runs in the phone app (a browser may not read Yahoo). The checks are the Screener's own functions (js/fno.js) with the clock set
-   to the past moment and only the candles finished by then - nothing of the later day is seen.
-   ESTIMATED: the option premium. No free source has the past premiums, so it is Black-Scholes with IV = the share's HV 20 x the
-   usual IV / HV of the user's own logged calls. Strike = nearest usual strike step. Not checked: bid-ask, IV cost, index calls.
-   Second source, "Dhan · 6 months": the real 1-minute premiums and IV of Dhan's Data API (paid plan, token kept by the Android app -
-   DhanData.java). Everything downloaded stays in this phone's IndexedDB, so a run can go on where it stopped and be repeated later. */
+/* ===================== F&O → Log → 🕰️ Dhan 6 months / Dhan 5 years (23-Dec-2026) =====================
+   "How many ⭐ / ⭐⭐ calls would the rules have made on every past day, and with what profit / loss on 1 lot?"
+   Data: 15-min candles of every F&O share and the real 1-minute premiums and IV from Dhan's Data API (paid plan, token kept by the Android
+   app - DhanData.java). The checks are the Screener's own functions (js/fno.js) with the clock set to the past moment and only the candles
+   finished by then - nothing of the later day is seen. Not checked: bid-ask, index calls. Everything stays in this phone's IndexedDB.
+   25-Dec-2026 (user): the 60-day estimate from Yahoo and the finished studies (why calls lose, gamma, set-up, next day, index filter,
+   cap) were removed; they are in the git history before this day. The saved 5-year parts ("7r|", "7p|") are kept. */
 (function fnoBacktest() {
   const F = window.mzFno && window.mzFno._bt; if (!F) return;
-  const KEY = "fnoBt", KEYD = "fnoBtD", V = 2, SCAN_FROM = "09:30", SCAN_TO = "14:45", SQ = "15:15";
+  const KEYD = "fnoBtD", V = 2, SCAN_FROM = "09:30", SCAN_TO = "14:45", SQ = "15:15";
   const S = { busy: "", stop: false, msg: "", err: "", errD: "", chk: null, rule: 0, view: 0 };
   const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
   const r2 = v => Math.round(v * 100) / 100, zip = x => x && [x.nf ? null : x.u, x.at, x.both, x.t1hit ? 1 : 0];
   const nap = ms => new Promise(r => setTimeout(r, ms));
   // the last results (24-Dec-2026: in IndexedDB, 6 months of calls do not fit into localStorage); RES = the copy in memory
-  const RES = {}, load = k => { const j = RES[k || KEY]; return j && j.v === V ? j : null; };
+  const RES = {}, load = k => { const j = RES[k || KEYD]; return j && j.v === V ? j : null; };
   const day = t => F.day(t), hm = t => F.hm(t);
   // usual strike steps by price (NSE's own steps per share are not in this data) - ESTIMATED
   const stepOf = p => p < 50 ? 1 : p < 250 ? 2.5 : p < 500 ? 5 : p < 1000 ? 10 : p < 2500 ? 20 : p < 5000 ? 50 : 100;
@@ -39,14 +37,6 @@
   const nse = d => `${d.slice(8)}-${MON[+d.slice(5, 7) - 1]}-${d.slice(0, 4)}`;
   const yrs = (exp, t) => (Date.parse(exp + "T10:00:00Z") / 1000 - t) / (365 * 86400), dte = (exp, d) => Math.round((Date.parse(exp) - Date.parse(d)) / 86400000);
 
-  function optionAt(side, a, spot, t, d, iv, exps) {
-    const type = side === -1 ? "PE" : "CE", st = stepOf(spot), k = Math.round(spot / st) * st, first = dte(exps[0], d) <= 1 && exps[1] ? 1 : 0;
-    const make = exp => { const T = yrs(exp, t), p = F.tick(bs(type, spot, k, T, iv / 100)); if (!(p > 0)) return null;
-      const g = F.at(t, () => F.greeks(type, spot, k, nse(exp), iv)), o = { exp, k, type, p, thp: g ? -g.theta / p * 100 : null };
-      return Object.assign(o, F.optLevels(p, g, a, spot)); };
-    let o = make(exps[first]); if (o && o.thp > F.PICK.THETA_MAX_PCT && exps[first + 1]) o = make(exps[first + 1]) || o;
-    return o;
-  }
   // ---- what happened after the call, for three ways of trading it (23-Dec-2026, the user: a call that touches T1 and then falls to
   // SL is a loss for whoever waited for T2, yet it was counted as T1 - and calls that went on to T2 as T2: no one can have both) ----
   //   0 = everything booked at T1 · 1 = after T1 the SL moves to the entry, T2 awaited · 2 = SL stays, T2 awaited
@@ -69,29 +59,12 @@
       end(x, at) { if (x != null) [0, 1, 2].forEach(i => set(i, "15:15", x)); return { u, at, both, t1hit: hit }; }
     };
   }
-  // premium worked out from the share's candles
-  function follow(o, side, iv, t0, d, bars, two) {
-    const T = track(o, two), sec = bars.sec, prem = (s, t) => bs(o.type, s, o.k, yrs(o.exp, t), iv / 100); let last = o.p;
-    for (const b of bars) {
-      if (b.t < t0) continue; if (day(b.t) !== d) break;
-      if (hm(b.t) >= SQ) return T.end(prem(b.o != null ? b.o : b.c, b.t), SQ);
-      const m = b.t + sec / 2; if (T.bar(prem(side === 1 ? b.l : b.h, m), prem(side === 1 ? b.h : b.l, m))) return T.end(null, hm(b.t + sec));
-      last = prem(b.c, b.t + sec);
-    }
-    return T.end(last, SQ);
-  }
-
-  async function yah(sym, iv) {
-    for (let k = 0; k < 3; k++) { if (S.stop) throw new Error("stopped"); const b = await F.yahoo(sym, iv, "60d").catch(() => null); if (b) return b; await nap(1200 * (k + 1)); }
-    return null;
-  }
   async function pool(list, n, fn) { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < list.length && !S.stop) await fn(list[i++]); })); if (S.stop) throw new Error("stopped"); }
   const say = m => { m = (S.pre || "") + m; S.msg = m; const e = document.getElementById("fnoBtMsg"); if (e) e.textContent = m; };
 
   // ---------- every scan of every past day, with the Screener's own rules ----------
   // H: symbol -> { by: day -> { i0, i1 }, at(i), win(day, i0, j) }; one(c) gets every call the scan made (its first time that day)
   const num2 = v => v == null || !isFinite(v) ? null : r2(v);
-  const wrap = b => { const by = new Map(); b.forEach((x, i) => { const d = day(x.t); let r = by.get(d); if (!r) by.set(d, r = { i0: i, i1: i }); r.i1 = i; }); return { by, at: i => b[i], win: (d, i0, j) => b.slice(i0, j) }; };
   function sessions(nifty) { const nd = new Map(); nifty.forEach((x, i) => { const d = day(x.t); if (!nd.has(d)) nd.set(d, i); }); return { nd, sess: [...nd.keys()] }; }
   async function scans(H, nifty, nd, sess, test, count, one, mem) {      // mem(share, day) = was it in F&O that day?
     let n = 0; const seen = new Set();
@@ -136,30 +109,6 @@
   }
   const keep = async (k, res, ek) => { RES[k] = res; try { await dbPut("r|" + k, res); localStorage.removeItem(k); } catch (e) { S[ek] = "not saved on the phone: " + (e && e.message || e); } F.saved(); };
 
-  const run = () => job("y", "err", async () => {
-    say("NSE's F&O list…");
-    const syms = await names(), H = new Map(); let done = 0, miss = 0;
-    const nifty = await yah("^NSEI", "15m"); if (!nifty) throw new Error("Yahoo gave no Nifty candles");
-    await pool(syms, 3, async s => { const b = await yah(s + ".NS", "15m"); done++; say(`Candles ${done}/${syms.length}`); if (b) H.set(s, wrap(b)); else miss++; });
-    const { nd, sess } = sessions(nifty), today = day(Date.now() / 1000), warm = sess.length >= 50 ? 20 : 12;      // the live scan reads one month of candles
-    const test = sess.slice(warm).filter(d => d < today);
-    if (!test.length) throw new Error("Yahoo gave only " + sess.length + " days of candles");
-    // IV = HV 20 x the middle IV / HV of the real Screener calls in the Log
-    const ra = F.logLoad().filter(e => e.src === "scr" && !e.ds && !e.idx && e.iv > 0 && e.hv > 0).map(e => e.iv / e.hv).sort((a, b) => a - b);
-    const ivk = ra.length >= 5 ? ra[Math.floor(ra.length / 2)] : 1, calls = [], ex = new Map(test.map(d => [d, expiries(d, sess)]));
-    await scans(H, nifty, nd, sess, test, () => calls.length, c => { if (!c.pre) return;
-      c.iv = c.a.hv * ivk; c.o = optionAt(c.side, c.a, c.lp, c.t, c.d, c.iv, ex.get(c.d));
-      if (c.o && c.o.sl && c.o.lv === "greeks" && c.o.thp != null && c.o.thp <= F.PICK.THETA_MAX_PCT) { delete c.a; calls.push(c); } });
-    // after the call: 5-min candles of the shares that had one (else their 15-min candles)
-    const cs = [...new Set(calls.map(c => c.s))], M = new Map(); let k5 = 0, no5 = 0;
-    const b15 = s => { const x = H.get(s), b = []; x.by.forEach(r => { for (let i = r.i0; i <= r.i1; i++) b.push(x.at(i)); }); b.sec = 900; return b; };
-    await pool(cs, 3, async s => { let b = await yah(s + ".NS", "5m"); k5++; say(`Results ${k5}/${cs.length}`); if (b) b.sec = 300; else { b = b15(s); no5++; } M.set(s, b); });
-    const lots = await F.lots().catch(() => ({}));
-    const rows = calls.map(c => { let b = M.get(c.s); if (b.sec === 300 && !b.some(x => x.t === c.t)) b = b15(c.s);
-      return rowOf(c, lots, follow(c.o, c.side, c.iv, c.t, c.d, b, false), c.two ? follow(c.o, c.side, c.iv, c.t, c.d, b, true) : null); });
-    await keep(KEY, { v: V, at: Date.now(), days: test, n: H.size, miss, ivk: r2(ivk), ivn: ra.length, no5, rows, log: realLog(test) }, "err");
-  });
-
   // =============== Dhan · 6 months, real premiums ===============
   const DH_GAP = 230, DH_DAYS = 183;      // Dhan's limit: 5 requests a second; 6 months
   // ---- everything downloaded stays on the phone (IndexedDB "mzDhan") ----
@@ -168,10 +117,10 @@
   const dbGet = async k => { const d = await db(); return new Promise((ok, no) => { const q = d.transaction("d").objectStore("d").get(k); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); };
   const dbPut = async (k, v) => { const d = await db(); return new Promise((ok, no) => { const t = d.transaction("d", "readwrite"); t.objectStore("d").put(v, k); t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error || new Error("phone storage full")); }); };
   // results of an earlier run; one still in localStorage is moved over (that frees its space there)
-  const ready = (async () => { await null; for (const k of F.native() ? [KEY, KEYD] : []) { try {
+  const ready = (async () => { await null; for (const k of F.native() ? [KEYD] : []) { try {
     const c = await dbGet("r|" + k); if (c && !RES[k]) RES[k] = c;
     const t = localStorage.getItem(k); if (t) { const j = JSON.parse(t); if (j && !RES[k]) { await dbPut("r|" + k, j); if (!RES[k]) RES[k] = j; } localStorage.removeItem(k); }
-  } catch (e) {} } if (F.native()) { await load5().catch(() => {}); await rejumpAll().catch(() => {}); } if (RES[KEY] || RES[KEYD] || Object.keys(cur5()).length) F.redraw(); })();
+  } catch (e) {} } if (F.native()) { await load5().catch(() => {}); await rejumpAll().catch(() => {}); } if (RES[KEYD] || Object.keys(cur5()).length) F.redraw(); })();
   const dbKeys = async (a, b) => { const d = await db(); return new Promise((ok, no) => { const q = d.transaction("d").objectStore("d").getAllKeys(IDBKeyRange.bound(a, b || a + "\uffff")); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); };
   const dbDel = async L => { const d = await db(); return new Promise((ok, no) => { const t = d.transaction("d", "readwrite"), o = t.objectStore("d"); L.forEach(k => o.delete(k)); t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error); }); };
   // ---- requests: one every DH_GAP ms; "wait" answers are asked again ----
@@ -349,7 +298,7 @@
         if (H.size < 50) throw Object.assign(new Error("candles of only " + H.size + " shares"), { fatal: true });
         const p = await price(H, nifty, nd, sess, test, ids6, lots, true, mem); p.fit.sort((x, y) => x - y);
         const res = { v: 1, j: 1, a, days: test, n: H.size, miss, no: p.no, why: p.why, ivx: p.ivx, fit: p.fit.length ? r2(p.fit[Math.floor(p.fit.length / 2)]) : null, rows: p.rows };
-        p.way.a = a; await dbPut("7p|" + a, p.way); await dbPut("7r|" + a, res); G5.parts[a] = res; if (window.mzSetup) mzSetup.partDone();
+        p.way.a = a; await dbPut("7p|" + a, p.way); await dbPut("7r|" + a, res); G5.parts[a] = res;
         await dbDel((await dbKeys("5o|")).concat((await dbKeys("5c|NSE_EQ|")).filter(k => k.split("|")[3] >= a))); F.redraw();
       }
     }
@@ -395,9 +344,9 @@
     await step("Expired share options", async () => { cp.last = ""; for (let i = 0; i < 4; i++) { const A = await prem("2885", d, "CE", 1, 0, true); if (A && A[0].length) return `${A[0].length} minutes · ${d.split("-").reverse().join("-")}`; do d = add(d, -1); while ([0, 6].includes(new Date(d).getUTCDay())); } throw new Error(cp.last || "no premiums in the answer"); });
   });
   function dhan(a) {
-    if (a === "dhkey") { if (hasDhan()) MoltrixApp.dhanAsk(); } else if (a === "dhchk") checkD(); else if (a === "dhrun") runD(); else if (a === "dhrun5") run5(); else if (a === "dhprobe") probe5(); else if (a === "dhgam" && window.mzGamma) mzGamma.run(); else if (a === "dhlive" && window.mzLive) mzLive.run(); else if (a === "dhidx" && window.mzIndex) mzIndex.run();
+    if (a === "dhkey") { if (hasDhan()) MoltrixApp.dhanAsk(); } else if (a === "dhchk") checkD(); else if (a === "dhrun") runD(); else if (a === "dhrun5") run5(); else if (a === "dhprobe") probe5(); else if (a === "dhlive" && window.mzLive) mzLive.run();
   }
-  window.mzDhanSet = () => { S.chk = null; S.errD = ""; S.err5 = ""; S.errG = ""; S.errL = ""; S.errX = ""; F.redraw(); };
+  window.mzDhanSet = () => { S.chk = null; S.errD = ""; S.err5 = ""; S.errL = ""; F.redraw(); };
 
   // ---------- the table ----------
   const CSS = `<style>.btT{max-height:340px;overflow:auto}.btD{border-top:1px solid rgba(148,163,184,.25);padding:6px 0}.btD summary{cursor:pointer;font-weight:700}.btV{grid-template-columns:repeat(4,1fr)!important}.btV3{grid-template-columns:repeat(3,1fr)!important}.btH{color:#93c5fd;padding-top:8px!important}.btN{white-space:normal!important}.btR{display:flex;flex-wrap:wrap;gap:2px 12px;justify-content:space-between;font-size:12px;padding:5px 0;border-top:1px dashed rgba(148,163,184,.2)}</style>`;
@@ -449,71 +398,27 @@
       <div class="${B.ok === "yes" ? "fSub" : "fWarn"}">${V[B.ok]}</div>${B.te.m > 0 ? `<small>Room for bid–ask: ${B.room.toFixed(1)} % of the premium</small>` : ""}` : `<div class="fWarn">❌ No rule made a profit in the first 4 months</div>`;
     return `<div class="fSub">Best rule of ${T.tried.toLocaleString("en-IN")}</div>${rule}<div class="fSub">⭐ · ${RULES[q]} · ₹ a call after charges</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th colspan="2">${h1}</th><th colspan="2">${h2}</th></tr></thead><tbody>${row("All ⭐")}${T.G.map(g => `<tr><td colspan="5" class="btH">${esc(g.name)}</td></tr>${g.L.map(l => row(l.t, l.on)).join("")}`).join("")}</tbody></table></div>`;
   }
-  // 🕰️ Backtest: Yahoo's box and Dhan's box; the website shows the phone's last results
+  // 🕰️ Dhan 6 months: the website shows the phone's last results
   // rd = the website's copy of the phone's results (null in the app)
-  const got = (d, rd) => rd ? (x => x && x.v === V ? x : null)(d ? rd.btd : rd.bt) : load(d ? KEYD : KEY);
-  // ---------- 📉 Why calls lose (24-Dec-2026): which calls are better left out? ----------
-  // Up to 3 "leave out" filters, only from what is known when the call comes. Chosen on the calls before 2025, then looked at once on 2025-26.
-  const LSPLIT = "2025-01-01"; let lsC = null;
-  const lossRows = () => Object.values(cur5()).flatMap(p => p.rows).concat(cur5() === G5.old ? ((load(KEYD) || {}).rows || []).filter(x => x.d >= END5) : []).filter(x => x.f && x.lot > 0 && x.e > x.sl).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
-  function lossStudy(X) {
-    let key = X.length; for (const x of X) { const u = x.a && x.a[0]; key = (key * 31 + Math.round(x.e * 100) + (x.f.rv || 0) * 1000 + (x.f.ch || 0) * 100 + (u ? u[1][1] * 7 + u[2][1] * 13 : 0)) % 2147483647; } if (lsC && lsC.key === key) return lsC;
-    const dy = X.map(x => x.d), all = X.map((_, i) => i), tr = all.filter(i => dy[i] < LSPLIT), te = all.filter(i => dy[i] >= LSPLIT), nd = ix => new Set(ix.map(i => dy[i])).size;
-    const V = [0, 1, 2].map(q => X.map(x => { const a = x.a; if (!a || !a[0]) return null; const u = a[0][q], m = u[2] * x.lot - cost(x.e, x.e + u[2], x.lot); return [m, m / ((x.e - x.sl) * x.lot)]; }));
-    // groups: limits from the old calls only; the price of a lot is not used (old lot sizes are not known)
-    const G = FEAT.filter(f => !/1 lot/.test(f[0])).concat([["Weekday", x => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(x.d + "T00:00:00Z").getUTCDay()]]]).flatMap(([name, f, cut]) => { const v = X.map(f); let c = cut;
-      if (cut === 3) { const o = tr.map(i => v[i]).filter(z => z != null).sort((p, q) => p - q); c = o.length ? [...new Set([o[Math.floor(o.length / 3)], o[Math.floor(o.length * 2 / 3)]])] : []; }
-      if (c) { const g = v.map(z => z == null ? -1 : c.filter(w => z >= w).length); return [...Array(c.length + 1).keys()].map(j => ({ name, t: j === 0 ? "< " + c[0] : j === c.length ? "≥ " + c[j - 1] : c[j - 1] + " – " + c[j], on: g.map(z => z === j) })); }
-      return [...new Set(v)].filter(z => z != null).map(z => ({ name, t: String(z), on: v.map(w => w === z) })); });
-    let tried = 0, best = null; const minN = tr.length / 4;
-    for (let q = 0; q < 3; q++) { let keep = tr, cs = [], cur = score(tr, V[q], dy);
-      while (cs.length < 3) { let b = null; for (const g of G) { if (cs.includes(g)) continue; const k = keep.filter(i => !g.on[i]); tried++; if (k.length < minN) continue; const z = score(k, V[q], dy); if (!b || z.t > b.z.t) b = { g, k, z }; }
-        if (!b || b.z.t < cur.t + 0.5) break; cs = cs.concat(b.g); keep = b.k; cur = b.z; }
-      if (!best || cur.t > best.tr.t) best = { q, cs, tr: cur }; }
-    const v = V[best.q], cnt = (ix, f) => { let l = 0, w = 0, m = 0; ix.forEach(i => { if (!v[i] || !f(i)) return; m += v[i][0]; v[i][0] < 0 ? l++ : w++; }); return { l, w, m }; };
-    const cut = i => best.cs.some(c => c.on[i]); best.te = score(te.filter(i => !cut(i)), v, dy); best.tr0 = score(tr, v, dy); best.te0 = score(te, v, dy);
-    best.out = [cnt(tr, cut), cnt(te, cut)]; best.each = best.cs.map(c => ({ c, tr: cnt(tr, i => c.on[i]), te: cnt(te, i => c.on[i]), a: score(tr.filter(i => c.on[i]), v, dy), b: score(te.filter(i => c.on[i]), v, dy) }));
-    best.ok = !best.cs.length ? "none" : best.te.n < 100 ? "few" : best.te.r > 0 ? best.te.t >= 2 ? "yes" : "weak" : best.te.r > best.te0.r ? "less" : "no";
-    // how the losing calls ended, with the booking of now
-    const mn = h => +h.slice(0, 2) * 60 + +h.slice(3, 5), L = {}; let nl = 0, nw = 0; X.forEach((x, i) => { if (!V[2][i]) return; if (V[2][i][0] >= 0) { nw++; return; } nl++; const u = x.a[0][2], d = x.a[1] ? mn(x.a[1]) - mn(x.h) : null;
-      const k = u[0] === "15:15" ? "No SL, a loss at 15:15" : u[1] > 0 ? "Profit smaller than the charges" : x.a[3] ? "Touched T1, then SL" : d == null ? "SL" : d <= 15 ? "SL within 15 min" : d <= 60 ? "SL in 15 – 60 min" : "SL after an hour"; const o = L[k] || (L[k] = { n: 0, m: 0 }); o.n++; o.m += V[2][i][0]; });
-    const same = G.map(g => [score(tr.filter(i => g.on[i]), V[2], dy), score(te.filter(i => g.on[i]), V[2], dy), g]);
-    return lsC = { key, n: X.length, X, tr, te, ntr: nd(tr), nte: nd(te), best, tried, ends: Object.entries(L).sort((a, b) => b[1].n - a[1].n), nl, nw, same };
-  }
-  function lossTile(rd) { if (rd || !F.native() || !(cur5() === G5.old ? old5() : parts5()).every(a => cur5()[a])) return ""; return "<span>5 years</span><small>which calls to leave out</small>"; }
-  function lossPage() {
-    const T = lossStudy(lossRows()), B = T.best, dm = d => d.split("-").reverse().join("-"); if (T.tr.length < 200 || T.te.length < 200) return `${CSS}<div class="fBox"><div class="fWarn">Not enough calls</div></div>`;
-    const V = { yes: "✅ Held in 2025-26", weak: "⚠️ Profit in 2025-26, but it can be luck", less: "⚠️ Less loss in 2025-26, but still a loss", no: "❌ Failed in 2025-26", few: "⚠️ Too few calls in 2025-26", none: "❌ No filter made the old calls better" };
-    const h1 = "Before 2025", h2 = "2025-26", rw = (n, z, d) => `<tr><td class="btN">${n}</td><td>${z.n}</td><td>${(z.n / d).toFixed(1)}</td><td class="${cls(z.r)}">${sg2(z.r)}</td><td class="${cls(z.m)}">${inr(z.m)}</td><td>${z.t.toFixed(1)}</td></tr>`, c2 = z => z.n ? `<td>${z.n}</td><td class="${cls(z.r)}">${sg2(z.r)}</td>` : "<td>0</td><td>-</td>";
-    const names = [...new Set(T.same.map(x => x[2].name))];
-    return `${CSS}<div class="fBox"><div class="fHead">📉 Why calls lose <small>⭐ · ${T.n} calls</small></div><div class="fSub">${dm(T.X[0].d)} → ${dm(T.X[T.n - 1].d)}</div>
-      <div class="fSub">How the ${T.nl} losing calls ended</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Calls</th><th>%</th><th>₹ / call</th></tr></thead><tbody>${T.ends.map(([k, o]) => `<tr><td class="btN">${k}</td><td>${o.n}</td><td>${Math.round(o.n / T.nl * 100)} %</td><td class="${cls(o.m)}">${inr(o.m / o.n)}</td></tr>`).join("")}</tbody></table></div>
-      <div class="fSub">Calls to leave out · best of ${T.tried}</div>${B.each.map(e => `<div class="btR"><span>${esc(e.c.name)}</span><b>${esc(e.c.t)}</b></div>`).join("")}
-      <div class="${B.ok === "yes" ? "fSub" : "fWarn"}">${V[B.ok]}</div>
-      <div class="fSub">${RULES[B.q]}</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Calls</th><th>a day</th><th>R / call</th><th>₹ / call</th><th>t</th></tr></thead><tbody>${rw(h1 + " · all", B.tr0, T.ntr)}${rw(h1 + " · filtered", B.tr, T.ntr)}${rw(h2 + " · all", B.te0, T.nte)}${rw(h2 + " · filtered", B.te, T.nte)}</tbody></table></div>
-      ${B.cs.length ? `<div class="fSub">Left out by the filters</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Losses avoided</th><th>Profits missed</th></tr></thead><tbody>${[h1, h2].map((h, i) => `<tr><td class="btN">${h}</td><td class="fOk">${B.out[i].l}</td><td class="fNo">${B.out[i].w}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      <div class="fSub">${RULES[2]} · R a call after charges</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th colspan="2">${h1}</th><th colspan="2">${h2}</th></tr></thead><tbody>${names.map(n => `<tr><td colspan="5" class="btH">${esc(n)}</td></tr>${T.same.filter(x => x[2].name === n).map(x => `<tr><td class="btN">${esc(x[2].t)}</td>${c2(x[0])}${c2(x[1])}</tr>`).join("")}`).join("")}</tbody></table></div>
-      <small>After charges. Not checked: bid–ask, index calls, shares that have left F&O (Dhan has no data of them).</small></div>`;
-  }
-  const page = (d, rd) => box(got(d, rd), !rd && F.native(), d);
-  function tile(d, rd) {      // the line on the Log tab's tile; "" = no tile
-    const R = got(d, rd), can = !rd && F.native(); if (!R && !can) return "";
-    if (!rd && (d ? /^[dc]$/ : /^y$/).test(S.busy)) return "<span>Running…</span><small>keep the app open</small>";
-    if (!R) return `<span>Not run yet</span><small>${d ? "real premium" : "60 days · estimated"}</small>`;
+  const got = rd => rd ? (x => x && x.v === V ? x : null)(rd.btd) : load(KEYD);
+  const page = rd => box(got(rd), !rd && F.native());
+  function tile(rd) {      // the line on the Log tab's tile; "" = no tile
+    const R = got(rd), can = !rd && F.native(); if (!R && !can) return "";
+    if (!rd && /^[dc]$/.test(S.busy)) return "<span>Running…</span><small>keep the app open</small>";
+    if (!R) return `<span>Not run yet</span><small>real premium</small>`;
     const o = sum(R.rows, "a", 0); return `<span>${R.days.length} days</span><small>⭐ ${o.n} calls</small>`;
   }
-  function barD(y5, g, l) {      // l = the live calls check (js/fno-live.js)
-          // g = the gamma check (js/fno-gamma.js)
+  function barD(y5, l) {      // l = the live calls check (js/fno-live.js)
     const t = hasDhan() ? tok() : {}, left = t.exp ? t.exp - Date.now() / 1000 : null, b = (a, x, off) => `<button type="button" data-act="${a}" class="scrGo" ${off ? "disabled" : ""}>${x}</button>`;
     if (!hasDhan()) return `<div class="fBar"><span class="fStatus">⚠️ Update the Moltrix app (☰ → Download Android App)</span></div>`;
-    const mine = S.busy === "c" || S.busy === (l ? "l" : g ? "g" : y5 ? "5" : "d"), er = (l ? S.errL : g ? S.errG : y5 && S.err5) || S.errD, ok = t.has && !(left != null && left <= 0);
-    return `<div class="fBar">${b("dhkey", "🔑 Token", mine)}${b("dhchk", "✓ Check", !ok || S.busy)}${mine ? b("btstop", "■ Stop") : b(l ? "dhlive" : g ? "dhgam" : y5 ? "dhrun5" : "dhrun", l ? "▶ Compare" : y5 || g ? "▶ Run 5 years" : "▶ Run 6 months", !ok || S.busy)}</div>
+    const mine = S.busy === "c" || S.busy === (l ? "l" : y5 ? "5" : "d"), er = (l ? S.errL : y5 && S.err5) || S.errD, ok = t.has && !(left != null && left <= 0);
+    return `<div class="fBar">${b("dhkey", "🔑 Token", mine)}${b("dhchk", "✓ Check", !ok || S.busy)}${mine ? b("btstop", "■ Stop") : b(l ? "dhlive" : y5 ? "dhrun5" : "dhrun", l ? "▶ Compare" : y5 ? "▶ Run 5 years" : "▶ Run 6 months", !ok || S.busy)}</div>
       <div class="fBar"><span class="fStatus" ${mine ? 'id="fnoBtMsg"' : ""}>${esc(mine ? S.msg : er ? "⚠️ " + er : !t.has ? "No token" : left == null ? "Token saved" : left <= 0 ? "⚠️ Token expired" : "Token: " + Math.floor(left / 3600) + " h left")}</span></div>
       ${(S.chk || []).map(x => `<div class="btR"><span>${x[1] ? "✅" : "❌"} ${esc(x[0])}</span><span>${esc(x[2])}</span></div>`).join("")}`;
   }
-  function box(R, can, dhn) {
-    const src = dhn ? "Dhan · 6 months · real premium" : "about 60 days · premium ESTIMATED";
-    const bar = can && dhn ? barD() : can ? `<div class="fBar"><button type="button" data-act="${S.busy === "y" ? "btstop" : "btrun"}" class="scrGo" ${S.busy && S.busy !== "y" ? "disabled" : ""}>${S.busy === "y" ? "■ Stop" : "▶ Run backtest"}</button><span class="fStatus" ${S.busy === "y" ? 'id="fnoBtMsg"' : ""}>${esc(S.busy === "y" ? S.msg : S.err ? "⚠️ " + S.err : "")}</span></div>` : "";
+  function box(R, can) {
+    const src = "Dhan · 6 months · real premium";
+    const bar = can ? barD() : "";
     if (!R) return can ? `${CSS}<div class="fBox"><div class="fHead">🕰️ Backtest <small>${src}</small></div>${bar}</div>` : "";
     const D = R.days.slice().reverse(), by = d => R.rows.filter(x => x.d === d), dt = d => `${d.slice(8)}-${MON[+d.slice(5, 7) - 1]}`;
     const q = S.rule, hasLog = q === 0 && Object.keys(R.log).length, rs = o => o.np ? inr(o.pl) + (o.nl ? "*" : "") : "NOT FOUND";
@@ -527,13 +432,13 @@
     const list = D.map(d => { const L = by(d); return L.length ? `<details class="btD"><summary>${dt(d)} · ${L.length}</summary>${L.map(x => `<div class="btR"><span>${esc(x.h)} <b>${esc(x.s)} ${x.k} ${x.y}</b></span><span>${x.e.toFixed(2)} · SL ${x.sl.toFixed(2)}</span><span>⭐ ${z(x.a)}${x.b ? ` ⭐⭐ ${z(x.b)}` : ""}</span></div>`).join("")}</details>` : ""; }).join("");
     const nb = sum(R.rows, "a").both, nl = sum(R.rows, "a").nl, a = new Date(R.at);
     return `${CSS}
-      <div class="fBox"><div class="fHead">🕰️ Backtest <small>${dhn ? "Dhan · " : ""}${dt(D[D.length - 1])} → ${dt(D[0])} · ${D.length} days · ${R.n} shares</small></div>${bar}
-      ${R.real ? (R.fit != null && (R.fit < 0.8 || R.fit > 1.25) ? `<div class="fWarn">⚠️ The premiums do not fit the expected expiry (×${R.fit}) - send this to Claude before using the result.</div>` : "") : `<div class="fWarn">⚠️ ₹ and R are ESTIMATED: the premium is worked out (IV = HV × ${R.ivk}${R.ivn >= 5 ? ", from " + R.ivn + " real calls" : ", no real calls to go by"}), not the market's.</div>`}
-      <div class="fTabs btV${R.real ? " btV3" : ""}">${["Total", "⭐ Days", "⭐⭐ Days", "Calls"].concat(R.real ? ["📊 Study"] : []).map((x, i) => `<button type="button" data-act="btview${i}" class="${i === S.view ? "on" : ""}">${x}</button>`).join("")}</div>
+      <div class="fBox"><div class="fHead">🕰️ Backtest <small>Dhan · ${dt(D[D.length - 1])} → ${dt(D[0])} · ${D.length} days · ${R.n} shares</small></div>${bar}
+      ${R.real ? (R.fit != null && (R.fit < 0.8 || R.fit > 1.25) ? `<div class="fWarn">⚠️ The premiums do not fit the expected expiry (×${R.fit}) - send this to Claude before using the result.</div>` : "") : ""}
+      <div class="fTabs btV btV3">${["Total", "⭐ Days", "⭐⭐ Days", "Calls"].concat(["📊 Study"]).map((x, i) => `<button type="button" data-act="btview${i}" class="${i === S.view ? "on" : ""}">${x}</button>`).join("")}</div>
       ${S.view ? `<div class="fTabs">${RULES.map((x, i) => `<button type="button" data-act="btrule${i}" class="${i === q ? "on" : ""}">${x}</button>`).join("")}</div>` : ""}
-      ${S.view === 1 ? tbl("a") : S.view === 2 ? tbl("b") : S.view === 3 ? list || "<small>-</small>" : S.view === 4 && R.real ? studyBox(R, q, dt) + "<br>" : `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Profit</th><th>Loss</th><th>R</th><th>₹ 1 lot</th><th>₹ / call</th></tr></thead><tbody>${tot("a")}${tot("b")}</tbody></table></div>
+      ${S.view === 1 ? tbl("a") : S.view === 2 ? tbl("b") : S.view === 3 ? list || "<small>-</small>" : S.view === 4 ? studyBox(R, q, dt) + "<br>" : `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Profit</th><th>Loss</th><th>R</th><th>₹ 1 lot</th><th>₹ / call</th></tr></thead><tbody>${tot("a")}${tot("b")}</tbody></table></div>
       <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}. ✓ = the rule of the calls now.</small><br>`}
-      <small>Not checked: bid–ask, ${R.real ? "" : "IV cost, "}index calls${R.real && S.view === 4 ? "" : ", charges"}. SL and target in one ${R.real ? "minute" : "candle"} = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
+      <small>Not checked: bid–ask, index calls${S.view === 4 ? "" : ", charges"}. SL and target in one minute = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
   }
-  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, page5, tile5, lossTile, lossPage, run, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, kit: { prem, ids, S, F, job, say, pool, dh, candles, sessions, dbGet, dbPut, dbKeys, dbDel, add, day, hm, iso, esc, r2, inr, cls, barD, CSS, setPx: v => { px = v; } }, _test: { track, rejump, rejumpAll, iso8: x => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(x); return m ? `${m[3]}-${String(MON.findIndex(z => z.toLowerCase() === m[2].toLowerCase()) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}` : String(x).slice(0, 10); }, premPath, SW, SC, PMIN, old5, END5, cur5, setLists: x => { LISTS = x; }, lossStudy, lossRows, probe5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, study, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, optionAt, follow, track, sum, S } };
+  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, page5, tile5, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, kit: { prem, ids, S, F, job, say, pool, dh, candles, sessions, dbGet, dbPut, dbKeys, dbDel, add, day, hm, iso, esc, r2, inr, cls, barD, CSS, setPx: v => { px = v; } }, _test: { track, rejump, rejumpAll, iso8: x => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(x); return m ? `${m[3]}-${String(MON.findIndex(z => z.toLowerCase() === m[2].toLowerCase()) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}` : String(x).slice(0, 10); }, premPath, SW, SC, PMIN, old5, END5, cur5, setLists: x => { LISTS = x; }, scans, sessions, wrapT, probe5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, study, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, sum, S } };
 })();

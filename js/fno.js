@@ -64,13 +64,14 @@
   const relayPack = S => ({ at: S.at, universe: S.universe, src: S.src || "", total: S.total, err: S.err || "", nifty: S.nifty || null,
     list: S.list.filter(x => x.a && (x.a.go || x.a.signal === "WATCH")).map(x => ({ q: x.q, a: x.a, opt: x.opt || null, pick: x.pick || null, isPick: !!x.isPick, two: x.two || null, isTwo: !!x.isTwo })),
     idx: (S.idx || []).map(x => ({ q: x.q, a: x.a, opt: x.opt || null, pick: x.pick || null, isPick: !!x.isPick, exp: x.exp || "", err: x.err || "" })) });
-  // the backtest's last results [60 days, Dhan 6 months]. The background scan page has no js/fno-bt.js: it reads the phone's IndexedDB itself
+  // the last result of 🕰️ Dhan 6 months. The background scan page has no js/fno-bt.js: it reads the phone's IndexedDB itself
   async function btSaved() {
-    const K = ["fnoBt", "fnoBtD"], B = window.mzFnoBt; if (B) { await B.ready; return K.map(k => B.load(k)); }
-    const old = k => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } };
+    const k = "fnoBtD", B = window.mzFnoBt; if (B) { await B.ready; return B.load(k); }
+    const old = () => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } };
     const d = await new Promise(ok => { try { const q = indexedDB.open("mzDhan", 1); q.onupgradeneeded = () => q.result.createObjectStore("d"); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); } catch (e) { ok(null); } });
-    const out = await Promise.all(K.map(k => new Promise(ok => { if (!d) { ok(old(k)); return; } const q = d.transaction("d").objectStore("d").get("r|" + k); q.onsuccess = () => ok(q.result || old(k)); q.onerror = () => ok(old(k)); })));
-    if (d) d.close(); return out;
+    if (!d) return old();
+    const out = await new Promise(ok => { const q = d.transaction("d").objectStore("d").get("r|" + k); q.onsuccess = () => ok(q.result || old()); q.onerror = () => ok(old()); });
+    d.close(); return out;
   }
   async function relayPush() {
     if (!native()) return;
@@ -82,8 +83,8 @@
     const withAg = L => L.map(e => Object.assign({}, e, { ag: !!e.pk && !e.ds, ag2: !!e.ds }, e.bk ? { t1: tgt(e), t2: tgt(e), bk: undefined, bx: tgtR(e) } : null));   // the one price to book at; bx = 2 / 3 (1:2 / 1:3), read by Moltrix Calls version 13 (version 12 took bk as 1:2 only)
     let sum = null; try { sum = JSON.parse(localStorage.getItem("callSumMeta") || "null"); } catch (e) {}
     let holidays = null; try { holidays = await nseHolidays(); } catch (e) {}
-    const [bt, btd] = await btSaved();
-    const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: withAg(logLoad()) }, sum, holidays, bt, btd });
+    const btd = await btSaved();
+    const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: withAg(logLoad()) }, sum, holidays, btd });
     const tok = await relayToken();
     const r = await fetch(RELAY_URL, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body });
     if (!r.ok) throw new Error("OneDrive HTTP " + r.status);
@@ -690,8 +691,7 @@
     const tile = K => { const t = K.filter(e => e.day === today); return `<span>${t.length} today</span><small>${K.length} in all</small>`; };
     const pages = {}; [["star", 2, "⭐ Calls"], ["star2", 3, "⭐⭐ Calls"], ["scr", 1, "🔎 Screener"], ["chain", 0, "📋 Option chain"]].forEach(([k, i, name]) => { const K = L.filter(LOG_PARTS[i][1]); pages[k] = [name, tile(K), () => part(LOG_PARTS[i]) + (i > 1 ? netBox(K, today, wk) : "") + days(K)]; });
     pages.study = ["📊 Study", "<span>What works</span><small>checks · scores · times</small>", () => studyHtml(logLoad())];
-    if (bt) { const y = bt.tile(false, bd), d = bt.tile(true, bd); if (y) pages.bt = ["🕰️ Backtest", y, () => bt.page(false, bd)]; if (d) pages.btd = ["🕰️ Dhan 6 months", d, () => bt.page(true, bd)]; const y5 = bt.tile5(rm); if (y5) pages.bt5 = ["🕰️ Dhan 5 years", y5, () => bt.page5()]; const ls = bt.lossTile(rm); if (ls) pages.loss = ["📉 Why calls lose", ls, () => bt.lossPage()]; const gm = window.mzGamma && mzGamma.tile(rm); if (gm) pages.gam = ["⚡ Gamma Hero Zero", gm, () => mzGamma.page()]; const su = window.mzSetup && mzSetup.tile(rm); if (su) pages.setup = ["🎯 Set-up", su, () => mzSetup.page()]; const lv = window.mzLive && mzLive.tile(rm); if (lv) pages.live = ["🔍 Live or backtest?", lv, () => mzLive.page()]; const nx = window.mzNext && mzNext.tile(rm); if (nx) pages.next = ["🌙 Next day · future", nx, () => mzNext.page()]; const xi = window.mzIndex && mzIndex.tile(rm); if (xi) pages.ixf = ["🧭 Index filter", xi, () => mzIndex.page()]; const cp = window.mzCap && mzCap.tile(rm); if (cp) pages.cap = ["📏 Large · mid · small", cp, () => mzCap.page()]; }
-    pages.all = ["📒 All calls", tile(L), () => days(L)];
+    if (bt) { const d = bt.tile(bd); if (d) pages.btd = ["🕰️ Dhan 6 months", d, () => bt.page(bd)]; const y5 = bt.tile5(rm); if (y5) pages.bt5 = ["🕰️ Dhan 5 years", y5, () => bt.page5()]; const lv = window.mzLive && mzLive.tile(rm); if (lv) pages.live = ["🔍 Live or backtest?", lv, () => mzLive.page()]; }
     v.innerHTML = `<div class="fBar"><button type="button" data-act="logupd" class="scrGo" ${lb ? "disabled" : ""}>${lb ? "…" : rm ? "⟳ Reload" : "⟳ Update results"}</button>
         <span class="fStatus scrStat"><span>${L.length} calls</span><span class="mzInfoNote fRules" data-info-for="#${v.id} .scrStat">${esc(logRules())}</span></span>
         ${rm ? "" : `<button type="button" data-act="logclr" class="scrGo" title="Clear">🗑</button>`}</div>
@@ -1415,7 +1415,7 @@
     const a = b.dataset.act;
     if (/^bt(rule|view)\d$/.test(a)) { window.mzFnoBt.pick(a.slice(2, 6), +a.slice(-1)); return true; }
     if (relayMode()) { if (a === "scan" || a === "logupd") relayLoad(true); return true; }   // website: only Reload
-    if (a === "scan") scan(SC.fno); else if (a === "bg") scrBgToggle(); else if (a === "logupd") logUpdate(); else if (a === "logclr") logClear(); else if (a === "sumsend") { sumSendNow(); renderLog(); } else if (a === "btrun") window.mzFnoBt.run(); else if (a === "btstop") window.mzFnoBt.stop(); else if (/^dh/.test(a)) window.mzFnoBt.dhan(a);
+    if (a === "scan") scan(SC.fno); else if (a === "bg") scrBgToggle(); else if (a === "logupd") logUpdate(); else if (a === "logclr") logClear(); else if (a === "sumsend") { sumSendNow(); renderLog(); } else if (a === "btstop") window.mzFnoBt.stop(); else if (/^dh/.test(a)) window.mzFnoBt.dhan(a);
     return true;
   }
 
