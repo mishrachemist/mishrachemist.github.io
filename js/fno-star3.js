@@ -32,6 +32,23 @@
       const g = Math.floor((H - e) / R + 5e-4 * e / R); if (g >= 2 && g > k) { k = g; sl = F.tick(e + g * R); if (C <= sl) return { p: sl, k, why: "SL" }; } }
     return { p: last, k, why: "15:15" };
   }
+  // 25-Dec-2026 (user): how the call is bought. SL and targets stay at the call's own prices. From minute m1 on, bought at b; in the minute of a limit
+  // fill (soft) only the SL is looked at, because nobody knows whether the high came before the fill.
+  function playFrom(x, P, m1, b, soft) {
+    const e = x.e, R = e - x.sl, n = P.length / 3, m0 = X.PMIN - n + 1, q = v => v * e / 1000, tg = e + 4 * R; let sl = x.sl, k = 0, last = b;
+    for (let m = m1; m < n && m0 + m < SQM; m++) { const h = P[m * 3]; if (!h) continue; const H = q(h), Lo = q(P[m * 3 + 1]), C = q(P[m * 3 + 2]);
+      if (Lo <= sl + e * 5e-4) return { p: m > m1 && H < sl ? H : sl, k }; last = C; if (soft && m === m1) continue;
+      if (H >= tg - e * 5e-4) return { p: m > m1 && Lo > tg ? Lo : tg, k: 4 };
+      const g = Math.floor((H - e) / R + 5e-4 * e / R); if (g >= 2 && g > k) { k = g; sl = F.tick(e + g * R); if (C <= sl) return { p: sl, k }; } }
+    return { p: last, k };
+  }
+  // the order goes in one minute after the call, at the call's price, for 5 minutes; filled only when the premium trades at least one tick below it
+  const LIM = 5;
+  function limitFill(x, P) { const n = P.length / 3; for (let m = 1; m <= LIM && m < n; m++) { const l = P[m * 3 + 1]; if (P[m * 3] && l <= 999 && l * x.e / 1000 <= x.e - 0.05 + x.e * 5e-4) return m; } return -1; }
+  function buys(x, P) {
+    const R = (x.e - x.sl) * x.lot, z = (b, g) => { const m = (g.p - b) * x.lot - X.cost(b, g.p, x.lot); return [x.d, m, m / R]; }, m = limitFill(x, P), b1 = P[2] ? P[2] * x.e / 1000 : x.e;
+    return { l1: z(b1, playFrom(x, P, 1, b1, false)), lm: m < 0 ? null : z(x.e, playFrom(x, P, m, x.e, true)) };
+  }
   const mn = h => +h.slice(0, 2) * 60 + +h.slice(3, 5), dte = x => Math.round((Date.parse(x.x) - Date.parse(x.d)) / 864e5), f = k => x => x.f[k];
   // [key, name, value, cuts: a list = fixed limits, 0 = the values themselves, 3 = thirds of the 2022-24 calls]
   const FEAT = [["tm", "Time", x => mn(x.h) / 60, [11, 12, 13]], ["sc", "Score", f("sc"), 0], ["nf", "Nifty with the call", f("nf"), 0], ["ix", "Own index with the call", x => x.rel, 0],
@@ -70,7 +87,7 @@
   function add(R, W, bias, j, o) {
     funnel(R, W, o); o.days.push(...R.days); R.rows.forEach((x, i) => { const P = W.prem[i]; if (!x.f || !x.a || !x.a[0] || !P || !(x.lot > 0) || !(x.e > x.sl)) return;
       const T = Date.parse(`${x.d}T${x.h}:00+05:30`) / 1000, z = j.ix[j.s[x.s] == null ? j.ix.length - 1 : j.s[x.s]], v = bias(z.id, x.d, T); if (v == null) { o.nf++; return; } const rel = v * (x.y === "PE" ? -1 : 1); if (rel < 0) { o.ag++; return; }
-      const c = { d: x.d, h: x.h, s: x.s, y: x.y, x: x.x, e: x.e, sl: x.sl, f: x.f, rel: rel > 0 ? 1 : 0, g: x.g ? 1 : 0 }; [["now", false], ["tr", true]].forEach(([k, t]) => { const g = play(t, x, P), m = (g.p - x.e) * x.lot - X.cost(x.e, g.p, x.lot); c[k] = [x.d, m, m / ((x.e - x.sl) * x.lot), g.k]; if (t) Object.assign(c, { out: g.p, lot: x.lot }); }); o.L.push(c); });
+      const c = { d: x.d, h: x.h, s: x.s, y: x.y, x: x.x, e: x.e, sl: x.sl, f: x.f, rel: rel > 0 ? 1 : 0, g: x.g ? 1 : 0 }; [["now", false], ["tr", true]].forEach(([k, t]) => { const g = play(t, x, P), m = (g.p - x.e) * x.lot - X.cost(x.e, g.p, x.lot); c[k] = [x.d, m, m / ((x.e - x.sl) * x.lot), g.k]; if (t) Object.assign(c, { out: g.p, lot: x.lot }); }); Object.assign(c, buys(x, P)); o.L.push(c); });
   }
   // ---- the backtest of the ⭐⭐⭐ calls (25-Dec-2026, user), 1 lot each, after charges ----
   const month = d => d.slice(0, 7), MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -84,6 +101,13 @@
   }
   // does the live rule (js/fno.js) choose the same calls?
   const liveSame = o => o.L.filter(x => (F.s3.points(Object.fromEntries(FEAT.map(([k, , val]) => [k, val(x)]))) >= F.s3.cut) === (x.pt >= o.M.cut)).length;
+  function buyBox(T, tab, sum) {
+    const Q = [["2025", d => d >= TRAIN && d < "2026"], ["2026", d => d >= "2026"]], W = [["At the call's price", x => x.tr], ["One minute later, price then", x => x.l1], ["Limit order, 5 minutes", x => x.lm]], s = (L, f) => sum(L.map(f).filter(Boolean)), of = f => T.filter(x => f(x.d));
+    const tot = v => `<td class="${cls(v)}">${inr(v)}</td>`, line = (n, f) => `<tr><td class="btN">${n}</td>${Q.map(q => f(of(q[1]))).join("")}</tr>`;
+    return `<div class="fSub">How to buy · ⭐⭐⭐ · 2025</div>${tab(W.map(([n, f]) => [n, s(of(Q[0][1]), f)]))}<div class="fSub">How to buy · ⭐⭐⭐ · 2026</div>${tab(W.map(([n, f]) => [n, s(of(Q[1][1]), f)]))}
+      <div class="fChainWrap"><table class="fChain lStat"><thead><tr><th>₹ total</th><th>2025</th><th>2026</th></tr></thead><tbody>${W.map(([n, f]) => line(n, L => tot(L.reduce((a, x) => a + (f(x) ? f(x)[1] : 0), 0)))).join("")}${line("Limit orders filled", L => `<td>${L.length ? Math.round(L.filter(x => x.lm).length / L.length * 100) : 0} %</td>`)}${line("₹ / call of the filled, at the call's price", L => tot(s(L.filter(x => x.lm), x => x.tr).m))}${line("₹ / call of the missed, at the call's price", L => tot(s(L.filter(x => !x.lm), x => x.tr).m))}</tbody></table></div>
+      <small>Limit order: at the call's price, sent one minute after the call, filled only when the premium trades a tick below it.</small>`;
+  }
   function backtest(o) {
     const T = o.L.filter(x => x.pt >= o.M.cut), Y = [...new Set(T.map(x => x.d.slice(0, 4)))].sort(), Mo = [...new Set(T.filter(x => x.d >= TRAIN).map(x => month(x.d)))].sort().reverse(), N = T.filter(x => x.d >= TRAIN), R = report(N), c = v => `<td class="${cls(v)}">${inr(v)}</td>`;
     const yr = Y.map(y => { const L = T.filter(x => x.d.slice(0, 4) === y), r = report(L), w = L.filter(x => x.tr[1] > 0).length; return `<tr><td>${y}</td><td>${r.n}</td><td>${Math.round(w / r.n * 100)} %</td><td>${Math.round(r.up)} %</td>${c(r.tot / r.n)}${c(r.tot)}</tr>`; }).join("");
@@ -119,6 +143,7 @@
     return hd + `${full ? "" : `<div class="fWarn">⏳ ${D.parts}/${X.parts5().length} parts</div>`}<div class="fSub">1:2 → SL 1:2 · 1:3 → SL 1:3 · all booked at 1:4</div>${tab(rows("tr"))}<div class="${judge(D) === "yes" ? "fSub" : "fWarn"}">${V[judge(D)]}</div>
       <div class="btR"><span>Calls a day in 2026 · ⭐⭐⭐ of all</span><b>${nd ? (n6 / nd).toFixed(1) + " of " + (L6.length / nd).toFixed(1) : "-"}</b></div>
       ${D.L.some(x => x.g) ? `<div class="fSub">Only the calls found later · never used for the rule</div>${tab(PER.concat([["All", () => true]]).flatMap(([n, f]) => [[n + " · ⭐⭐⭐", sum(D.L.filter(x => x.g && f(x.d) && x.pt >= M.cut).map(x => x.tr))], [n + " · the others", sum(D.L.filter(x => x.g && f(x.d) && x.pt < M.cut).map(x => x.tr))]]))}` : ""}
+      ${buyBox(D.L.filter(x => x.pt >= M.cut), tab, sum)}
       ${backtest(D)}
       <div class="fSub">SL stays, book at 1:2</div>${tab(rows("now"))}
       <div class="fSub">How the ⭐⭐⭐ calls ended · 2025-26</div>${ends.map(([n, f]) => { const c = T3.filter(f).length; return `<div class="btR"><span>${n}</span><b>${c} · ${T3.length ? (c / T3.length * 100).toFixed(1) : 0} %</b></div>`; }).join("")}
@@ -129,5 +154,5 @@
       <small>After charges. Not checked: bid–ask. Calls against the share's index are left out (${D.ag}). NOT FOUND: ${D.nf} calls without the index's candle.</small></div>`;
   }
   (async () => { await null; try { if (F.native()) { await window.mzFnoBt.ready; have = (await dbKeys("7p|")).length; if (have) F.redraw(); } } catch (e) {} })();
-  window.mzStar3 = { tile, page, reset: () => { D = null; }, _test: { live, funnel, funnelBox, report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
+  window.mzStar3 = { tile, page, reset: () => { D = null; }, _test: { playFrom, limitFill, buys, live, funnel, funnelBox, report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
 })();
