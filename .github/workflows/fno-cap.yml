@@ -1,6 +1,8 @@
 name: F&O caps
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "20 4 7,12,20 1,7 *"      # AMFI's new list comes in the first days of January and July
   push:
     paths: [tools/fno-cap.py]
 permissions:

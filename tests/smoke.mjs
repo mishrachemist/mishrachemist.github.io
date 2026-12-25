@@ -194,6 +194,16 @@ const NATIVE_MOCK = (today) => {
   if (!sj.jpg || sj.n !== 3 || sj.pl !== 4850) fails.push("B: day-end summary JPG " + JSON.stringify({ n: sj.n, pl: sj.pl, jpg: sj.jpg }));
   if (process.env.SUM_OUT) fs.writeFileSync(process.env.SUM_OUT, Buffer.from(sj.url.split(",")[1], "base64"));
   console.log("B app: day-end summary JPG", sj.n, "rows, net", sj.pl, ",", Math.round(sj.len * 0.75 / 1024), "KB");
+  // 25-Dec-2026: after charges on 1 lot (worked out by hand: 100 → 140 × 10 = 400 − 50.34; 100 → 80 × 10 = −200 − 49.19), by cap, SL in %
+  const nt = await p.evaluate(async () => { const T = mzFno._test, r = x => x == null ? null : Math.round(x * 100) / 100, o = []; T.setCaps({ "2026-H1": { AAA: "S" }, "2026-H2": { AAA: "M", BBB: "L" } });
+    const e = (sym, status, x) => Object.assign({ kind: "opt", sym, day: "2026-12-24", t: 1798086600, strike: 100, type: "CE", entry: 100, sl: 80, t1: 120, t2: 140, lot: 10, status, bk: 1, pk: true }, x);
+    const L = [e("AAA", "T2"), e("BBB", "SL"), e("CCC", "SQ OFF", { lastP: 110 }), e("NIFTY", "SL", { idx: true }), e("AAA", "SL", { lot: undefined }), e("AAA", "NOT WATCHED"), e("AAA", "ACTIVE")];
+    o.push(L.map(x => r(T.netOf(x))).join(" "), L.map(T.capOf).join(","), T.capOf(e("AAA", "T2", { day: "2026-06-30" })) + T.capOf(e("AAA", "T2", { day: "2027-03-01" })), T.slPct(100, 80), T.optCost === mzFno._bt.optCost);
+    const s = T.netStats(L); o.push([s.n, s.nf, s.win, r(s.tot)].join(" ")); const h = document.createElement("div"); h.innerHTML = T.netBox(L, "2026-12-24", "2026-12-18"); o.push(h.querySelectorAll("table").length + " " + /NaN|undefined|Infinity/.test(h.textContent));
+    const j = await T.sumJpg("2026-12-24", L.map(x => ({ e: x, lot: x.lot || null, traded: true, exit: x.status === "T2" ? 140 : x.status === "SL" ? 80 : x.status === "SQ OFF" ? 110 : null, amt: x.lot ? 1000 : null, pl: !x.lot || /ACTIVE|WATCH/.test(x.status) ? null : x.status === "T2" ? 400 : x.status === "SL" ? -200 : 100, pct: 0 }))); o.push(j.pl + " " + r(j.net)); T.setCaps(null); await T.capLoad(); o.push(T.capOf(e("RELIANCE", "T2")) + T.capOf(e("MCX", "T2"))); return { t: o.join(" | "), url: j.url }; });
+  if (process.env.SUM_OUT) fs.writeFileSync(process.env.SUM_OUT + "3.jpg", Buffer.from(nt.url.split(",")[1], "base64"));
+  const ntWant = "349.66 -249.19 50.24 -249.19    | M,L,,I,M,M,M | SM |  (−20.0 %) | true | 4 1 2 -98.48 | 3 false | 100 -98.48 | LM";
+  if (nt.t !== ntWant) fails.push("B: after charges " + nt.t);
   // 23-Dec-2026: ⭐⭐ = ⭐ shares at or above the middle HV, T1 1:2 / T2 1:3, own log entry and result, own summary
   const ds = await p.evaluate(async () => { const T = mzFno._test, keep = T.logLoad(), day = new Date(Date.now() + 19800000).toISOString().slice(0, 10), t = Math.floor(Date.now() / 1000), o = {};
     o.med = [T.hvMedian(Array.from({ length: 11 }, (_, i) => ({ a: { hv: 20 + i } })).concat({ a: null }, { a: { hv: null } })), T.hvMedian([{ a: { hv: 30 } }])];

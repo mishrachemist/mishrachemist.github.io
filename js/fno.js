@@ -486,7 +486,7 @@
         <div class="fTile"><small>India VIX</small><b>${state.vix === null ? NF : state.vix.toFixed(2)}</b></div>
       </div>
       <div class="fBox"><div class="fHead">🎯 Signal <i class="${sigCls(s.signal)}">${esc(s.signal)}</i></div>
-        ${s.sl ? `<div class="fLv"><span>${esc(s.strike + " " + s.type)}</span><span>Entry ${f2(s.prem)}</span><span class="fNo">SL ${f2(s.sl)}</span><span class="fOk">Book at ${f2(s.t2)} (1:2)</span></div>` : ""}
+        ${s.sl ? `<div class="fLv"><span>${esc(s.strike + " " + s.type)}</span><span>Entry ${f2(s.prem)}</span><span class="fNo">SL ${f2(s.sl)}${slPct(s.prem, s.sl)}</span><span class="fOk">Book at ${f2(s.t2)} (1:2)</span></div>` : ""}
         <div class="fTwo"><div><div class="fSub">BUY CE ${s.ce.pass}/${s.ce.chk.length}</div><ul class="fChk">${chkList(s.ce)}</ul></div>
         <div><div class="fSub">BUY PE ${s.pe.pass}/${s.pe.chk.length}</div><ul class="fChk">${chkList(s.pe)}</ul></div></div></div>
       <div class="fBox"><div class="fHead">⚡ Expiry-day gamma ${g.isExp ? `<i class="${g.hits && g.hits.length ? "fSell" : "fNone"}">${g.hits && g.hits.length ? "ALERT" : "watching"}</i>` : ""}</div>
@@ -637,6 +637,29 @@
     try { await logRefreshOptions(); logCloseOptions(); } finally { X.busy = false; renderLog(); relayQueue(); }
     if (istHM() >= SUM.AT) eodSummary().then(m => { if (m) return relayPush().then(botPing); }).catch(e => mzErrAdd("Day-end summary", String(e && e.message || e)));   // + ping: summary to the bots at once
   }
+  // ---------- 25-Dec-2026 (user): the result after charges on 1 lot, and by large / mid / small cap ----------
+  // how far the SL is below the premium, in % of the premium
+  const slPct = (p, sl) => p > 0 && sl > 0 ? ` (−${((p - sl) / p * 100).toFixed(1)} %)` : "";
+  // Zerodha's option charges of Dec-2026 (buy + sell of one lot): brokerage 20 an order, STT 0.15 % of the sale, NSE 0.03553 % both ways,
+  // SEBI 10 a crore, stamp 0.003 % of the purchase, GST 18 % on brokerage + NSE + SEBI. The backtests (js/fno-bt.js) use this same function.
+  const optCost = (e, x, lot) => { const b = e * lot, v = Math.max(0, x) * lot, tx = (b + v) * 0.0003553, se = (b + v) * 1e-6; return 40 + tx + se + (40 + tx + se) * 0.18 + v * 0.0015 + b * 0.00003; };
+  const exitOf = e => e.status === "T2" ? e.t2 : e.status === "T1" ? e.t1 : e.status === "SL" ? e.sl : e.status === "SQ OFF" ? e.lastP : null;
+  const netOf = e => { const x = exitOf(e); return x != null && e.lot > 0 && e.entry > 0 ? (x - e.entry) * e.lot - optCost(e.entry, x, e.lot) : null; };
+  // cap: AMFI's half-yearly list (data/fno-cap.json), the newest one that is not later than the day; null = not known
+  let CAPS = null, capTry = null;
+  const capLoad = () => CAPS ? Promise.resolve(true) : capTry || (capTry = fetch("data/fno-cap.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).then(j => { if (j && j.h) CAPS = j.h; return !!CAPS; }).catch(() => false).then(ok => { if (!ok) setTimeout(() => { capTry = null; }, 60000); return ok; }));
+  const CAPN = [["L", "Large cap"], ["M", "Mid cap"], ["S", "Small cap"], ["I", "Index"], ["", "Cap " + NF]];
+  function capOf(e) { if (e.idx) return "I"; if (!CAPS) return ""; const d = e.day || istDate(new Date(e.t * 1000)), h = d.slice(0, 4) + (d.slice(5, 7) <= "06" ? "-H1" : "-H2"), k = Object.keys(CAPS).sort().filter(x => x <= h).pop(); return (k && CAPS[k][e.sym]) || ""; }
+  const rs0 = v => (v < 0 ? "−₹" : v > 0 ? "+₹" : "₹") + Math.abs(Math.round(v)).toLocaleString("en-IN");
+  function netStats(L) { const D = L.filter(e => /^(SL|T1|T2|SQ OFF)$/.test(e.status)), V = D.map(netOf).filter(v => v != null), tot = V.reduce((a, v) => a + v, 0); return { n: V.length, nf: D.length - V.length, win: V.filter(v => v > 0).length, tot }; }
+  function netBox(K, today, wk) {
+    const row = (n, L) => { const s = netStats(L), c = s.tot > 0 ? "fOk" : s.tot < 0 ? "fNo" : ""; return `<tr><td>${n}</td><td>${s.n}</td>${s.n ? `<td>${Math.round(s.win / s.n * 100)} %</td><td class="${c}">${rs0(s.tot / s.n)}</td><td class="${c}">${rs0(s.tot)}</td>` : "<td>-</td><td>-</td><td>-</td>"}</tr>`; };
+    const tab = R => `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Closed</th><th>Profit</th><th>₹ / call</th><th>₹ total</th></tr></thead><tbody>${R.join("")}</tbody></table></div>`;
+    const caps = L => CAPN.map(([k, n]) => [n, L.filter(e => capOf(e) === k)]).filter(([n, L], i) => i < 3 || netStats(L).n).map(([n, L]) => row(n, L)), nw = K.filter(e => e.bk || e.bx), nf = netStats(K).nf;
+    return `<div class="fBox"><div class="fHead">After charges <small>1 lot</small></div>${tab([row("Today", K.filter(e => e.day === today)), row("7 days", K.filter(e => e.day >= wk)), row("New rule", nw), row("All", K)])}
+      <div class="fSub">New rule · by cap</div>${tab(caps(nw))}<div class="fSub">All · by cap</div>${tab(caps(K))}
+      <small>After brokerage, STT and all other charges; not the bid–ask. "All" also holds the calls before 24-Dec-2026, which were counted too well (T1 touched = profit).${nf ? ` NOT FOUND: ${nf} calls without a lot size or a selling price.` : ""}</small></div>`;
+  }
   function stats(list) {
     const done = list.filter(e => /^(SL|T1|T2|SQ OFF)$/.test(e.status));
     const n = done.length, c = st => done.filter(e => e.status === st).length;
@@ -647,6 +670,7 @@
   const LOG_PARTS = [["📋 Option chain · BUY CE / PE", e => e.src !== "scr"], ["🔎 Screener · BUY CE / PE", e => e.src === "scr" && !e.ds], ["⭐ calls · book at 1:2", e => !!e.pk && !e.ds], ["⭐⭐ calls · book at 1:3", e => !!e.ds]];
   function renderLog() {
     const v = LV.view; if (!v || v.classList.contains("hidden")) return;
+    if (!CAPS && !capTry) capLoad().then(ok => { if (ok) renderLog(); });
     const L = logLoad().slice().reverse(), today = istDate(), wk = istDate(new Date(Date.now() - 6 * 86400000));
     const pct = x => x === null ? "-" : x.toFixed(0) + " %";
     const row = (name, list) => { const s = stats(list); return `<tr><td>${name}</td><td>${s.signals}</td><td>${s.n}</td><td class="fOk">${pct(s.t1)}</td><td class="fNo">${pct(s.sl)}</td><td>${pct(s.sq)}</td><td>${s.avgR === null ? "-" : (s.avgR >= 0 ? "+" : "") + s.avgR.toFixed(2)}</td></tr>`; };
@@ -656,15 +680,15 @@
         ${row("Today", K.filter(e => e.day === today))}${row("7 days", K.filter(e => e.day >= wk))}${row("All", K)}${row("New rule", K.filter(e => e.bk || e.bx))}</tbody></table></div></div>`;
     };
     const cls = st => /T2|T1/.test(st) ? "fBuy" : st === "SL" ? "fSell" : /ACTIVE|PENDING/.test(st) ? "fWatch" : "fNone";
-    const item = e => `<div class="lRow"><b>${esc(e.sym)} ${esc(e.strike)} ${esc(e.type)}${e.ds ? DS_BADGE : e.pk ? PK_BADGE : ""}</b><small>${esc(e.day.slice(5).split("-").reverse().join("-"))} ${esc(istHM(new Date(e.t * 1000)))}</small>
-      <span>${f2(e.entry)} · <span class="fNo">${f2(e.sl)}</span> · <span class="fOk">${e.bk || e.bx ? f2(tgt(e)) : f2(e.t1) + " / " + f2(e.t2)}</span></span>
+    const item = e => `<div class="lRow"><b>${esc(e.sym)} ${esc(e.strike)} ${esc(e.type)}${e.ds ? DS_BADGE : e.pk ? PK_BADGE : ""}</b><small>${esc(e.day.slice(5).split("-").reverse().join("-"))} ${esc(istHM(new Date(e.t * 1000)))}${/^[LMS]$/.test(capOf(e)) ? " · " + { L: "Large", M: "Mid", S: "Small" }[capOf(e)] : ""}</small>${(v => v == null ? "" : `<small class="${v > 0 ? "fOk" : "fNo"}" style="margin-left:auto;font-weight:700">${rs0(v)}</small>`)(netOf(e))}
+      <span>${f2(e.entry)} · <span class="fNo">${f2(e.sl)}${slPct(e.entry, e.sl)}</span> · <span class="fOk">${e.bk || e.bx ? f2(tgt(e)) : f2(e.t1) + " / " + f2(e.t2)}</span></span>
       <i class="${cls(e.status)}">${esc((e.bk || e.bx) && /^T[12]$/.test(e.status) ? "TARGET" : e.status)}${e.r != null && /^(SL|T1|T2|SQ OFF)$/.test(e.status) ? ` ${e.r >= 0 ? "+" : ""}${e.r}R` : ""}</i></div>`;
     const rm = relayMode(), lb = rm ? relay.busy : LV.busy, bt = window.mzFnoBt, bd = rm ? relay.data || {} : null;
     // 23-Dec-2026 (user): the Log is a page of tiles, each opens its own part (all in one page was too long): key: [name, line on the tile, what it opens]
     const days = K => { const m = new Map(); K.slice(0, 200).forEach(e => { if (!m.has(e.day)) m.set(e.day, []); m.get(e.day).push(e); });
       return `<div class="fBox"><div class="fHead">Calls</div>${[...m].map(([d, x], i) => `<details class="fDay" ${i ? "" : "open"}><summary>${esc(d.split("-").reverse().join("-"))} · ${x.length}</summary>${x.map(item).join("")}</details>`).join("") || "<small>-</small>"}</div>`; };
     const tile = K => { const t = K.filter(e => e.day === today); return `<span>${t.length} today</span><small>${K.length} in all</small>`; };
-    const pages = {}; [["star", 2, "⭐ Calls"], ["star2", 3, "⭐⭐ Calls"], ["scr", 1, "🔎 Screener"], ["chain", 0, "📋 Option chain"]].forEach(([k, i, name]) => { const K = L.filter(LOG_PARTS[i][1]); pages[k] = [name, tile(K), () => part(LOG_PARTS[i]) + days(K)]; });
+    const pages = {}; [["star", 2, "⭐ Calls"], ["star2", 3, "⭐⭐ Calls"], ["scr", 1, "🔎 Screener"], ["chain", 0, "📋 Option chain"]].forEach(([k, i, name]) => { const K = L.filter(LOG_PARTS[i][1]); pages[k] = [name, tile(K), () => part(LOG_PARTS[i]) + (i > 1 ? netBox(K, today, wk) : "") + days(K)]; });
     pages.study = ["📊 Study", "<span>What works</span><small>checks · scores · times</small>", () => studyHtml(logLoad())];
     if (bt) { const y = bt.tile(false, bd), d = bt.tile(true, bd); if (y) pages.bt = ["🕰️ Backtest", y, () => bt.page(false, bd)]; if (d) pages.btd = ["🕰️ Dhan 6 months", d, () => bt.page(true, bd)]; const y5 = bt.tile5(rm); if (y5) pages.bt5 = ["🕰️ Dhan 5 years", y5, () => bt.page5()]; const ls = bt.lossTile(rm); if (ls) pages.loss = ["📉 Why calls lose", ls, () => bt.lossPage()]; const gm = window.mzGamma && mzGamma.tile(rm); if (gm) pages.gam = ["⚡ Gamma Hero Zero", gm, () => mzGamma.page()]; const su = window.mzSetup && mzSetup.tile(rm); if (su) pages.setup = ["🎯 Set-up", su, () => mzSetup.page()]; const lv = window.mzLive && mzLive.tile(rm); if (lv) pages.live = ["🔍 Live or backtest?", lv, () => mzLive.page()]; const nx = window.mzNext && mzNext.tile(rm); if (nx) pages.next = ["🌙 Next day · future", nx, () => mzNext.page()]; const xi = window.mzIndex && mzIndex.tile(rm); if (xi) pages.ixf = ["🧭 Index filter", xi, () => mzIndex.page()]; const cp = window.mzCap && mzCap.tile(rm); if (cp) pages.cap = ["📏 Large · mid · small", cp, () => mzCap.page()]; }
     pages.all = ["📒 All calls", tile(L), () => days(L)];
@@ -717,7 +741,7 @@
     return `<div class="fBox">${head}${out.join("")}<small>Greyed rows: fewer than ${STUDY_MIN} closed calls - too few to judge. Target = booked in profit (before 24-Dec-2026: T1 or T2 reached); Avg R = average profit / risk. Only calls made from 03-Dec-2026 (new rules) are counted.</small></div>`;
   }
   function logRules() {
-    const end = `One exit for every call: everything booked at 1:2 (⭐⭐ calls at 1:3), the SL stays till then, 15:15 square-off. Calls before 24-Dec-2026 were counted the old way (T1 or T2, whichever came last) - "New rule" leaves them out. R = profit / risk. Before brokerage and tax. Saved on this device (included in Backup & Restore).`;
+    const end = `One exit for every call: everything booked at 1:2 (⭐⭐ calls at 1:3), the SL stays till then, 15:15 square-off. Calls before 24-Dec-2026 were counted the old way (T1 or T2, whichever came last) - "New rule" leaves them out. R = profit / risk. R is before brokerage and tax; the ₹ figures are after all charges on 1 lot. Saved on this device (included in Backup & Restore).`;
     return `Option calls only: every Option chain BUY CE / PE and every F&O Screener BUY CE / PE is saved once per day per strike. ` +
       `NSE gives no premium candles here, so the premium is checked each time its option chain is read (this F&O screen, a Screener scan, ⟳ Update results, the background scan); SL / T1 / T2 are judged on those readings only. Calls not seen again are NOT WATCHED and not counted. Each scan reads again every open call of the day, the ones read longest ago first. ⭐⭐ calls are kept beside their ⭐ call with their own targets and result. ` + end;
   }
@@ -765,7 +789,7 @@
   // ================= day-end summary for Moltrix Edge (18-Dec-2026) =================
   // After the market (from SUM.AT, the Android app wakes at 15:45): the day's ⭐ calls (the ones the bot posted) with entry, SL,
   // T1 / T2 and the result from the Log. 1 lot, amount (price × lot, full value - not margin) and profit / loss on 1 lot. From the call's result in the Log
-  // (T2 / T1 / SL level, square-off price) - brokerage, taxes and charges NOT included. Drawn as a JPG on the phone, saved in the
+  // (T2 / T1 / SL level, square-off price) - from 25-Dec-2026 the P / L is after all charges (total before charges below it), with the day by cap and the SL also in %. Drawn as a JPG on the phone, saved in the
   // OneDrive app folder (callsum_fno.jpg); the Moltrix Calls script sends it to the bot. Once a day.
   const SUM = { AT: "15:40", KEY: "callSumDone", META: "callSumMeta" };
   // 23-Dec-2026: two summaries - ⭐ calls (callsum_fno.jpg) and ⭐⭐ calls (callsum_fno2.jpg)
@@ -773,8 +797,7 @@
   function sumRows(day, two) {
     return logLoad().filter(e => e.day === day && inSum(e, two)).sort((a, b) => a.t - b.t).map(e => {
       const lot = e.lot > 0 ? e.lot : null, st = e.status;
-      const exit = st === "T2" ? e.t2 : st === "T1" ? e.t1 : st === "SL" ? e.sl
-        : st === "SQ OFF" ? e.lastP : null;
+      const exit = exitOf(e);
       const traded = st !== "EXPIRED";
       return { e, lot, exit, traded, amt: traded && lot ? e.entry * lot : null,
         pl: !traded ? 0 : lot && exit != null ? (exit - e.entry) * lot : null,
@@ -788,7 +811,7 @@
   const loadImg = src => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
   async function sumJpg(day, rows, two) {
     const logo = await loadImg(new URL(LOGO_SVG, location.href).href);
-    const W = 1080, PAD = 28, RH = 84, TOP = 300, FOOT = 250, H = TOP + 56 + RH * rows.length + FOOT;
+    const W = 1080, PAD = 28, RH = 84, TOP = 300, FOOT = 392, H = TOP + 56 + RH * rows.length + FOOT;
     const c = document.createElement("canvas"); c.width = W; c.height = H;
     const g = c.getContext("2d"), F = "Roboto, 'Noto Sans', Arial, sans-serif";
     const txt = (t, x, y, sz, col, wt, al) => { g.font = (wt || "400") + " " + sz + "px " + F; g.fillStyle = col; g.textAlign = al || "left"; g.fillText(String(t), x, y); };
@@ -804,10 +827,10 @@
     txt(dd + " · 1 lot each", W - PAD, 224, 26, "#b9c7dc", "400", "right");
     // columns: x = right edge for numbers (left for the first two)
     const C = [{ h: "#", x: PAD, al: "left" }, { h: "Option", x: PAD + 44, al: "left" }, { h: "Buy", x: 470, al: "right" },
-      { h: "SL", x: 575, al: "right" }, { h: nw ? "Target" : "T1 / T2", x: 690, al: "right" }, { h: "Lot", x: 770, al: "right" }, { h: "Amount", x: 905, al: "right" }, { h: "P / L", x: W - PAD, al: "right" }];
+      { h: "SL", x: 575, al: "right" }, { h: nw ? "Target" : "T1 / T2", x: 690, al: "right" }, { h: "Lot", x: 770, al: "right" }, { h: "Amount", x: 905, al: "right" }, { h: "Net P / L", x: W - PAD, al: "right" }];
     g.fillStyle = "#1d3150"; g.fillRect(0, TOP - 20, W, 56);
     C.forEach(k => txt(k.h, k.x, TOP + 17, 24, "#9fb3cf", "700", k.al));
-    let y = TOP + 56, tAmt = 0, tPl = 0, win = 0, loss = 0, none = 0, unk = 0;
+    let y = TOP + 56, tAmt = 0, tPl = 0, tNet = 0, tChg = 0, byCap = {}, win = 0, loss = 0, none = 0, unk = 0;
     rows.forEach((r, i) => {
       const e = r.e;
       if (i % 2) { g.fillStyle = "#132238"; g.fillRect(0, y, W, RH); }
@@ -816,27 +839,30 @@
       txt(`${e.sym} ${e.strike} ${e.type}`, C[1].x, y1, 27, "#ffffff", "700");
       txt(`exp ${e.exp || NF} · ${istHM(new Date(e.t * 1000))}`, C[1].x, y2, 21, "#8fd19e");
       txt(inr(e.entry), C[2].x, y1, 25, "#ffffff", "400", "right");
-      txt(inr(e.sl), C[3].x, y1, 25, "#ff8a8a", "400", "right");
+      txt(inr(e.sl), C[3].x, y1, 25, "#ff8a8a", "400", "right"); if (e.entry > 0 && e.sl > 0) txt(`−${((e.entry - e.sl) / e.entry * 100).toFixed(1)} %`, C[3].x, y2, 21, "#ff8a8a", "400", "right");
       if (e.bk) txt(inr(tgt(e)), C[4].x, y1, 25, "#8fd19e", "400", "right"); else txt(inr(e.t1), C[4].x, y1, 23, "#8fd19e", "400", "right"); if (!e.bk) txt(inr(e.t2), C[4].x, y2, 21, "#8fd19e", "400", "right");
       const nf = (x, col) => { txt("NOT", x, y1 - 4, 18, col || "#b9c7dc", "700", "right"); txt("FOUND", x, y1 + 18, 18, col || "#b9c7dc", "700", "right"); };   // narrow columns
       const res = e.bk && /^T[12]$/.test(e.status) ? "Target hit" : { T2: "T2 hit", T1: "T1 hit", SL: "SL hit", "SQ OFF": "Square-off", EXPIRED: "No entry", "NOT WATCHED": "Not watched" }[e.status] || String(e.status || NF);
-      const last = C[C.length - 1].x, v = r.pl;
+      const last = C[C.length - 1].x, chg = r.traded && r.pl != null && r.lot && r.exit != null ? optCost(e.entry, r.exit, r.lot) : 0, v = r.pl == null ? null : r.pl - chg;
       if (r.lot) txt(r.lot, C[5].x, y1, 25, "#ffffff", "400", "right"); else nf(C[5].x);
       if (r.amt != null) txt(inr(r.amt), C[6].x, y1, 25, "#ffffff", "400", "right"); else if (r.traded) nf(C[6].x); else txt("-", C[6].x, y1, 25, "#ffffff", "400", "right");
       const plc = v == null ? "#b9c7dc" : v > 0 ? "#4cd37b" : v < 0 ? "#ff6b6b" : "#b9c7dc";
       if (v == null) txt(NF, last, y1, 20, "#b9c7dc", "700", "right"); else txt((v > 0 ? "+" : "") + inr(v), last, y1, 26, plc, "700", "right");
       txt(res + (r.pct != null && r.traded ? ` · ${r.pct > 0 ? "+" : ""}${r.pct.toFixed(1)} %` : ""), last, y2, 21, "#9fb3cf", "400", "right");
-      if (!r.traded) none++; else if (v == null) unk++; else { tPl += v; if (r.amt != null) tAmt += r.amt; if (v > 0) win++; else if (v < 0) loss++; }
+      if (!r.traded) none++; else if (v == null) unk++; else { tPl += r.pl; tChg += chg; tNet += v; const q = byCap[capOf(e)] || (byCap[capOf(e)] = [0, 0]); q[0]++; q[1] += v; if (r.amt != null) tAmt += r.amt; if (v > 0) win++; else if (v < 0) loss++; }
       y += RH;
     });
     g.fillStyle = "#ff7a1a"; g.fillRect(0, y + 10, W, 3);
-    const plCol = tPl > 0 ? "#4cd37b" : tPl < 0 ? "#ff6b6b" : "#ffffff";
+    const plCol = tNet > 0 ? "#4cd37b" : tNet < 0 ? "#ff6b6b" : "#ffffff";
     txt("Total amount (traded calls)", PAD, y + 62, 28, "#b9c7dc"); txt("₹ " + inr(tAmt), W - PAD, y + 62, 30, "#ffffff", "700", "right");
-    txt("Net profit / loss", PAD, y + 110, 30, "#ffffff", "700"); txt((tPl > 0 ? "+" : "") + "₹ " + inr(tPl), W - PAD, y + 110, 36, plCol, "700", "right");
-    txt(`Profit ${win} · Loss ${loss} · No entry ${none}${unk ? " · result NOT FOUND " + unk : ""}`, PAD, y + 152, 24, "#9fb3cf");
-    txt("Amount = price × 1 lot (full value, not margin). P / L excludes brokerage, taxes and all charges.", PAD, y + 194, 20, "#7f93b0");
-    txt("Educational only · not investment advice", PAD, y + 224, 20, "#7f93b0");
-    return { url: c.toDataURL("image/jpeg", 0.9), n: rows.length, pl: tPl };
+    txt("Before charges", PAD, y + 100, 26, "#b9c7dc"); txt((tPl > 0 ? "+" : "") + "₹ " + inr(tPl), W - PAD, y + 100, 26, "#ffffff", "400", "right");
+    txt("Charges", PAD, y + 134, 26, "#b9c7dc"); txt("-₹ " + inr(tChg), W - PAD, y + 134, 26, "#ffffff", "400", "right");
+    txt("Net profit / loss after charges", PAD, y + 182, 30, "#ffffff", "700"); txt((tNet > 0 ? "+" : "") + "₹ " + inr(tNet), W - PAD, y + 182, 36, plCol, "700", "right");
+    txt(`Profit ${win} · Loss ${loss} · No entry ${none}${unk ? " · result NOT FOUND " + unk : ""}`, PAD, y + 222, 24, "#9fb3cf");
+    { const G = CAPN.filter(([k], i) => i < 3 || byCap[k]), w = (W - 2 * PAD) / G.length; g.fillStyle = "#16263d"; g.fillRect(0, y + 240, W, 84); G.forEach(([k, n], i) => { const q = byCap[k] || [0, 0], x = PAD + i * w; txt(`${n} · ${q[0]}`, x, y + 274, 22, "#9fb3cf"); txt(q[0] ? (q[1] > 0 ? "+" : "") + "₹ " + inr(q[1]) : "-", x, y + 308, 25, q[1] > 0 ? "#4cd37b" : q[1] < 0 ? "#ff6b6b" : "#ffffff", "700"); }); }
+    txt("Amount = price × 1 lot (full value, not margin). Bid–ask not included. Cap: AMFI list.", PAD, y + 350, 20, "#7f93b0");
+    txt("Educational only · not investment advice", PAD, y + 378, 20, "#7f93b0");
+    return { url: c.toDataURL("image/jpeg", 0.9), n: rows.length, pl: tPl, net: tNet };
   }
   async function putJpg(name, dataUrl) {
     const b = atob(dataUrl.split(",")[1]), u8 = new Uint8Array(b.length);
@@ -858,6 +884,7 @@
     sumNote("making…");
     try {
       logCloseOptions();
+      await capLoad();
       const meta = { day, at: Date.now() };
       const L = logLoad(); let ch = false;   // calls logged before 18-Dec's update have no lot yet
       for (const e of L.filter(e => e.day === day && (e.pk || e.ds) && !(e.lot > 0))) { const l = await lotOf(e.sym).catch(() => null); if (l) { e.lot = l; ch = true; } }
@@ -867,7 +894,8 @@
         if (!rows.length) { meta[k] = { day, n: 0 }; continue; }
         const j = await sumJpg(day, rows, two);
         await putJpg(`callsum_${k}.jpg`, j.url);
-        meta[k] = { day, n: j.n, pl: Math.round(j.pl * 100) / 100, at: meta.at };   // at: the bot sends each making once
+        meta[k] = { day, n: j.n, pl: Math.round(j.pl * 100) / 100, net: Math.round(j.net * 100) / 100, at: meta.at };   // pl stays before charges: an older bot script writes "charges not included" beside it
+          // at: the bot sends each making once
       }
       try { localStorage.setItem(SUM.META, JSON.stringify(meta)); localStorage.setItem(SUM.KEY, day); } catch (e) {}
       sumNote(`made: ⭐ ${meta.fno.n} call(s), ⭐⭐ ${meta.fno2.n} call(s)${meta.fno.n || meta.fno2.n ? " - sent to OneDrive" : " - nothing to send today"}`);
@@ -1196,7 +1224,7 @@
     if (!fresh.length) return;
     fresh.forEach(x => seen.syms.push(x.q.symbol));
     try { localStorage.setItem(key, JSON.stringify(seen)); } catch (e) {}
-    const one = x => `${x.q.symbol} ${x.opt.k} ${x.opt.type} · ${f2(x.opt.p)} · SL ${f2(x.opt.sl)} · Book at ${f2(x.opt.t2)}${x.isTwo ? ` · ⭐⭐ ${f2(x.two.t2)}` : ""}`;
+    const one = x => `${x.q.symbol} ${x.opt.k} ${x.opt.type} · ${f2(x.opt.p)} · SL ${f2(x.opt.sl)}${slPct(x.opt.p, x.opt.sl)} · Book at ${f2(x.opt.t2)}${x.isTwo ? ` · ⭐⭐ ${f2(x.two.t2)}` : ""}`;
     try { MoltrixApp.notify(fresh.length === 1 ? `📋 BUY ${fresh[0].q.symbol} ${fresh[0].opt.k} ${fresh[0].opt.type} (${fresh[0].isTwo ? "⭐⭐" : "⭐ Pick"})` : `📋 ${fresh.length} new F&O calls`, fresh.slice(0, 6).map(one).join("\n")); } catch (e) {}
   }
   // the Market home-screen widget (Android app): PCR / signal / expiry of the indices + the last F&O Screener calls
@@ -1338,7 +1366,7 @@
       const tagCls = a.go ? (dn ? "fSell" : "fBuy") : "fWatch";
       let lv = "";
       if (a.go) lv = !o ? `<div class="sMiss">${S.busy ? "Option loading…" : ""}</div>` : o.err ? `<div class="sMiss">${esc(o.err)}</div>`
-          : `<div class="fLv sCe"><span>${o.k} ${o.type} · ${esc(o.exp)}</span><span>${f2(o.p)}</span><span class="fNo">SL ${f2(o.sl)}</span><span class="fOk">Book at ${f2(o.t2)} (1:2)</span></div>` +
+          : `<div class="fLv sCe"><span>${o.k} ${o.type} · ${esc(o.exp)}</span><span>${f2(o.p)}</span><span class="fNo">SL ${f2(o.sl)}${slPct(o.p, o.sl)}</span><span class="fOk">Book at ${f2(o.t2)} (1:2)</span></div>` +
             `<div class="sMiss">Δ ${o.dl == null ? NF : o.dl.toFixed(2)} · Γ ${o.gm == null ? NF : o.gm.toFixed(4)} · Θ ${o.th == null ? NF : o.th.toFixed(2) + " (" + o.thp.toFixed(1) + " %/day)"} · IV ${o.iv == null ? NF : o.iv.toFixed(1)} · HV ${a.hv == null ? NF : a.hv.toFixed(1)}` +
             `${o.lv === "greeks" ? "" : " · SL fixed −" + FNO_CFG.SL_PCT + " %"}${o.thFrom ? ` · ${esc(o.thFrom.exp)} skipped (Θ ${o.thFrom.thp.toFixed(1)} %/day)` : ""}</div>` +
             (r.pick ? `<div class="sChips">${r.pick.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${PK_SHORT[x.k]}</span>`).join("")}</div>` : "");
@@ -1358,7 +1386,7 @@
       const a = r.a, o = r.opt, go = a.go === "now", tagCls = go ? (r.q.side === -1 ? "fSell" : "fBuy") : /WATCH/.test(a.signal) ? "fWatch" : "fNone";
       const chips = a.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${esc(x.name.split(/[\s(]/)[0])}</span>`).join("");
       const lv = !go ? "" : !o ? `<div class="sMiss">${S.busy ? "Option loading…" : ""}</div>` : o.err ? `<div class="sMiss">${esc(o.err)}</div>` : !o.p ? `<div class="sMiss">premium ${NF}</div>`
-        : `<div class="fLv sCe"><span>${o.k} ${o.type} · ${esc(o.exp)}</span><span>${f2(o.p)}</span><span class="fNo">SL ${f2(o.sl)}</span><span class="fOk">Book at ${f2(o.t2)} (1:2)</span></div>` + gkLine(o, a.hv) + chipsOf(r.pick);
+        : `<div class="fLv sCe"><span>${o.k} ${o.type} · ${esc(o.exp)}</span><span>${f2(o.p)}</span><span class="fNo">SL ${f2(o.sl)}${slPct(o.p, o.sl)}</span><span class="fOk">Book at ${f2(o.t2)} (1:2)</span></div>` + gkLine(o, a.hv) + chipsOf(r.pick);
       return `<div class="sCard" data-scrsym="${esc(r.q.symbol)}"><div class="sTop"><b>${esc(r.q.symbol)}</b><span>${r.q.lp == null ? NF : r.q.lp.toFixed(2)} <small>${esc(r.exp || "")}</small></span>
           <i class="${tagCls}">${esc(a.signal)} · ${a.score}/${a.of}${r.isPick ? PK_BADGE : ""}</i></div><div class="sChips">${chips}</div>${lv}</div>`;
     };
@@ -1405,10 +1433,10 @@
     refresh() { if (relayMode()) { relayLoad(true); return; } if (state.tab === "scr") scan(SC.fno); else if (state.tab === "log") logUpdate(); else refresh(true); },
     bgScan,
     // for the backtest (js/fno-bt.js): the Screener's own rules, run at a past moment
-    _bt: { native, callT, yahoo, listOf, logLoad: () => logLoad(), prefilter, hvMedian, greeks, nCdf, tick, optLevels, niftyBias: b => niftyBias(b, MK.in), tenChecks: (b, nb, side) => tenChecks(b, nb, side, MK.in),
+    _bt: { native, callT, yahoo, listOf, logLoad: () => logLoad(), prefilter, hvMedian, optCost, greeks, nCdf, tick, optLevels, niftyBias: b => niftyBias(b, MK.in), tenChecks: (b, nb, side) => tenChecks(b, nb, side, MK.in),
       PICK, AG, RISK_FREE, PER: SCRS.fno.per, TOP: SCRS.fno.optTop, day: t => mDay(MK.in, t), hm: t => mSlot(MK.in, t), at: (t, f) => { clock = t * 1000; try { return f(); } finally { clock = 0; } },
       lots: async () => { try { await lotCsv(); } catch (e) {} return lotLoad().l; }, redraw: () => renderLog(), saved: () => relayQueue() },
-    _test: { btSaved, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, twoOf, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
+    _test: { optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, btSaved, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, twoOf, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
       indexTrend, pickChecks, scrChecks: (bars, nb, side) => tenChecks(bars, nb, side, MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); });

@@ -410,7 +410,7 @@
   // ---------- 📊 Study (24-Dec-2026): which calls earn after charges? ----------
   // Zerodha's option charges of Dec-2026: brokerage 20 an order, STT 0.15 % of the sale, NSE 0.03553 % both ways, SEBI 10 a crore,
   // stamp 0.003 % of the purchase, GST 18 % on brokerage + NSE + SEBI. The bid-ask gap is NOT in it (no source has its past).
-  const cost = (e, x, lot) => { const b = e * lot, v = Math.max(0, x) * lot, tx = (b + v) * 0.0003553, se = (b + v) * 1e-6; return 40 + tx + se + (40 + tx + se) * 0.18 + v * 0.0015 + b * 0.00003; };
+  const cost = F.optCost;      // js/fno.js: one formula for the Log, the summary and the backtests
   const FEAT = [["Time", x => x.h, ["11:00", "12:00", "13:00"]], ["CE / PE", x => x.y], ["Score", x => x.f.sc + "/10"], ["Nifty", x => x.f.nf == null ? null : x.f.nf ? "with the call" : "not with it"],
     ["RSI strength", x => x.f.rs == null ? null : x.y === "PE" ? r2(100 - x.f.rs) : x.f.rs, 3], ["Volume ×", x => x.f.rv, 3], ["Share's move today %", x => x.f.ch, 3], ["HV ÷ middle HV", x => x.f.hm, 3], ["IV ÷ HV", x => x.f.iv, 3],
     ["Theta % a day", x => x.f.th, 3], ["SL % of premium", x => r2((x.e - x.sl) / x.e * 100), 3], ["Premium of 1 lot ₹", x => Math.round(x.e * x.lot), 3], ["Days to expiry", x => dte(x.x, x.d), 3]];

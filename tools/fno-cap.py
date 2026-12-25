@@ -37,15 +37,16 @@ def main():
     for u in L:
         h = half(u); print(h, u)
         if h and h >= "2022-H1": F.setdefault(h, u)
-    want = [f"{y}-H{k}" for y in range(2022, 2027) for k in (1, 2)]; miss = [h for h in want if h not in F]
+    top = max(F); want = [h for h in (f"{y}-H{k}" for y in range(2022, int(top[:4]) + 1) for k in (1, 2)) if h <= top]; miss = [h for h in want if h not in F]
     if miss: sys.exit("NOT FOUND: " + ", ".join(miss))
     J = json.load(open("data/fno-lists.json"))["m"]; old = {}; [old.setdefault(b, []).append(a) for a, b in NOW.items()]; out = {}
     for h in want:
         A = read(get(F[h]), h); time.sleep(1); ms = [m for m in J if m[:4] == h[:4] and (int(m[5:]) <= 6) == (h[-1] == "1")]; S = sorted({s for m in ms for s in J[m]["s"]}); o, no = {}, []
+        if h == top: o.update(A); S = sorted(set(S) | set(J[max(J)]["s"]))      # shares that come into F&O later are known at once
         for s in S:
             k = next((A[q] for q in [s, NOW.get(s)] + old.get(s, []) + old.get(NOW.get(s), []) if q in A), None)
             if k: o[s] = k
             else: no.append(s)
-        out[h] = o; n = {k: sum(v == k for v in o.values()) for k in "LMS"}; print(h, "F&O shares", len(S), n, "NOT FOUND", no); print("   small:", sorted(s for s in o if o[s] == "S"))
+        out[h] = o; n = {k: sum(v == k for v in o.values()) for k in "LMS"}; print(h, "F&O shares", len(S), n, "NOT FOUND", no); no and h != top and sys.exit("shares without a cap")
     json.dump({"src": "AMFI, half-yearly lists", "h": out}, open("data/fno-cap.json", "w"), separators=(",", ":"))
 main()

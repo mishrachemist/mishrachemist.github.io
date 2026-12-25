@@ -7,6 +7,7 @@
  *  Moltrix Edge (F&O)       : ⭐ and ⭐⭐ F&O Screener option calls (BUY CE / PE) + T1 / T2 / SL / close updates
  *  Moltrix Orbit (Swing)    : stocks newly in the V5 PRO "V&T breakout screen" list with CAR Rating "Buy…" (alert only, no SL / target)
  *
+ *  25-Dec-2026: SL also in % of the premium; the day-end summary's net is after charges.
  *  23-Dec-2026 (evening): one exit for every call (e.bx) - "Book full at" one price (⭐ 1:2, ⭐⭐ 1:3), SL stays till then; no T1 message any more.
  *  23-Dec-2026: ⭐⭐ calls (⭐ shares without the low-volatility ones, T1 1:2, T2 1:3) beside the ⭐ calls; two day-end summaries.
  *  18-Dec-2026: Edge = ⭐ Pick F&O calls (shares + indices); after the market (about 15:45) it also gets a day-end
@@ -367,13 +368,15 @@ function n2(v) {   // 2 decimals with Indian commas (no Intl - not sure in every
   const last3 = i.slice(-3), rest = i.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
   return (neg ? "-" : "") + (rest ? rest + "," : "") + last3 + "." + d;
 }
+// 25-Dec-2026: how far the SL is below the premium, in % of the premium
+const slPct = e => e.entry > 0 && e.sl > 0 ? " (-" + ((e.entry - e.sl) / e.entry * 100).toFixed(1) + "%)" : "";
 const callTitle = e => "BUY " + e.sym + " " + e.strike + " " + e.type;
 // 23-Dec-2026: ag = ⭐ call, ag2 = ⭐⭐ call (the same option with T1 1:2, T2 1:3); two = the ⭐⭐ twin when one message covers both
 const stars = (e, two) => two ? "⭐ + ⭐⭐ " : e.ag2 ? "⭐⭐ " : "⭐ ";
 function newCallText(e, b, two) {
   const ic = b ? chartIcon(b, callChart(b, e)) : "", t = x => "T1: " + n2(x.t1) + " · T2: " + n2(x.t2);
   return "📋 " + stars(two || e) + "<b>" + esc(callTitle(e)) + "</b>" + ic + (e.exp ? " · exp " + esc(e.exp) : "") +
-    "\nPremium: " + n2(e.entry) + "\nSL: " + n2(e.sl) + (e.bx ? (two ? "\n🎯 ⭐ Book full at: <b>" + n2(e.t2) + "</b> (1:" + e.bx + ")\n🎯 ⭐⭐ Book full at: <b>" + n2(two.t2) + "</b> (1:" + two.bx + ")\nTake one of the two." : "\n🎯 Book full at: <b>" + n2(e.t2) + "</b> (1:" + e.bx + ")") + "\nSL stays there till then · else square-off 15:15" : two ? "\n⭐ " + t(e) + "\n⭐⭐ " + t(two) : "\n" + t(e)) +
+    "\nPremium: " + n2(e.entry) + "\nSL: " + n2(e.sl) + slPct(e) + (e.bx ? (two ? "\n🎯 ⭐ Book full at: <b>" + n2(e.t2) + "</b> (1:" + e.bx + ")\n🎯 ⭐⭐ Book full at: <b>" + n2(two.t2) + "</b> (1:" + two.bx + ")\nTake one of the two." : "\n🎯 Book full at: <b>" + n2(e.t2) + "</b> (1:" + e.bx + ")") + "\nSL stays there till then · else square-off 15:15" : two ? "\n⭐ " + t(e) + "\n⭐⭐ " + t(two) : "\n" + t(e)) +
     "\n🕒 " + hmOfUnix(e.t) + " IST" + FOOT;
 }
 // what each new status means; null = no message
@@ -384,7 +387,7 @@ function updateText(e, prev, b, two) {
   if (st === "ACTIVE · T1") return "🎯 " + head + " · T1 " + n2(e.t1) + " hit – book profit / move SL to entry (T2 " + n2(e.t2) + " next)";
   if (st === "T2") return "🎯🎯 " + head + " · T2 " + n2(e.t2) + " hit" + at + r;
   if (st === "T1") return "✅ " + head + " · closed after T1" + at + r;
-  if (st === "SL") return "❌ " + head + " · SL " + n2(e.sl) + " hit" + at + r;
+  if (st === "SL") return "❌ " + head + " · SL " + n2(e.sl) + slPct(e) + " hit" + at + r;
   if (st === "SQ OFF") return "⏹ " + head + " · squared off" + (e.lastP != null ? " at " + n2(e.lastP) : "") + r;
   if (st === "NOT WATCHED") return "ℹ️ " + head + " · premium not tracked after the call - closed without result";
   return null;
@@ -470,9 +473,9 @@ function sendSummaries(j) {
       const r = graphGet(SUM_URL(w));
       if (r.getResponseCode() !== 200) throw new Error("OneDrive HTTP " + r.getResponseCode());
       const blob = r.getBlob().setContentType("image/jpeg").setName(w + "_summary_" + today + ".jpg");
-      const pl = Number(s.pl), none2 = w === "fno" && S.fno2 && S.fno2.day === today && !(S.fno2.n > 0);
+      const net = s.net != null, pl = Number(net ? s.net : s.pl), none2 = w === "fno" && S.fno2 && S.fno2.day === today && !(S.fno2.n > 0);
       broadcastPhoto(b, blob, "📊 <b>" + esc(BOTS[b].name) + "</b> · " + nm + " · day-end summary · " + esc(today.split("-").reverse().join("-")) +
-        "\n" + s.n + " call(s) · net " + (pl > 0 ? "+" : "") + "₹" + n2(pl) + " on 1 lot each" + " · charges not included" + (none2 ? "\n⭐⭐: no call today" : "") + FOOT);
+        "\n" + s.n + " call(s) · net " + (pl > 0 ? "+" : "") + "₹" + n2(pl) + " on 1 lot each" + (net ? " · after charges" : " · charges not included") + (none2 ? "\n⭐⭐: no call today" : "") + FOOT);
       pSet("SUM_" + w, sk);
     } catch (e) { bad.push(nm + ": " + e.message); }
   });
