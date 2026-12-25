@@ -188,5 +188,5 @@
       <small>After charges. Not checked: bid–ask. Calls against the share's index are left out (${D.ag}). NOT FOUND: ${D.nf} calls without the index's candle.</small></div>`;
   }
   (async () => { await null; try { if (F.native()) { await window.mzFnoBt.ready; have = (await dbKeys("7p|")).length; if (have) F.redraw(); } } catch (e) {} })();
-  window.mzStar3 = { tile, page, six, reset: () => { D = null; }, _test: { halfTab, cutPick, cutBox, sixData, half, waitBuy, playFrom, limitFill, buys, live, report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
+  window.mzStar3 = { tile, page, six, reset: () => { D = null; }, _test: { traded, halfTab, cutPick, cutBox, sixData, half, waitBuy, playFrom, limitFill, buys, live, report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
 })();
