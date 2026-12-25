@@ -60,10 +60,24 @@
       let z = 0; for (const l of [2, 3]) { if (r >= l + d) z = l; else if (one && r >= l) z = Math.max(z, l - 1); } if (z > k) { k = z; sl = F.tick(e + z * R); if (C <= sl) return { p: sl, k, two, end: "SL" }; } }
     return { p: last, k, two, end: "15:15" };
   }
+  // ---- fewer SL hits? (25-Dec-2026, user) ----  be: at 1:1 the SL goes up to the buying price; min: a call that has not touched 1:1 in so many minutes is
+  // sold at the price then (the next traded minute when nobody traded). Everything else as now: SL looked at first, levels at the end of the minute, 1:4 books all.
+  const CUTS = [[0, 0], [1, 0], [0, 45], [0, 60], [1, 45], [1, 60]];
+  const cutName = ([be, t]) => !be && !t ? "Now" : [be ? "SL to buying price at 1:1" : "", t ? `Out after ${t} min` : ""].filter(Boolean).join(" + ");
+  function playCut(x, P, be, min) {
+    const e = x.e, R = e - x.sl, n = P.length / 3, m0 = X.PMIN - n + 1, q = v => v * e / 1000, tol = 5e-4 * e / R; let sl = x.sl, k = 0, last = e, one = false;
+    const out = () => k ? "UP" : sl > x.sl ? "BE" : "SL";
+    for (let m = 0; m < n && m0 + m < SQM; m++) { const h = P[m * 3]; if (!h) continue; const H = q(h), Lo = q(P[m * 3 + 1]), C = q(P[m * 3 + 2]), r = (H - e) / R + tol;
+      if (Lo <= sl + e * 5e-4) return { p: m > 0 && H < sl ? H : sl, k, end: out() }; last = C;
+      if (r >= 4) return { p: m > 0 && Lo > e + 4 * R ? Lo : e + 4 * R, k: 4, end: "UP" }; if (r >= 1) one = true;
+      const g = Math.floor(r); if (g >= 2 && g > k) { k = g; sl = F.tick(e + g * R); if (C <= sl) return { p: sl, k, end: "UP" }; } else if (be && one && !k && sl < e) { sl = e; if (C <= sl) return { p: sl, k, end: "BE" }; }
+      if (min && !one && m >= min - 1) return { p: C, k, end: "TIME" }; }
+    return { p: last, k, end: "15:15" };
+  }
   function buys(x, P) {
     const R = (x.e - x.sl) * x.lot, z = (b, g) => { const m = (g.p - b) * x.lot - X.cost(b, g.p, x.lot); return [x.d, m, m / R]; }, m = limitFill(x, P), b1 = P[2] ? P[2] * x.e / 1000 : x.e, bw = waitBuy(x, P);
     const g5 = bw == null ? null : playFrom(x, P, LIM + 1, bw, false);
-    return { w5: g5 ? z(bw, g5).concat(bw, g5.p) : null, tv: TRAILS.map(([d, one]) => { const g = playTrail(x, P, d, one); return z(x.e, g).concat(g.two ? 1 : 0, g.end, g.k); }), l1: z(b1, playFrom(x, P, 1, b1, false)), lm: m < 0 ? null : z(x.e, playFrom(x, P, m, x.e, true)) };
+    return { cu: CUTS.map(([be, t]) => { const g = playCut(x, P, be, t); return z(x.e, g).concat(g.end); }), w5: g5 ? z(bw, g5).concat(bw, g5.p) : null, tv: TRAILS.map(([d, one]) => { const g = playTrail(x, P, d, one); return z(x.e, g).concat(g.two ? 1 : 0, g.end, g.k); }), l1: z(b1, playFrom(x, P, 1, b1, false)), lm: m < 0 ? null : z(x.e, playFrom(x, P, m, x.e, true)) };
   }
   const mn = h => +h.slice(0, 2) * 60 + +h.slice(3, 5), dte = x => Math.round((Date.parse(x.x) - Date.parse(x.d)) / 864e5), f = k => x => x.f[k];
   // [key, name, value, cuts: a list = fixed limits, 0 = the values themselves, 3 = thirds of the 2022-24 calls]
@@ -137,6 +151,22 @@
       <div class="fSub">The ${U.length} calls that reached 1:2 · 2025-26</div><div class="fChainWrap"><table class="fChain lStat">${th(["SL hit at 1:2 or 1:3", "Fell below 1:2", "1:4", "R / call"])}<tbody>${TRAILS.map((t, i) => `<tr><td class="btN">${trailName(t)}</td>${pc(i, v => v[4] === "SL" && v[5] >= 2)}${pc(i, v => v[4] === "SL" ? v[5] < 2 : v[4] !== "T4" && v[5] < 2)}${pc(i, v => v[4] === "T4")}<td>${U.length ? (U.reduce((a, x) => a + x.tv[i][2], 0) / U.length).toFixed(2) : "-"}</td></tr>`).join("")}</tbody></table></div>
       <small>The same rule for 1:3; all booked at 1:4. "Fell below 1:2" = out on a lower SL, or at 15:15 before the SL was on 1:2.</small>`;
   }
+  // chosen on 2022-24 among the ways with fewer SL hits (the best R a call); good only when in 2025 and in 2026 the SL is hit less often and R a call is not lower
+  function cutPick(T) {
+    const A = CUTS.map((_, i) => PER.map(([, f]) => { const L = T.filter(x => f(x.d)).map(x => x.cu[i]), s = sum(L); s.sl = L.length ? L.filter(v => v[3] === "SL").length / L.length * 100 : 0; return s; })); let b = 0;
+    A.forEach((a, i) => { if (i && a[0].sl < A[0][0].sl && (!b || a[0].r > A[b][0].r)) b = i; }); const good = j => A[b][j].sl < A[0][j].sl && A[b][j].r >= A[0][j].r;
+    return { A, b, ok: !b ? "none" : !A[b][1].n || !A[b][2].n ? "few" : good(1) && good(2) ? "yes" : good(1) || good(2) ? "half" : "no" };
+  }
+  function cutBox(T) {
+    const Z = cutPick(T), N = T.filter(x => x.d >= TRAIN), c = v => `<td class="${cls(v)}">${inr(v)}</td>`, box = (h, f) => `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th>${h.map(x => `<th>${x}</th>`).join("")}</tr></thead><tbody>${CUTS.map((t, i) => `<tr><td class="btN" style="white-space:normal">${i && i === Z.b ? "▶ " : ""}${cutName(t)}</td>${f(i)}</tr>`).join("")}</tbody></table></div>`;
+    const V = { yes: "✅ Fewer SL hits and not less money, in 2025 and in 2026", half: "⚠️ Better in only one of the two years", no: "❌ Not better: the SL hits saved cost as much or more elsewhere", none: "❌ No way had fewer SL hits in 2022-24", few: "⚠️ Too few calls" }, end = (i, k) => `<td>${N.length ? Math.round(N.filter(x => x.cu[i][3] === k).length / N.length * 100) : 0} %</td>`;
+    return `<div class="fSub">Fewer SL hits? · SL hit, % of the ⭐⭐⭐ calls</div>${box(PER.map(p => p[0]), i => Z.A[i].map(z => `<td>${z.sl.toFixed(1)} %</td>`).join(""))}
+      <div class="fSub">… and ₹ / call after charges</div>${box(PER.map(p => p[0]), i => Z.A[i].map(z => c(z.m)).join(""))}
+      <div class="btR"><span>▶ Chosen on 2022-24</span><b>${Z.b ? cutName(CUTS[Z.b]) : "-"}</b></div><div class="${Z.ok === "yes" ? "fSub" : "fWarn"}">${V[Z.ok]}</div>
+      <div class="fSub">2025-26 · ${N.length} calls, 1 lot each</div>${box(["₹ total", "Biggest fall", "In profit"], i => { const r = report(N.map(x => Object.assign({}, x, { tr: x.cu[i] }))); return c(r.tot) + c(-r.dd) + `<td>${N.length ? Math.round(N.filter(x => x.cu[i][1] > 0).length / N.length * 100) : 0} %</td>`; })}
+      <div class="fSub">How they ended · 2025-26</div>${box(["SL", "Buying price", "Time", "15:15", "1:2 +"], i => ["SL", "BE", "TIME", "15:15", "UP"].map(k => end(i, k)).join(""))}
+      <small>Out after 45 / 60 min = 1:1 not touched till then, sold at the price of that minute. Buying price = out there, only the charges are lost. A test on old data that was used often: also a good result must first show itself live, without money. The live calls are not changed.</small>`;
+  }
   function backtest(o) {
     const T = o.L.filter(x => x.pt >= o.M.cut), Y = [...new Set(T.map(x => x.d.slice(0, 4)))].sort(), Mo = [...new Set(T.filter(x => x.d >= TRAIN).map(x => month(x.d)))].sort().reverse(), N = T.filter(x => x.d >= TRAIN), R = report(N), c = v => `<td class="${cls(v)}">${inr(v)}</td>`;
     const yr = Y.map(y => { const L = T.filter(x => x.d.slice(0, 4) === y), r = report(L), w = L.filter(x => x.tr[1] > 0).length; return `<tr><td>${y}</td><td>${r.n}</td><td>${Math.round(w / r.n * 100)} %</td><td>${Math.round(r.up)} %</td>${c(r.tot / r.n)}${c(r.tot)}</tr>`; }).join("");
@@ -197,6 +227,7 @@
     return hd + `${full ? "" : `<div class="fWarn">⏳ ${D.parts}/${X.parts5().length} parts</div>${K.barD(true)}`}<div class="fSub">1:2 → SL 1:2 · 1:3 → SL 1:3 · all booked at 1:4</div>${tab(rows("tr"))}<div class="${judge(D) === "yes" ? "fSub" : "fWarn"}">${V[judge(D)]}</div>
       <div class="btR"><span>Calls a day in 2026 · ⭐⭐⭐ of all</span><b>${nd ? (n6 / nd).toFixed(1) + " of " + (L6.length / nd).toFixed(1) : "-"}</b></div>
       ${D.L.some(x => x.g) ? `<div class="fSub">Only the calls found later · never used for the rule</div>${tab(PER.concat([["All", () => true]]).flatMap(([n, f]) => [[n + " · ⭐⭐⭐", sum(D.L.filter(x => x.g && f(x.d) && x.pt >= M.cut).map(x => x.tr))], [n + " · the others", sum(D.L.filter(x => x.g && f(x.d) && x.pt < M.cut).map(x => x.tr))]]))}` : ""}
+      ${cutBox(D.L.filter(x => x.pt >= M.cut))}
       ${buyBox(D.L.filter(x => x.pt >= M.cut), tab, sum)}
       ${trailBox(D.L.filter(x => x.pt >= M.cut), sum)}
       ${backtest(D)}
@@ -209,5 +240,5 @@
       <small>After charges. Not checked: bid–ask. Calls against the share's index are left out (${D.ag}). NOT FOUND: ${D.nf} calls without the index's candle.</small></div>`;
   }
   (async () => { await null; try { if (F.native()) { await window.mzFnoBt.ready; have = (await dbKeys("7p|")).length; if (have) F.redraw(); } } catch (e) {} })();
-  window.mzStar3 = { tile, page, six, reset: () => { D = null; }, _test: { sixData, half, waitBuy, playTrail, TRAILS, trailPick, playFrom, limitFill, buys, live, funnel, funnelBox, report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
+  window.mzStar3 = { tile, page, six, reset: () => { D = null; }, _test: { CUTS, playCut, cutPick, cutBox, sixData, half, waitBuy, playTrail, TRAILS, trailPick, playFrom, limitFill, buys, live, funnel, funnelBox, report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
 })();
