@@ -20,15 +20,17 @@ def read(b, tag):
     ws = openpyxl.load_workbook(io.BytesIO(b), read_only=True, data_only=True).worksheets[0]; R = [list(r) for r in ws.iter_rows(values_only=True)]
     h = next(i for i, r in enumerate(R[:12]) if any("NSE" in str(c or "").upper() and "SYMBOL" in str(c or "").upper() for c in r)); H = [re.sub(r"\s+", " ", str(c or "")).strip() for c in R[h]]
     iS = next(i for i, c in enumerate(H) if "NSE" in c.upper() and "SYMBOL" in c.upper()); iC = [i for i, c in enumerate(H) if "CATEG" in c.upper()]; print(tag, "header:", H)
-    iC = iC[-1]; out, cnt = {}, {}; rank = 0
+    iB = next(i for i, c in enumerate(H) if c.upper().startswith("BSE SYMBOL")); iC = iC[-1]; out, bse, cnt = {}, {}, {}; rank = 0
     for r in R[h + 1:]:
         c = str(r[iC] or "").strip().lower() if len(r) > iC else ""; k = "L" if c.startswith("large") else "M" if c.startswith("mid") else "S" if c.startswith("small") else None
         if not k: continue
         rank += 1; cnt[k] = cnt.get(k, 0) + 1; s = str(r[iS] or "").strip().upper()
         if s and s != "-": out.setdefault(s, k)
+        elif r[iB]: bse.setdefault(str(r[iB]).strip().upper(), k)      # only the BSE name is given (Nestle, Abbott, MCX in some lists)
         if (k == "L") != (rank <= cnt.get("L", 0)): sys.exit(tag + ": the list is not in order")
     print(tag, cnt, "symbols", len(out)); 
     if not (98 <= cnt.get("L", 0) <= 103 and 145 <= cnt.get("M", 0) <= 155 and cnt.get("S", 0) > 1500): sys.exit(tag + ": numbers of large / mid caps are wrong")
+    for q in bse: out.setdefault(q, bse[q])
     return out
 def main():
     t = get("https://www.amfiindia.com/otherdata/categorisation-of-stocks").decode("utf-8", "replace"); L = sorted(set(re.findall(r'https://[^"\'\s\\]*\.xlsx', t))); F = {}
