@@ -389,7 +389,9 @@ function csDraw(d, keepRange) {
   if (I.bb && N > I.bbP) { const mid = csSmaA(C, I.bbP), sd = csStd(C, I.bbP, mid);
     line(M.chart, mid.map((x, i) => x === null ? null : x + I.bbK * sd[i]), "bbU", 0, "BB up"); line(M.chart, mid, "bbM", 0, "BB mid"); line(M.chart, mid.map((x, i) => x === null ? null : x - I.bbK * sd[i]), "bbU", 0, "BB low");
     legend.push(`BB ${I.bbP},${I.bbK}`); chips.push(["bb", `BB ${I.bbP},${I.bbK}`, ["bbU", "bbM"]]); }
-  if (I.st && N > I.stP) { const s = csSuper(H, L, C, I.stP, I.stK); line(M.chart, s.up, "stU", 0, "ST"); line(M.chart, s.dn, "stD", 0, "ST"); legend.push(`Supertrend ${I.stP},${I.stK}`); chips.push(["st", `Supertrend ${I.stP},${I.stK}`, ["stU", "stD"]]); }
+  if (I.st && N > I.stP) { const s = csSuper(H, L, C, I.stP, I.stK); /* one line that changes colour with the trend: both series run along the whole line, each is see-through where the other trend is on (a gap in a line would be joined by the chart library) */
+    const al = s.up.map((v, i) => v === null ? s.dn[i] : v); [["stU", s.up], ["stD", s.dn]].forEach(([sk, own]) => { const on = own[N - 1] !== null, q = line(M.chart, al, sk, 0, on ? "ST" : ""), c = csSt(sk)[0];
+      q.setData(al.map((v, i) => v === null ? { time: T[i] } : { time: T[i], value: v, color: own[i] !== null ? c : "rgba(0,0,0,0)" })); if (!on) q.applyOptions({ lastValueVisible: false }); }); legend.push(`Supertrend ${I.stP},${I.stK}`); chips.push(["st", `Supertrend ${I.stP},${I.stK}`, ["stU", "stD"]]); }
   let yNote = "";
   if (I.yhi) { const ms = keys.map(i => d.t[i]), dy = intra ? csDaily(d) : null;
     const y = !intra ? csYHi(ms, H, d.tf === "1d" ? 365 : 363) : dy && !dy.err ? csYHiIntra(dy, ms, H, off) : null, v = y ? y[N - 1] : null;
