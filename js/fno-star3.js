@@ -46,6 +46,8 @@
     const M = { g }, z = L.filter(x => x.d >= TRAIN).map(x => points(M, x)).sort((a, b) => a - b), n = z.length; let best = null;
     [...new Set(z)].forEach(c => { const w = Math.abs(z.filter(q => q >= c).length / n - 0.5); if (!best || w < best[1]) best = [c, w]; }); M.cut = best ? best[0] : 0; return M;
   }
+  // 25-Dec-2026: the rule is fixed now - the page plays the live one (js/fno.js, S3; made with learn() on the calls saved then) and does not make a new one
+  const live = () => ({ cut: F.s3.cut, g: FEAT.map(([k]) => { const [c, p, v] = F.s3.g[k]; return v ? { k, v: c, p } : { k, c, p }; }) });
   const ruleText = M => `S3 ${M.cut} ` + M.g.map(g => `${g.k}:${(g.v || g.c).join("/")}=${g.p.join("/")}`).join(" ");
   function sum(L) {      // L = [day, ₹, R]; t = days as the unit
     const n = L.length; if (!n) return { n: 0, m: 0, r: 0, t: 0, w: 0 }; let m = 0, r = 0, w = 0; const D = new Map(); L.forEach(([d, a, b]) => { m += a; r += b; if (a > 0) w++; const g = D.get(d) || [0, 0]; g[0]++; g[1] += b; D.set(d, g); });
@@ -68,7 +70,7 @@
   function add(R, W, bias, j, o) {
     funnel(R, W, o); o.days.push(...R.days); R.rows.forEach((x, i) => { const P = W.prem[i]; if (!x.f || !x.a || !x.a[0] || !P || !(x.lot > 0) || !(x.e > x.sl)) return;
       const T = Date.parse(`${x.d}T${x.h}:00+05:30`) / 1000, z = j.ix[j.s[x.s] == null ? j.ix.length - 1 : j.s[x.s]], v = bias(z.id, x.d, T); if (v == null) { o.nf++; return; } const rel = v * (x.y === "PE" ? -1 : 1); if (rel < 0) { o.ag++; return; }
-      const c = { d: x.d, h: x.h, s: x.s, y: x.y, x: x.x, e: x.e, sl: x.sl, f: x.f, rel: rel > 0 ? 1 : 0 }; [["now", false], ["tr", true]].forEach(([k, t]) => { const g = play(t, x, P), m = (g.p - x.e) * x.lot - X.cost(x.e, g.p, x.lot); c[k] = [x.d, m, m / ((x.e - x.sl) * x.lot), g.k]; if (t) Object.assign(c, { out: g.p, lot: x.lot }); }); o.L.push(c); });
+      const c = { d: x.d, h: x.h, s: x.s, y: x.y, x: x.x, e: x.e, sl: x.sl, f: x.f, rel: rel > 0 ? 1 : 0, g: x.g ? 1 : 0 }; [["now", false], ["tr", true]].forEach(([k, t]) => { const g = play(t, x, P), m = (g.p - x.e) * x.lot - X.cost(x.e, g.p, x.lot); c[k] = [x.d, m, m / ((x.e - x.sl) * x.lot), g.k]; if (t) Object.assign(c, { out: g.p, lot: x.lot }); }); o.L.push(c); });
   }
   // ---- the backtest of the ⭐⭐⭐ calls (25-Dec-2026, user), 1 lot each, after charges ----
   const month = d => d.slice(0, 7), MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -97,7 +99,7 @@
     await window.mzFnoBt.ready; const j = await list(), I = {}, o = fresh(); for (const k of await dbKeys("ix|")) I[k.slice(3)] = await dbGet(k); o.ix = j.ix.filter(x => I[x.id]).length; if (o.ix < j.ix.length) throw new Error("The index candles are not on this phone");
     const sess = [...new Set(Array.from(I[ND].t, t => day(t)))], bias = maker(I, sess);
     for (const k of await dbKeys("7p|")) { const W = await dbGet(k), R = await dbGet("7r|" + k.slice(3)); if (!W || !R || W.prem.length !== R.rows.length) continue; add(R, W, bias, j, o); o.parts++; await new Promise(r => setTimeout(r, 0)); }
-    if (o.L.filter(x => x.d < TRAIN).length < 500) throw new Error("Not enough calls of 2022-24"); o.M = learn(o.L); o.L.forEach(x => { x.pt = points(o.M, x); }); return o;
+    if (o.L.filter(x => x.d < TRAIN).length < 500) throw new Error("Not enough calls of 2022-24"); o.M = live(); o.L.forEach(x => { x.pt = points(o.M, x); }); return o;
   }
   function judge(o) {      // the best half against the other half, 2025 and 2026 each and together, with the trailing SL
     const h = (f, b) => sum(o.L.filter(x => f(x.d) && (x.pt >= o.M.cut) === b).map(x => x.tr)), a5 = h(PER[1][1], true), b5 = h(PER[1][1], false), a6 = h(PER[2][1], true), b6 = h(PER[2][1], false), a = h(d => d >= TRAIN, true), better = a5.r > b5.r && a6.r > b6.r;
@@ -116,6 +118,7 @@
     const lab = (g, i, j) => { const k = g.k; if (g.v) return k === "nf" || k === "ix" ? (g.v[j] ? "yes" : "no") : String(g.v[j]); const c = k === "tm" ? g.c.map(h => h + ":00") : g.c; return j === 0 ? "< " + c[0] : j === c.length ? "≥ " + c[j - 1] : c[j - 1] + " – " + c[j]; };
     return hd + `${full ? "" : `<div class="fWarn">⏳ ${D.parts}/${X.parts5().length} parts</div>`}<div class="fSub">1:2 → SL 1:2 · 1:3 → SL 1:3 · all booked at 1:4</div>${tab(rows("tr"))}<div class="${judge(D) === "yes" ? "fSub" : "fWarn"}">${V[judge(D)]}</div>
       <div class="btR"><span>Calls a day in 2026 · ⭐⭐⭐ of all</span><b>${nd ? (n6 / nd).toFixed(1) + " of " + (L6.length / nd).toFixed(1) : "-"}</b></div>
+      ${D.L.some(x => x.g) ? `<div class="fSub">Only the calls found later · never used for the rule</div>${tab(PER.concat([["All", () => true]]).flatMap(([n, f]) => [[n + " · ⭐⭐⭐", sum(D.L.filter(x => x.g && f(x.d) && x.pt >= M.cut).map(x => x.tr))], [n + " · the others", sum(D.L.filter(x => x.g && f(x.d) && x.pt < M.cut).map(x => x.tr))]]))}` : ""}
       ${backtest(D)}
       <div class="fSub">SL stays, book at 1:2</div>${tab(rows("now"))}
       <div class="fSub">How the ⭐⭐⭐ calls ended · 2025-26</div>${ends.map(([n, f]) => { const c = T3.filter(f).length; return `<div class="btR"><span>${n}</span><b>${c} · ${T3.length ? (c / T3.length * 100).toFixed(1) : 0} %</b></div>`; }).join("")}
@@ -126,5 +129,5 @@
       <small>After charges. Not checked: bid–ask. Calls against the share's index are left out (${D.ag}). NOT FOUND: ${D.nf} calls without the index's candle.</small></div>`;
   }
   (async () => { await null; try { if (F.native()) { await window.mzFnoBt.ready; have = (await dbKeys("7p|")).length; if (have) F.redraw(); } } catch (e) {} })();
-  window.mzStar3 = { tile, page, _test: { funnel, funnelBox, report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
+  window.mzStar3 = { tile, page, reset: () => { D = null; }, _test: { live, funnel, funnelBox, report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
 })();
