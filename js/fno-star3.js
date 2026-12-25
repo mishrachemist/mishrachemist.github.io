@@ -60,24 +60,23 @@
       let z = 0; for (const l of [2, 3]) { if (r >= l + d) z = l; else if (one && r >= l) z = Math.max(z, l - 1); } if (z > k) { k = z; sl = F.tick(e + z * R); if (C <= sl) return { p: sl, k, two, end: "SL" }; } }
     return { p: last, k, two, end: "15:15" };
   }
-  // ---- fewer SL hits? (25-Dec-2026, user) ----  be: at 1:1 the SL goes up to the buying price; min: a call that has not touched 1:1 in so many minutes is
-  // sold at the price then (the next traded minute when nobody traded). Everything else as now: SL looked at first, levels at the end of the minute, 1:4 books all.
-  const CUTS = [[0, 0], [1, 0], [0, 45], [0, 60], [1, 45], [1, 60]];
-  const cutName = ([be, t]) => !be && !t ? "Now" : [be ? "SL to buying price at 1:1" : "", t ? `Out after ${t} min` : ""].filter(Boolean).join(" + ");
-  function playCut(x, P, be, min) {
-    const e = x.e, R = e - x.sl, n = P.length / 3, m0 = X.PMIN - n + 1, q = v => v * e / 1000, tol = 5e-4 * e / R; let sl = x.sl, k = 0, last = e, one = false;
-    const out = () => k ? "UP" : sl > x.sl ? "BE" : "SL";
+  // ---- fewer SL hits? (25-Dec-2026, user) ----  be: at 1:1 the SL goes up to the buying price (1) or to 1:1 itself (2). Selling a call that
+  // does not move after 45 / 60 minutes was tried too and taken out again (same day, user: less money). Everything else as now: SL looked at first, levels at the end of the minute, 1:4 books all.
+  const CUTS = [0, 1, 2];
+  const cutName = be => be === 2 ? "At 1:1, SL to 1:1" : be ? "At 1:1, SL to buying price" : "Now";
+  function playCut(x, P, be) {
+    const e = x.e, R = e - x.sl, n = P.length / 3, m0 = X.PMIN - n + 1, q = v => v * e / 1000, tol = 5e-4 * e / R; let sl = x.sl, k = 0, last = e, one = false; const s1 = be === 2 ? F.tick(e + R) : e, E1 = be === 2 ? "ONE" : "BE";
+    const out = () => k ? "UP" : sl > x.sl ? E1 : "SL";
     for (let m = 0; m < n && m0 + m < SQM; m++) { const h = P[m * 3]; if (!h) continue; const H = q(h), Lo = q(P[m * 3 + 1]), C = q(P[m * 3 + 2]), r = (H - e) / R + tol;
       if (Lo <= sl + e * 5e-4) return { p: m > 0 && H < sl ? H : sl, k, end: out() }; last = C;
       if (r >= 4) return { p: m > 0 && Lo > e + 4 * R ? Lo : e + 4 * R, k: 4, end: "UP" }; if (r >= 1) one = true;
-      const g = Math.floor(r); if (g >= 2 && g > k) { k = g; sl = F.tick(e + g * R); if (C <= sl) return { p: sl, k, end: "UP" }; } else if (be && one && !k && sl < e) { sl = e; if (C <= sl) return { p: sl, k, end: "BE" }; }
-      if (min && !one && m >= min - 1) return { p: C, k, end: "TIME" }; }
+      const g = Math.floor(r); if (g >= 2 && g > k) { k = g; sl = F.tick(e + g * R); if (C <= sl) return { p: sl, k, end: "UP" }; } else if (be && one && !k && sl < s1) { sl = s1; if (C <= sl) return { p: sl, k, end: E1 }; }}
     return { p: last, k, end: "15:15" };
   }
   function buys(x, P) {
     const R = (x.e - x.sl) * x.lot, z = (b, g) => { const m = (g.p - b) * x.lot - X.cost(b, g.p, x.lot); return [x.d, m, m / R]; }, m = limitFill(x, P), b1 = P[2] ? P[2] * x.e / 1000 : x.e, bw = waitBuy(x, P);
     const g5 = bw == null ? null : playFrom(x, P, LIM + 1, bw, false);
-    return { cu: CUTS.map(([be, t]) => { const g = playCut(x, P, be, t); return z(x.e, g).concat(g.end); }), w5: g5 ? z(bw, g5).concat(bw, g5.p) : null, tv: TRAILS.map(([d, one]) => { const g = playTrail(x, P, d, one); return z(x.e, g).concat(g.two ? 1 : 0, g.end, g.k); }), l1: z(b1, playFrom(x, P, 1, b1, false)), lm: m < 0 ? null : z(x.e, playFrom(x, P, m, x.e, true)) };
+    return { cu: CUTS.map(be => { const g = playCut(x, P, be); return z(x.e, g).concat(g.end); }), w5: g5 ? z(bw, g5).concat(bw, g5.p) : null, tv: TRAILS.map(([d, one]) => { const g = playTrail(x, P, d, one); return z(x.e, g).concat(g.two ? 1 : 0, g.end, g.k); }), l1: z(b1, playFrom(x, P, 1, b1, false)), lm: m < 0 ? null : z(x.e, playFrom(x, P, m, x.e, true)) };
   }
   const mn = h => +h.slice(0, 2) * 60 + +h.slice(3, 5), dte = x => Math.round((Date.parse(x.x) - Date.parse(x.d)) / 864e5), f = k => x => x.f[k];
   // [key, name, value, cuts: a list = fixed limits, 0 = the values themselves, 3 = thirds of the 2022-24 calls]
@@ -159,13 +158,13 @@
   }
   function cutBox(T) {
     const Z = cutPick(T), N = T.filter(x => x.d >= TRAIN), c = v => `<td class="${cls(v)}">${inr(v)}</td>`, box = (h, f) => `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th>${h.map(x => `<th>${x}</th>`).join("")}</tr></thead><tbody>${CUTS.map((t, i) => `<tr><td class="btN" style="white-space:normal">${i && i === Z.b ? "▶ " : ""}${cutName(t)}</td>${f(i)}</tr>`).join("")}</tbody></table></div>`;
-    const V = { yes: "✅ Fewer SL hits and not less money, in 2025 and in 2026", half: "⚠️ Better in only one of the two years", no: "❌ Not better: the SL hits saved cost as much or more elsewhere", none: "❌ No way had fewer SL hits in 2022-24", few: "⚠️ Too few calls" }, end = (i, k) => `<td>${N.length ? Math.round(N.filter(x => x.cu[i][3] === k).length / N.length * 100) : 0} %</td>`;
+    const V = { yes: "✅ Fewer SL hits and not less money, in 2025 and in 2026", half: "⚠️ Better in only one of the two years", no: "❌ Not better: the SL hits saved cost as much or more elsewhere", none: "❌ No way had fewer SL hits in 2022-24", few: "⚠️ Too few calls" }, end = (i, k) => `<td>${N.length ? Math.round(N.filter(x => x.cu[i][3] === k || k === "BE" && x.cu[i][3] === "ONE").length / N.length * 100) : 0} %</td>`;
     return `<div class="fSub">Fewer SL hits? · SL hit, % of the ⭐⭐⭐ calls</div>${box(PER.map(p => p[0]), i => Z.A[i].map(z => `<td>${z.sl.toFixed(1)} %</td>`).join(""))}
       <div class="fSub">… and ₹ / call after charges</div>${box(PER.map(p => p[0]), i => Z.A[i].map(z => c(z.m)).join(""))}
       <div class="btR"><span>▶ Chosen on 2022-24</span><b>${Z.b ? cutName(CUTS[Z.b]) : "-"}</b></div><div class="${Z.ok === "yes" ? "fSub" : "fWarn"}">${V[Z.ok]}</div>
       <div class="fSub">2025-26 · ${N.length} calls, 1 lot each</div>${box(["₹ total", "Biggest fall", "In profit"], i => { const r = report(N.map(x => Object.assign({}, x, { tr: x.cu[i] }))); return c(r.tot) + c(-r.dd) + `<td>${N.length ? Math.round(N.filter(x => x.cu[i][1] > 0).length / N.length * 100) : 0} %</td>`; })}
-      <div class="fSub">How they ended · 2025-26</div>${box(["SL", "Buying price", "Time", "15:15", "1:2 +"], i => ["SL", "BE", "TIME", "15:15", "UP"].map(k => end(i, k)).join(""))}
-      <small>Out after 45 / 60 min = 1:1 not touched till then, sold at the price of that minute. Buying price = out there, only the charges are lost. A test on old data that was used often: also a good result must first show itself live, without money. The live calls are not changed.</small>`;
+      <div class="fSub">How they ended · 2025-26</div>${box(["SL", "Raised SL", "15:15", "1:2 +"], i => ["SL", "BE", "15:15", "UP"].map(k => end(i, k)).join(""))}
+      <small>Raised SL = out at the buying price (only the charges are lost), or at 1:1 in the last row. A test on old data that was used often: also a good result must first show itself live, without money. The live calls are not changed.</small>`;
   }
   function backtest(o) {
     const T = o.L.filter(x => x.pt >= o.M.cut), Y = [...new Set(T.map(x => x.d.slice(0, 4)))].sort(), Mo = [...new Set(T.filter(x => x.d >= TRAIN).map(x => month(x.d)))].sort().reverse(), N = T.filter(x => x.d >= TRAIN), R = report(N), c = v => `<td class="${cls(v)}">${inr(v)}</td>`;
