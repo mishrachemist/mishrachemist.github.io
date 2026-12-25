@@ -698,7 +698,7 @@
     if (X.busy || !native()) return;
     X.busy = true; renderLog();
     try { await logRefreshOptions(); logCloseOptions(); } finally { X.busy = false; renderLog(); relayQueue(); }
-    if (istHM() >= SUM.AT) eodSummary().then(m => { if (m) return relayPush().then(botPing); }).catch(e => mzErrAdd("Day-end summary", String(e && e.message || e)));   // + ping: summary to the bots at once
+    if (istHM() >= SUM.AT) sumRun(1).catch(e => mzErrAdd("Day-end summary", String(e && e.message || e)));   // + ping: summary to the bots at once
   }
   // ---------- 25-Dec-2026 (user): the result after charges on 1 lot, and by large / mid / small cap ----------
   // how far the SL is below the premium, in % of the premium
@@ -864,7 +864,7 @@
   // T1 / T2 and the result from the Log. 1 lot, amount (price × lot, full value - not margin) and profit / loss on 1 lot. From the call's result in the Log
   // (T2 / T1 / SL level, square-off price) - from 25-Dec-2026 the P / L is after all charges (total before charges below it), with the day by cap and the SL also in %. Drawn as a JPG on the phone, saved in the
   // OneDrive app folder (callsum_fno.jpg); the Moltrix Calls script sends it to the bot. Once a day.
-  const SUM = { AT: "15:40", KEY: "callSumDone", META: "callSumMeta" };
+  const SUM = { AT: "15:40", KEY: "callSumDone", META: "callSumMeta", WAIT: [20000, 60000] };
   // 23-Dec-2026: two summaries - ⭐ calls (callsum_fno.jpg) and ⭐⭐ calls (callsum_fno2.jpg)
   // 25-Dec-2026: two = 3: the ⭐⭐⭐ calls (callsum_fno3.jpg)
   const inSum = (e, two) => two === 4 ? hsOn(e) : two === 3 ? !!e.ts : two ? !!e.ds : !!e.pk && !e.ds;
@@ -879,12 +879,15 @@
     });
   }
   const inr = v => v == null || !isFinite(v) ? NF : (+v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  // 18-Dec-2026: the full Moltrix logo (icon + wordmark + Durgesh lying on it) in the header - img/moltrix-logo-full-white.svg
+  // 18-Dec-2026: the full Moltrix logo (icon + wordmark + Durgesh lying on it) in the header - img/moltrix-logo-full-white.png (made from the .svg)
   // (index.html's mzLogoSym as a file, since an <img> / canvas cannot use the page's SVG symbols; the background scan page has none)
-  const LOGO_SVG = "img/moltrix-logo-full-white.svg";
-  const loadImg = src => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+  // 25-Dec-2026: read as a file (PNG made from that SVG), not with an <img>: the app's background page does not load pictures, an <img> there never answers -
+  // so the 15:45 summary never got finished and was only made when Moltrix was opened. Without the file (or after 8 seconds) the summary goes without the logo.
+  const LOGO_FILE = "img/moltrix-logo-full-white.png";
+  const loadImg = src => Promise.race([
+    fetch(src).then(r => r.ok ? r.blob() : null).then(b => b ? createImageBitmap(b) : null).catch(() => null), new Promise(res => setTimeout(() => res(null), 8000))]);
   async function sumJpg(day, rows, two) {
-    const logo = await loadImg(new URL(LOGO_SVG, location.href).href);
+    const logo = await loadImg(new URL(LOGO_FILE, location.href).href);
     const W = 1080, PAD = 28, RH = 84, TOP = 300, FOOT = 392, H = TOP + 56 + RH * rows.length + FOOT;
     const c = document.createElement("canvas"); c.width = W; c.height = H;
     const g = c.getContext("2d"), F = "Roboto, 'Noto Sans', Arial, sans-serif";
@@ -982,6 +985,30 @@
       return meta;
     } catch (e) { sumNote("⚠️ " + String(e && e.message || e)); throw e; }
     finally { sumBusy = false; }
+  }
+  // 25-Dec-2026: make + send. "Done today" is kept only when it has really been sent (it was set before the sending: a failed sending was never tried again).
+  // tries: again after 20 s and 60 s. The app and its background page do not make it at the same time (LOCK, 3 minutes).
+  async function sumRun(tries) {
+    const LOCK = "callSumLock", t = () => { try { return +localStorage.getItem(LOCK) || 0; } catch (e) { return 0; } };
+    if (Date.now() - t() < 180000) return null;
+    for (let i = 0; ; i++) {
+      try { localStorage.setItem(LOCK, String(Date.now())); } catch (e) {}
+      try { const m = await eodSummary(); if (m) { await relayPush(); await botPing().catch(() => {}); } try { localStorage.removeItem(LOCK); } catch (e) {} return m; }
+      catch (e) {
+        try { localStorage.removeItem(SUM.KEY); localStorage.removeItem(LOCK); } catch (x) {}
+        sumNote("⚠️ not sent: " + String(e && e.message || e));
+        if (i + 1 >= (tries || 1)) throw e;
+        await new Promise(r => setTimeout(r, SUM.WAIT[i] || 60000));
+      }
+    }
+  }
+  // Moltrix opened (or shown again) after 15:40 and today's summary not sent yet: it is made then, also without opening the Log
+  let sumTry = 0;
+  function sumOnOpen() {
+    if (!native() || document.visibilityState !== "visible" || istHM() < SUM.AT || Date.now() - sumTry < 300000) return;
+    const d = istDate(); let done = ""; try { done = localStorage.getItem(SUM.KEY) || ""; } catch (e) {}
+    if (done === d || !(sumRows(d, 3).length || sumRows(d, 4).length)) return;
+    sumTry = Date.now(); sumRun(1).then(m => { if (m) renderLog(); }).catch(e => mzErrAdd("Day-end summary", String(e && e.message || e)));
   }
   async function sumSendNow() {   // the "📊 Send now" button: make it again and ping the bots
     try { const m = await eodSummary(true); if (m) { await relayPush(); await botPing().catch(() => {}); } }
@@ -1406,7 +1433,7 @@
     const hm = istHM();
     // 18-Dec-2026: the 15:45 wake-up (Android app) makes the day-end summary JPG for Moltrix Edge
     if (hm >= SUM.AT) {
-      try { const m = await eodSummary(); if (!m) return { skip: "after the market" }; await relayPush(); await botPing().catch(() => {}); return { skip: "day-end summary: ⭐⭐⭐ " + m.fno3.n + " · ⭐⭐⭐½ " + m.fno4.n + " call(s)" }; }
+      try { const m = await sumRun(3); if (!m) return { skip: "after the market" }; return { skip: "day-end summary: ⭐⭐⭐ " + m.fno3.n + " · ⭐⭐⭐½ " + m.fno4.n + " call(s)" }; }
       catch (e) { mzErrAdd("Day-end summary", String(e && e.message || e)); return { err: "day-end summary: " + String(e && e.message || e) }; }
     }
     if (!marketOpen() || hm < SCR_CFG.WINDOW[0] || hm > SCR_CFG.WINDOW[1]) return { skip: "outside " + SCR_CFG.WINDOW.join("–") };
@@ -1531,8 +1558,9 @@
     _bt: { half: HS_ICON, hsOn, netOf, isDone, s3: { points: x => s3Points(x), cut: S3.cut, g: S3.g }, native, callT, yahoo, listOf, logLoad: () => logLoad(), prefilter, hvMedian, optCost, greeks, nCdf, tick, optLevels, niftyBias: b => niftyBias(b, MK.in), tenChecks: (b, nb, side) => tenChecks(b, nb, side, MK.in),
       PICK, AG, RISK_FREE, PER: SCRS.fno.per, TOP: SCRS.fno.optTop, day: t => mDay(MK.in, t), hm: t => mSlot(MK.in, t), at: (t, f) => { clock = t * 1000; try { return f(); } finally { clock = 0; } },
       lots: async () => { try { await lotCsv(); } catch (e) {} return lotLoad().l; }, redraw: () => renderLog(), saved: () => relayQueue() },
-    _test: { quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, btSaved, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
+    _test: { sumRun, sumOnOpen, loadImg, SUM, quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, btSaved, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
       indexTrend, pickChecks, scrChecks: (bars, nb, side) => tenChecks(bars, nb, side, MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); sumOnOpen(); });
+  if (!/scr-bg/.test(location.pathname)) setTimeout(sumOnOpen, 15000);
 })();
