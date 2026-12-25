@@ -45,7 +45,9 @@
       if (!window.mzFno || !window.mzFno.bgWatch) { back({ left: 0, err: "code did not load" }); return; }
       window.mzFno.bgWatch().then(back, function (e) { back({ left: 1, err: String((e && e.message) || e) }); });
     };
-    new Promise(function (res) { o.onload = o.onerror = res; document.body.appendChild(o); }).then(run);
+    new Promise(function (res) { o.onload = o.onerror = res; document.body.appendChild(o); }).then(function () {      // 25-Dec-2026: the paper robot follows the INDEX calls (js/fno-paper.js); without it the scan still runs
+      return new Promise(function (res) { var p = document.createElement("script"); p.src = "js/fno-paper.js?t=" + Date.now(); p.onload = p.onerror = res; document.body.appendChild(p); });
+    }).then(run);
   };
   s.onerror = function () { done({ err: "screener code did not load" }); };
   document.body.appendChild(s);
