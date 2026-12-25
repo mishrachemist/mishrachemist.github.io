@@ -55,7 +55,29 @@
   function add(R, W, bias, j, o) {
     o.days.push(...R.days); R.rows.forEach((x, i) => { const P = W.prem[i]; if (!x.f || !x.a || !x.a[0] || !P || !(x.lot > 0) || !(x.e > x.sl)) return;
       const T = Date.parse(`${x.d}T${x.h}:00+05:30`) / 1000, z = j.ix[j.s[x.s] == null ? j.ix.length - 1 : j.s[x.s]], v = bias(z.id, x.d, T); if (v == null) { o.nf++; return; } const rel = v * (x.y === "PE" ? -1 : 1); if (rel < 0) { o.ag++; return; }
-      const c = { d: x.d, h: x.h, s: x.s, y: x.y, x: x.x, e: x.e, sl: x.sl, f: x.f, rel: rel > 0 ? 1 : 0 }; [["now", false], ["tr", true]].forEach(([k, t]) => { const g = play(t, x, P), m = (g.p - x.e) * x.lot - X.cost(x.e, g.p, x.lot); c[k] = [x.d, m, m / ((x.e - x.sl) * x.lot), g.k]; }); o.L.push(c); });
+      const c = { d: x.d, h: x.h, s: x.s, y: x.y, x: x.x, e: x.e, sl: x.sl, f: x.f, rel: rel > 0 ? 1 : 0 }; [["now", false], ["tr", true]].forEach(([k, t]) => { const g = play(t, x, P), m = (g.p - x.e) * x.lot - X.cost(x.e, g.p, x.lot); c[k] = [x.d, m, m / ((x.e - x.sl) * x.lot), g.k]; if (t) Object.assign(c, { out: g.p, lot: x.lot }); }); o.L.push(c); });
+  }
+  // ---- the backtest of the ⭐⭐⭐ calls (25-Dec-2026, user), 1 lot each, after charges ----
+  const month = d => d.slice(0, 7), MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  // bought p % dearer than the call's price (late, or the bid-ask), sold at the same prices
+  const late = (x, p) => { const e = x.e * (1 + p / 100); return (x.out - e) * x.lot - X.cost(e, x.out, x.lot); };
+  function report(L) {
+    const D = new Map(); L.forEach(x => { const g = D.get(x.d) || { n: 0, m: 0, pay: 0 }; g.n++; g.m += x.tr[1]; g.pay += x.e * x.lot; D.set(x.d, g); }); const days = [...D.keys()].sort(), V = days.map(d => D.get(d)), nd = V.length || 1;
+    let c = 0, pk = 0, dd = 0, st = 0, ld = 0, s2 = 0, lc = 0; V.forEach(g => { c += g.m; pk = Math.max(pk, c); dd = Math.max(dd, pk - c); st = g.m < 0 ? st + 1 : 0; ld = Math.max(ld, st); });
+    L.slice().sort((a, b) => a.d + a.h < b.d + b.h ? -1 : a.d + a.h > b.d + b.h ? 1 : 0).forEach(x => { s2 = x.tr[1] < 0 ? s2 + 1 : 0; lc = Math.max(lc, s2); });
+    return { n: L.length, days: V.length, tot: c, up: V.filter(g => g.m > 0).length / nd * 100, avg: L.length / nd, most: Math.max(0, ...V.map(g => g.n)), pay: V.reduce((a, g) => a + g.pay, 0) / nd, payMost: Math.max(0, ...V.map(g => g.pay)), best: Math.max(0, ...V.map(g => g.m)), worst: Math.min(0, ...V.map(g => g.m)), dd, ld, lc };
+  }
+  // does the live rule (js/fno.js) choose the same calls?
+  const liveSame = o => o.L.filter(x => (F.s3.points(Object.fromEntries(FEAT.map(([k, , val]) => [k, val(x)]))) >= F.s3.cut) === (x.pt >= o.M.cut)).length;
+  function backtest(o) {
+    const T = o.L.filter(x => x.pt >= o.M.cut), Y = [...new Set(T.map(x => x.d.slice(0, 4)))].sort(), Mo = [...new Set(T.filter(x => x.d >= TRAIN).map(x => month(x.d)))].sort().reverse(), N = T.filter(x => x.d >= TRAIN), R = report(N), c = v => `<td class="${cls(v)}">${inr(v)}</td>`;
+    const yr = Y.map(y => { const L = T.filter(x => x.d.slice(0, 4) === y), r = report(L), w = L.filter(x => x.tr[1] > 0).length; return `<tr><td>${y}</td><td>${r.n}</td><td>${Math.round(w / r.n * 100)} %</td><td>${Math.round(r.up)} %</td>${c(r.tot / r.n)}${c(r.tot)}</tr>`; }).join("");
+    const mo = Mo.map(m => { const L = N.filter(x => month(x.d) === m), t = L.reduce((a, x) => a + x.tr[1], 0); return `<tr><td>${MN[+m.slice(5) - 1]} ${m.slice(0, 4)}</td><td>${L.length}</td>${c(t / L.length)}${c(t)}</tr>`; }), up = Mo.filter(m => N.filter(x => month(x.d) === m).reduce((a, x) => a + x.tr[1], 0) > 0).length;
+    const lt = [0, 0.5, 1.1, 2].map(p => { const f = q => { const L = N.filter(x => x.d.slice(0, 4) === q); return L.length ? L.reduce((a, x) => a + late(x, p), 0) / L.length : 0; }; return `<tr><td class="btN">${p ? p + " % dearer" : "At the call's price"}</td>${c(f("2025"))}${c(f("2026"))}</tr>`; }).join(""), th = a => `<thead><tr><th></th>${a.map(x => `<th>${x}</th>`).join("")}</tr></thead>`, box = (h, b) => `<div class="fChainWrap"><table class="fChain lStat">${th(h)}<tbody>${b}</tbody></table></div>`;
+    return `<div class="fSub">⭐⭐⭐ year by year · 1 lot</div>${box(["Calls", "Profit", "Days in profit", "₹ / call", "₹ total"], yr)}
+      <div class="fSub">Bought late or dearer · ₹ / call</div>${box(["2025", "2026"], lt)}
+      <div class="fSub">What it asks of you · 2025-26 · all ⭐⭐⭐ taken</div>${[["Calls a day, average · most", `${R.avg.toFixed(1)} · ${R.most}`], ["Money for a day's calls, average · most", `${inr(R.pay)} · ${inr(R.payMost)}`], ["Days in profit", `${Math.round(R.up)} % of ${R.days}`], ["Best day", inr(R.best)], ["Worst day", inr(R.worst)], ["Biggest fall", inr(-R.dd)], ["Losing days in a row", R.ld], ["Losing calls in a row", R.lc]].map(x => `<div class="btR"><span>${x[0]}</span><b>${x[1]}</b></div>`).join("")}
+      <div class="fSub">Month by month · ${up} of ${Mo.length} in profit</div>${box(["Calls", "₹ / call", "₹ total"], mo.join(""))}`;
   }
   let D = null, busy = false, have = 0;
   async function load() {
@@ -70,7 +92,7 @@
   }
   function tile(rd) { return rd || !F.native() || !have ? "" : "<span>The best half</span><small>of the ⭐ calls · trailing SL</small>"; }
   function page() {
-    const hd = K.CSS + '<div class="fBox"><div class="fHead">⭐⭐⭐ Rule</div>';
+    const hd = K.CSS + '<div class="fBox"><div class="fHead">⭐⭐⭐ Backtest <small>Dhan · real premium</small></div>';
     if (!D && !busy) { busy = true; load().then(o => { D = o; }).catch(e => { D = Object.assign(fresh(), { err: String(e && e.message || e) }); }).then(() => { busy = false; F.redraw(); }); }
     if (!D) return hd + '<div class="fSub">Reading the saved calls…</div></div>'; if (D.err) return hd + `<div class="fWarn">⚠️ ${esc(D.err)}</div></div>`;
     const M = D.M, full = D.parts >= X.parts5().length, row = (n, z) => `<tr><td class="btN">${n}</td><td>${z.n}</td>${z.n ? `<td>${Math.round(z.w)} %</td><td class="${cls(z.r)}">${(z.r > 0 ? "+" : z.r < 0 ? "−" : "") + Math.abs(z.r).toFixed(2)}</td><td class="${cls(z.m)}">${inr(z.m)}</td><td>${z.t.toFixed(1)}</td>` : "<td>-</td><td>-</td><td>-</td><td>-</td>"}</tr>`;
@@ -81,15 +103,14 @@
     const lab = (g, i, j) => { const k = g.k; if (g.v) return k === "nf" || k === "ix" ? (g.v[j] ? "yes" : "no") : String(g.v[j]); const c = k === "tm" ? g.c.map(h => h + ":00") : g.c; return j === 0 ? "< " + c[0] : j === c.length ? "≥ " + c[j - 1] : c[j - 1] + " – " + c[j]; };
     return hd + `${full ? "" : `<div class="fWarn">⏳ ${D.parts}/${X.parts5().length} parts</div>`}<div class="fSub">1:2 → SL 1:2 · 1:3 → SL 1:3 · all booked at 1:4</div>${tab(rows("tr"))}<div class="${judge(D) === "yes" ? "fSub" : "fWarn"}">${V[judge(D)]}</div>
       <div class="btR"><span>Calls a day in 2026 · ⭐⭐⭐ of all</span><b>${nd ? (n6 / nd).toFixed(1) + " of " + (L6.length / nd).toFixed(1) : "-"}</b></div>
+      ${backtest(D)}
       <div class="fSub">SL stays, book at 1:2</div>${tab(rows("now"))}
       <div class="fSub">How the ⭐⭐⭐ calls ended · 2025-26</div>${ends.map(([n, f]) => { const c = T3.filter(f).length; return `<div class="btR"><span>${n}</span><b>${c} · ${T3.length ? (c / T3.length * 100).toFixed(1) : 0} %</b></div>`; }).join("")}
-      <div class="fSub">Points of a call · from 2022-24 only</div><div class="fChainWrap"><table class="fChain lStat"><tbody>${M.g.map((g, i) => `<tr><td colspan="2" class="btH">${esc(FEAT[i][1])}</td></tr>${g.p.map((p, j) => `<tr><td class="btN">${esc(lab(g, i, j))}</td><td class="${cls(p)}">${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p)}</td></tr>`).join("")}`).join("")}</tbody></table></div>
-      <div class="btR"><span>⭐⭐⭐ from</span><b>${M.cut} points</b></div><div class="fBar"><button type="button" data-act="dhs3" class="scrGo">📋 Copy the rule</button></div>
+      <div class="btR"><span>Check: the live rule chooses the same calls</span><b>${liveSame(D)} of ${D.L.length}</b></div>
+      <details class="btD"><summary>Points of a call · from 2022-24 only</summary><div class="fChainWrap"><table class="fChain lStat"><tbody>${M.g.map((g, i) => `<tr><td colspan="2" class="btH">${esc(FEAT[i][1])}</td></tr>${g.p.map((p, j) => `<tr><td class="btN">${esc(lab(g, i, j))}</td><td class="${cls(p)}">${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p)}</td></tr>`).join("")}`).join("")}</tbody></table></div>
+      <div class="btR"><span>⭐⭐⭐ from</span><b>${M.cut} points</b></div></details>
       <small>After charges. Not checked: bid–ask. Calls against the share's index are left out (${D.ag}). NOT FOUND: ${D.nf} calls without the index's candle.</small></div>`;
   }
-  // the rule as one line of text, to be sent to Claude
-  function copy() { if (!D || !D.M) return; const t = ruleText(D.M), done = () => { document.querySelectorAll('[data-act="dhs3"]').forEach(b => { b.textContent = "✓ Copied"; }); }, share = () => { try { MoltrixApp.shareText(t); } catch (e) { const a = document.createElement("textarea"); a.value = t; document.body.append(a); a.select(); try { document.execCommand("copy"); done(); } catch (x) {} a.remove(); } };
-    try { navigator.clipboard.writeText(t).then(done, share); } catch (e) { share(); } }
   (async () => { await null; try { if (F.native()) { await window.mzFnoBt.ready; have = (await dbKeys("7p|")).length; if (have) F.redraw(); } } catch (e) {} })();
-  window.mzStar3 = { tile, page, copy, _test: { play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
+  window.mzStar3 = { tile, page, _test: { report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
 })();
