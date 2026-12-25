@@ -28,9 +28,9 @@
   function play(trail, x, P, low) {
     const e = x.e, R = e - x.sl, n = P.length / 3, m0 = X.PMIN - n + 1, q = v => v * e / 1000; let sl = x.sl, k = 0, last = e; low = low || 2; const top = trail ? 4 : 2, tg = e + top * R;
     for (let m = 0; m < n && m0 + m < SQM; m++) { const h = P[m * 3]; if (!h) continue; const H = q(h), Lo = q(P[m * 3 + 1]), C = q(P[m * 3 + 2]);
-      if (Lo <= sl + e * 5e-4) return { p: m > 0 && H < sl ? H : sl, k, why: "SL" }; last = C;
-      if (H >= tg - e * 5e-4) return { p: m > 0 && Lo > tg ? Lo : tg, k: top, why: "T" + top }; if (!trail) continue;
-      const g = Math.floor((H - e) / R + 5e-4 * e / R); if (g >= low && g > k) { k = g; sl = F.tick(e + g * R); if (C <= sl) return { p: sl, k, why: "SL" }; } }
+      if (Lo <= sl + e * 5e-4) return { p: m > 0 && H < sl ? H : sl, k, why: "SL", m }; last = C;
+      if (H >= tg - e * 5e-4) return { p: m > 0 && Lo > tg ? Lo : tg, k: top, why: "T" + top, m }; if (!trail) continue;
+      const g = Math.floor((H - e) / R + 5e-4 * e / R); if (g >= low && g > k) { k = g; sl = F.tick(e + g * R); if (C <= sl) return { p: sl, k, why: "SL", m }; } }
     return { p: last, k, why: "15:15" };
   }
   // 25-Dec-2026 (user): how the call is bought. SL and targets stay at the call's own prices. From minute m1 on, bought at b; in the minute of a limit

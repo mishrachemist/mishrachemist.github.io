@@ -176,11 +176,12 @@
     let wd = "", w = null, w0 = 0;
     return { by, at: i => barAt(A, i), win(d, i0, j) { if (wd !== d || w0 !== i0) { const e = by.get(d).i1; w = []; for (let i = i0; i <= e; i++) w.push(barAt(A, i)); wd = d; w0 = i0; } return w.slice(0, j - i0); } };
   }
+  // id: a share's number (monthly options); "I" / "B" + the number of an index of NSE / BSE (weekly options, 25-Dec-2026; the same numbers are also shares)
   // one day of 1-min premiums at a distance from the money ("ATM", "ATM-1"…): [timestamp, open, high, low, close, iv, strike, spot]
   const OF = ["timestamp", "open", "high", "low", "close", "iv", "strike", "spot"], cp = { ok: 0, bad: 0, last: "" };
   async function prem(id, d, type, code, off, fresh) {
     const k = `${px}o|${id}|${d}|${type}|${code}|${off}`, c = fresh ? null : await dbGet(k); if (c) return c;
-    const b = { exchangeSegment: "NSE_FNO", interval: "1", securityId: id, instrument: "OPTSTK", expiryFlag: "MONTH", expiryCode: String(code), strike: off ? "ATM" + (off > 0 ? "+" : "") + off : "ATM", drvOptionType: type === "CE" ? "CALL" : "PUT",
+    const isIx = /^[IB]/.test(id), b = { exchangeSegment: id[0] === "B" ? "BSE_FNO" : "NSE_FNO", interval: "1", securityId: isIx ? id.slice(1) : id, instrument: isIx ? "OPTIDX" : "OPTSTK", expiryFlag: isIx ? "WEEK" : "MONTH", expiryCode: String(code), strike: off ? "ATM" + (off > 0 ? "+" : "") + off : "ATM", drvOptionType: type === "CE" ? "CALL" : "PUT",
       requiredData: ["open", "high", "low", "close", "iv", "volume", "strike", "spot"], fromDate: d, toDate: add(d, 1) };
     let j; try { j = await dh("rollingoption", b); } catch (e) { if (e.fatal || e.message === "stopped") throw e; cp.bad++; cp.last = e.message; if (!cp.ok && cp.bad >= (px ? 400 : 12)) throw new Error(e.message + " - on every option request"); return null; }
     const g = (j.data || j)[type.toLowerCase()] || {}, t = g.timestamp || [], ix = []; t.forEach((x, i) => { if (day(x) === d) ix.push(i); });
@@ -188,6 +189,7 @@
     if (ix.length) await dbPut(k, A); return A;
   }
   // the option of one call: strike and premium at the scan time, SL / targets with the real IV, then the ⭐ checks the premium decides
+  // c.wk = a weekly index option: its theta is always above the limit of the shares, so the limit does not choose the expiry
   async function realOption(c, id, exps) {
     const type = c.side === -1 ? "PE" : "CE", first = dte(exps[0], c.d) <= 1 ? 2 : 1;
     const make = async code => { const A = await prem(id, c.d, type, code, 0); if (!A || !A[0].length) { c.why = A ? "empty" : "refused"; return null; }
@@ -195,15 +197,15 @@
       const p = A[1][i], k = A[6][i], spot = A[7][i] > 0 ? A[7][i] : c.lp, exp = exps[code - 1]; let iv = A[5][i]; if (iv > 0 && iv < 3) iv *= 100; if (!(p > 0 && k > 0 && iv > 0)) { c.why = "noiv"; return null; }
       const g = F.at(c.t, () => F.greeks(type, spot, k, nse(exp), iv)), sc = spot / c.lp;      // share candles and option data can differ after a split
       return Object.assign({ exp, code, k, type, p, iv, i, A, thp: g ? -g.theta / p * 100 : null, fit: p / bs(type, spot, k, yrs(exp, c.t), iv / 100) }, F.optLevels(p, g, { sl: c.a.sl * sc }, spot)); };
-    let o = await make(first); if (o && o.thp > F.PICK.THETA_MAX_PCT && exps[first]) o = await make(first + 1) || o;
+    let o = await make(first); if (o && !c.wk && o.thp > F.PICK.THETA_MAX_PCT && exps[first]) o = await make(first + 1) || o;
     return o;
   }
   // the same strike minute by minute; when the share moves on, its strike is found at ATM±1…3 (Dhan gives no more for shares)
   let flip = 1;      // set to -1 if Dhan counts ATM+1 downwards for puts
-  async function strikeBars(o, id, d, over) {
+  async function strikeBars(o, id, d, over, far) {      // far: how many strikes away it is looked for (3; index 10)
     const m = new Map(), put = A => { for (let i = 0; i < A[0].length; i++) if (A[6][i] === o.k && !m.has(A[0][i])) m.set(A[0][i], [A[1][i], A[2][i], A[3][i], A[4][i]]); };
     put(o.A); const t0 = o.A[0][o.i], open = () => { const L = [], z = over ? over(m) : Infinity; for (let i = o.i; i < o.A[0].length; i++) if (hm(o.A[0][i]) <= SQ && o.A[0][i] <= z && !m.has(o.A[0][i])) L.push(o.A[6][i]); return L; };
-    for (let n = 1; n <= 3; n++) for (const s of [-1, 1]) { const L = open(); if (!L.some(k => s < 0 ? k > o.k : k < o.k)) continue; 
+    for (let n = 1; n <= (far || 3); n++) for (const s of [-1, 1]) { const L = open(); if (!L.some(k => s < 0 ? k > o.k : k < o.k)) continue; 
       const f = o.type === "PE" ? flip : 1; let A = await prem(id, d, o.type, o.code, s * n * f);
       if (A && A[0].length && o.type === "PE") { const at = new Map(Array.from(o.A[0], (t, i) => [t, o.A[6][i]])), i = A[0].findIndex(t => at.has(t)); if (i >= 0 && (A[6][i] - at.get(A[0][i])) * s < 0) { flip = -f; put(A); A = await prem(id, d, o.type, o.code, s * n * flip); } }
       if (A) put(A); }
@@ -364,9 +366,9 @@
     await step("Expired share options", async () => { cp.last = ""; for (let i = 0; i < 4; i++) { const A = await prem("2885", d, "CE", 1, 0, true); if (A && A[0].length) return `${A[0].length} minutes · ${d.split("-").reverse().join("-")}`; do d = add(d, -1); while ([0, 6].includes(new Date(d).getUTCDay())); } throw new Error(cp.last || "no premiums in the answer"); });
   });
   function dhan(a) {
-    if (a === "dhkey") { if (hasDhan()) MoltrixApp.dhanAsk(); } else if (a === "dhchk") checkD(); else if (a === "dhrun") runD(); else if (a === "dhrun5") run5(); else if (a === "dhprobe") probe5(); else if (a === "dhfill") fill5(); else if (a === "dhlive" && window.mzLive) mzLive.run();
+    if (a === "dhkey") { if (hasDhan()) MoltrixApp.dhanAsk(); } else if (a === "dhchk") checkD(); else if (a === "dhrun") runD(); else if (a === "dhrun5") run5(); else if (a === "dhprobe") probe5(); else if (a === "dhfill") fill5(); else if (a === "dhlive" && window.mzLive) mzLive.run(); else if (a === "dhidx" && window.mzIxBt) mzIxBt.run();
   }
-  window.mzDhanSet = () => { S.chk = null; S.errD = ""; S.err5 = ""; S.errL = ""; F.redraw(); };
+  window.mzDhanSet = () => { S.chk = null; S.errD = ""; S.err5 = ""; S.errL = ""; S.errX = ""; F.redraw(); };
 
   // ---------- the table ----------
   const CSS = `<style>.btT{max-height:340px;overflow:auto}.btD{border-top:1px solid rgba(148,163,184,.25);padding:6px 0}.btD summary{cursor:pointer;font-weight:700}.btV{grid-template-columns:repeat(4,1fr)!important}.btV3{grid-template-columns:repeat(3,1fr)!important}.btH{color:#93c5fd;padding-top:8px!important}.btN{white-space:normal!important}.btR{display:flex;flex-wrap:wrap;gap:2px 12px;justify-content:space-between;font-size:12px;padding:5px 0;border-top:1px dashed rgba(148,163,184,.2)}</style>`;
@@ -389,11 +391,11 @@
     if (!R) return `<span>Not run yet</span><small>real premium</small>`;
     return `<span>${R.days.length} days</span><small>after charges</small>`;
   }
-  function barD(y5, l) {      // l = the live calls check (js/fno-live.js)
+  function barD(y5, l, x) {      // l = the live calls check (js/fno-live.js), x = the index backtest (js/fno-ixbt.js)
     const t = hasDhan() ? tok() : {}, left = t.exp ? t.exp - Date.now() / 1000 : null, b = (a, x, off) => `<button type="button" data-act="${a}" class="scrGo" ${off ? "disabled" : ""}>${x}</button>`;
     if (!hasDhan()) return `<div class="fBar"><span class="fStatus">⚠️ Update the Moltrix app (☰ → Download Android App)</span></div>`;
-    const mine = S.busy === "c" || S.busy === (l ? "l" : y5 ? "5" : "d"), er = (l ? S.errL : y5 && S.err5) || S.errD, ok = t.has && !(left != null && left <= 0);
-    return `<div class="fBar">${b("dhkey", "🔑 Token", mine)}${b("dhchk", "✓ Check", !ok || S.busy)}${mine ? b("btstop", "■ Stop") : b(l ? "dhlive" : y5 ? "dhrun5" : "dhrun", l ? "▶ Compare" : y5 ? "▶ Run 5 years" : "▶ Run 6 months", !ok || S.busy)}</div>
+    const mine = S.busy === "c" || S.busy === (x ? "x" : l ? "l" : y5 ? "5" : "d"), er = (x ? S.errX : l ? S.errL : y5 && S.err5) || S.errD, ok = t.has && !(left != null && left <= 0);
+    return `<div class="fBar">${b("dhkey", "🔑 Token", mine)}${b("dhchk", "✓ Check", !ok || S.busy)}${mine ? b("btstop", "■ Stop") : b(x ? "dhidx" : l ? "dhlive" : y5 ? "dhrun5" : "dhrun", x ? "▶ Run 5 years" : l ? "▶ Compare" : y5 ? "▶ Run 5 years" : "▶ Run 6 months", !ok || S.busy)}</div>
       <div class="fBar"><span class="fStatus" ${mine ? 'id="fnoBtMsg"' : ""}>${esc(mine ? S.msg : er ? "⚠️ " + er : !t.has ? "No token" : left == null ? "Token saved" : left <= 0 ? "⚠️ Token expired" : "Token: " + Math.floor(left / 3600) + " h left")}</span></div>
       ${(S.chk || []).map(x => `<div class="btR"><span>${x[1] ? "✅" : "❌"} ${esc(x[0])}</span><span>${esc(x[2])}</span></div>`).join("")}`;
   }
@@ -406,5 +408,5 @@
       ${mzStar3.six(R)}
       <small>${R.miss ? `${R.miss} share(s) without candles. ` : ""}Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
   }
-  window.mzFnoBt = { page, tile, page5, tile5, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, kit: { prem, ids, S, F, job, say, pool, dh, candles, sessions, dbGet, dbPut, dbKeys, dbDel, add, day, hm, iso, esc, r2, inr, cls, barD, CSS, setPx: v => { px = v; } }, _test: { track, rejump, rejumpAll, iso8: x => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(x); return m ? `${m[3]}-${String(MON.findIndex(z => z.toLowerCase() === m[2].toLowerCase()) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}` : String(x).slice(0, 10); }, premPath, SW, SC, PMIN, old5, END5, cur5, setLists: x => { LISTS = x; }, scans, sessions, wrapT, probe5, fill5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, S } };
+  window.mzFnoBt = { page, tile, page5, tile5, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, kit: { prem, ids, S, F, job, say, pool, dh, candles, sessions, dbGet, dbPut, dbKeys, dbDel, add, day, hm, iso, esc, r2, inr, cls, barD, CSS, setPx: v => { px = v; } }, _test: { realOption, premPath, track, rejump, rejumpAll, iso8: x => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(x); return m ? `${m[3]}-${String(MON.findIndex(z => z.toLowerCase() === m[2].toLowerCase()) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}` : String(x).slice(0, 10); }, premPath, SW, SC, PMIN, old5, END5, cur5, setLists: x => { LISTS = x; }, scans, sessions, wrapT, probe5, fill5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, S } };
 })();
