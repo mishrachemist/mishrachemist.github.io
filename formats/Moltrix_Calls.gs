@@ -374,7 +374,7 @@ function n2(v) {   // 2 decimals with Indian commas (no Intl - not sure in every
 const slPct = e => e.entry > 0 && e.sl > 0 ? " (-" + ((e.entry - e.sl) / e.entry * 100).toFixed(1) + "%)" : "";
 const callTitle = e => "BUY " + e.sym + " " + e.strike + " " + e.type;
 // 23-Dec-2026: ag = ⭐ call, ag2 = ⭐⭐ call (the same option with T1 1:2, T2 1:3); two = the ⭐⭐ twin when one message covers both
-const stars = (e, two) => e.ag4 ? "3.5⭐ " : e.ag3 ? "⭐⭐⭐ " : two ? "⭐ + ⭐⭐ " : e.ag2 ? "⭐⭐ " : "⭐ ";
+const stars = (e, two) => e.ag4 ? "⭐⭐⭐½ " : e.ag3 ? "⭐⭐⭐ " : two ? "⭐ + ⭐⭐ " : e.ag2 ? "⭐⭐ " : "⭐ ";
 function newCallText(e, b, two) {
   if (e.ag3 || e.ag4) return "📋 " + stars(e) + "<b>" + esc(callTitle(e)) + "</b>" + (b ? chartIcon(b, callChart(b, e)) : "") + (e.exp ? " · exp " + esc(e.exp) : "") +
     "\nPremium: " + n2(e.entry) + (e.ag4 ? " (⭐⭐⭐ call at " + n2(e.ref) + ", no fall below it in 5 minutes)" : "") + "\nSL: " + n2(e.sl) + slPct(e) + "\n🎯 1:2 at " + n2(e.l2) + " → SL up to " + n2(e.l2) + "\n🎯 1:3 at " + n2(e.l3) + " → SL up to " + n2(e.l3) +
@@ -471,7 +471,7 @@ function sendSummaries(j) {
   const S = (j && j.sum) || {}, today = ist().date, b = "fno";
   // 23-Dec-2026: two summaries - ⭐ calls (fno) and ⭐⭐ calls (fno2); a problem with one does not hold back the other
   const bad = [];
-  [["fno", "⭐ Single star"], ["fno2", "⭐⭐ Double star"], ["fno3", "⭐⭐⭐ Triple star"], ["fno4", "3.5⭐ after 5 minutes"]].forEach(([w, nm]) => {
+  [["fno", "⭐ Single star"], ["fno2", "⭐⭐ Double star"], ["fno3", "⭐⭐⭐ Triple star"], ["fno4", "⭐⭐⭐½ after 5 minutes"]].forEach(([w, nm]) => {
     const s = S[w];
     // 18-Dec-2026: sent once per making - the phone's "📊 Send now" makes it again (new time "at"), which is sent again
     const sk = today + "|" + (s && s.at || "");
