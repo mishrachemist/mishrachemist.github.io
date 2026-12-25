@@ -8,7 +8,7 @@
 (function fnoBacktest() {
   const F = window.mzFno && window.mzFno._bt; if (!F) return;
   const KEYD = "fnoBtD", V = 2, SCAN_FROM = "09:30", SCAN_TO = "14:45", SQ = "15:15";
-  const S = { busy: "", stop: false, msg: "", err: "", errD: "", chk: null, rule: 0, view: 0 };
+  const S = { busy: "", stop: false, msg: "", err: "", errD: "", chk: null, rule: 0, view: 5 };      // view 5 = the new set-up (js/fno-star3.js)
   const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
   const r2 = v => Math.round(v * 100) / 100, zip = x => x && [x.nf ? null : x.u, x.at, x.both, x.t1hit ? 1 : 0];
   const nap = ms => new Promise(r => setTimeout(r, ms));
@@ -437,7 +437,7 @@
       ${(S.chk || []).map(x => `<div class="btR"><span>${x[1] ? "✅" : "❌"} ${esc(x[0])}</span><span>${esc(x[2])}</span></div>`).join("")}`;
   }
   function box(R, can) {
-    const src = "Dhan · 6 months · real premium";
+    const src = "Dhan · 6 months · real premium", n6 = can && !!window.mzStar3, vw = S.view === 5 && !n6 ? 0 : S.view;      // the website has no saved minutes: no new set-up there
     const bar = can ? barD() : "";
     if (!R) return can ? `${CSS}<div class="fBox"><div class="fHead">🕰️ Backtest <small>${src}</small></div>${bar}</div>` : "";
     const D = R.days.slice().reverse(), by = d => R.rows.filter(x => x.d === d), dt = d => `${d.slice(8)}-${MON[+d.slice(5, 7) - 1]}`;
@@ -454,11 +454,11 @@
     return `${CSS}
       <div class="fBox"><div class="fHead">🕰️ Backtest <small>Dhan · ${dt(D[D.length - 1])} → ${dt(D[0])} · ${D.length} days · ${R.n} shares</small></div>${bar}
       ${R.real ? (R.fit != null && (R.fit < 0.8 || R.fit > 1.25) ? `<div class="fWarn">⚠️ The premiums do not fit the expected expiry (×${R.fit}) - send this to Claude before using the result.</div>` : "") : ""}
-      <div class="fTabs btV btV3">${["Total", "⭐ Days", "⭐⭐ Days", "Calls"].concat(["📊 Study"]).map((x, i) => `<button type="button" data-act="btview${i}" class="${i === S.view ? "on" : ""}">${x}</button>`).join("")}</div>
-      ${S.view ? `<div class="fTabs">${RULES.map((x, i) => `<button type="button" data-act="btrule${i}" class="${i === q ? "on" : ""}">${x}</button>`).join("")}</div>` : ""}
-      ${S.view === 1 ? tbl("a") : S.view === 2 ? tbl("b") : S.view === 3 ? list || "<small>-</small>" : S.view === 4 ? studyBox(R, q, dt) + "<br>" : `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Profit</th><th>Loss</th><th>R</th><th>₹ 1 lot</th><th>₹ / call</th></tr></thead><tbody>${tot("a")}${tot("b")}</tbody></table></div>
+      <div class="fTabs btV btV3">${(n6 ? [["New set-up", 5]] : []).concat(["Total", "⭐ Days", "⭐⭐ Days", "Calls", "📊 Study"].map((x, i) => [x, i])).map(([x, i]) => `<button type="button" data-act="btview${i}" class="${i === vw ? "on" : ""}">${x}</button>`).join("")}</div>${vw === 5 ? mzStar3.six(R) + "</div>" : `
+      ${vw ? `<div class="fTabs">${RULES.map((x, i) => `<button type="button" data-act="btrule${i}" class="${i === q ? "on" : ""}">${x}</button>`).join("")}</div>` : ""}
+      ${vw === 1 ? tbl("a") : vw === 2 ? tbl("b") : vw === 3 ? list || "<small>-</small>" : vw === 4 ? studyBox(R, q, dt) + "<br>" : `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Profit</th><th>Loss</th><th>R</th><th>₹ 1 lot</th><th>₹ / call</th></tr></thead><tbody>${tot("a")}${tot("b")}</tbody></table></div>
       <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}. ✓ = the rule of the calls now.</small><br>`}
-      <small>Not checked: bid–ask, index calls${S.view === 4 ? "" : ", charges"}. SL and target in one minute = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
+      <small>Not checked: bid–ask, index calls${vw === 4 ? "" : ", charges"}. SL and target in one minute = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`}`;
   }
   window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, page5, tile5, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, kit: { prem, ids, S, F, job, say, pool, dh, candles, sessions, dbGet, dbPut, dbKeys, dbDel, add, day, hm, iso, esc, r2, inr, cls, barD, CSS, setPx: v => { px = v; } }, _test: { track, rejump, rejumpAll, iso8: x => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(x); return m ? `${m[3]}-${String(MON.findIndex(z => z.toLowerCase() === m[2].toLowerCase()) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}` : String(x).slice(0, 10); }, premPath, SW, SC, PMIN, old5, END5, cur5, setLists: x => { LISTS = x; }, scans, sessions, wrapT, probe5, fill5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, study, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, sum, S } };
 })();

@@ -62,7 +62,8 @@
   }
   function buys(x, P) {
     const R = (x.e - x.sl) * x.lot, z = (b, g) => { const m = (g.p - b) * x.lot - X.cost(b, g.p, x.lot); return [x.d, m, m / R]; }, m = limitFill(x, P), b1 = P[2] ? P[2] * x.e / 1000 : x.e, bw = waitBuy(x, P);
-    return { w5: bw == null ? null : z(bw, playFrom(x, P, LIM + 1, bw, false)), tv: TRAILS.map(([d, one]) => { const g = playTrail(x, P, d, one); return z(x.e, g).concat(g.two ? 1 : 0, g.end, g.k); }), l1: z(b1, playFrom(x, P, 1, b1, false)), lm: m < 0 ? null : z(x.e, playFrom(x, P, m, x.e, true)) };
+    const g5 = bw == null ? null : playFrom(x, P, LIM + 1, bw, false);
+    return { w5: g5 ? z(bw, g5).concat(bw, g5.p) : null, tv: TRAILS.map(([d, one]) => { const g = playTrail(x, P, d, one); return z(x.e, g).concat(g.two ? 1 : 0, g.end, g.k); }), l1: z(b1, playFrom(x, P, 1, b1, false)), lm: m < 0 ? null : z(x.e, playFrom(x, P, m, x.e, true)) };
   }
   const mn = h => +h.slice(0, 2) * 60 + +h.slice(3, 5), dte = x => Math.round((Date.parse(x.x) - Date.parse(x.d)) / 864e5), f = k => x => x.f[k];
   // [key, name, value, cuts: a list = fixed limits, 0 = the values themselves, 3 = thirds of the 2022-24 calls]
@@ -108,6 +109,8 @@
   const month = d => d.slice(0, 7), MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   // bought p % dearer than the call's price (late, or the bid-ask), sold at the same prices
   const late = (x, p) => { const e = x.e * (1 + p / 100); return (x.out - e) * x.lot - X.cost(e, x.out, x.lot); };
+  // the same call as a ⭐⭐⭐½ one: bought at the price after 5 minutes (w5 = [day, ₹, R, price paid, price sold])
+  const half = x => Object.assign({}, x, { tr: x.w5, e: x.w5[3], out: x.w5[4] });
   function report(L) {
     const D = new Map(); L.forEach(x => { const g = D.get(x.d) || { n: 0, m: 0, pay: 0 }; g.n++; g.m += x.tr[1]; g.pay += x.e * x.lot; D.set(x.d, g); }); const days = [...D.keys()].sort(), V = days.map(d => D.get(d)), nd = V.length || 1;
     let c = 0, pk = 0, dd = 0, st = 0, ld = 0, s2 = 0, lc = 0; V.forEach(g => { c += g.m; pk = Math.max(pk, c); dd = Math.max(dd, pk - c); st = g.m < 0 ? st + 1 : 0; ld = Math.max(ld, st); });
@@ -149,14 +152,38 @@
     for (const k of await dbKeys("7p|")) { const W = await dbGet(k), R = await dbGet("7r|" + k.slice(3)); if (!W || !R || W.prem.length !== R.rows.length) continue; add(R, W, bias, j, o); o.parts++; await new Promise(r => setTimeout(r, 0)); }
     if (o.L.filter(x => x.d < TRAIN).length < 500) throw new Error("Not enough calls of 2022-24"); o.M = live(); o.L.forEach(x => { x.pt = points(o.M, x); }); return o;
   }
+  // ---- the new set-up on the days of the "Dhan 6 months" run (25-Dec-2026, user) ----  that run kept only how a call ended at 1:1 / 1:2 / 1:3, so the new
+  // calls are taken from the 5-year data of the same days, which has every minute; the old set-up is that run itself, now after charges
+  function sixData(R, o) {
+    const S = new Set(R.days), T = o.L.filter(x => S.has(x.d) && x.pt >= o.M.cut), old = k => R.rows.map(x => { const a = x[k]; if (!a || !a[0] || !(x.lot > 0) || !(x.e > x.sl)) return null; const u = a[0][2][2], m = u * x.lot - X.cost(x.e, x.e + u, x.lot); return [x.d, m, m / ((x.e - x.sl) * x.lot)]; }).filter(Boolean);
+    const key = x => [x.d, x.h, x.s, x.k, x.y].join("|"), M5 = new Map(Object.values(X.G5.parts).flatMap(p => p.rows).filter(x => S.has(x.d)).map(x => [key(x), x])), hit = R.rows.map(x => [x, M5.get(key(x))]).filter(q => q[1]), has = new Set(o.days);
+    return { a: old("a"), b: old("b"), t3: T, h5: T.filter(x => x.w5).map(half), miss: R.days.filter(d => !has.has(d)).length, found: hit.length, same: hit.filter(([x, y]) => Math.abs(x.e - y.e) < 0.005 && Math.abs(x.sl - y.sl) < 0.005).length, of: R.rows.length };
+  }
+  function six(R) {
+    if (!D && !busy) read(); if (!D) return '<div class="fSub">Reading the saved calls…</div>'; if (D.err) return `<div class="fWarn">⚠️ ${esc(D.err)}<br>The new set-up needs the saved minutes of "Dhan 5 years".</div>`;
+    const Z = sixData(R, D), N3 = "⭐⭐⭐", N5 = F.half, nd = R.days.length, tot = L => L.reduce((a, x) => a + x[1], 0), tr = L => L.map(x => x.tr), c = v => `<td class="${cls(v)}">${inr(v)}</td>`, th = a => `<thead><tr><th></th>${a.map(x => `<th>${x}</th>`).join("")}</tr></thead>`, box = (h, b) => `<div class="fChainWrap"><table class="fChain lStat">${th(h)}<tbody>${b}</tbody></table></div>`;
+    const row = (n, L) => { const s = sum(L); return `<tr><td class="btN">${n}</td><td>${s.n}</td>${s.n ? `<td>${(s.n / nd).toFixed(1)}</td><td>${Math.round(s.w)} %</td>${c(s.m)}${c(tot(L))}` : "<td>-</td><td>-</td><td>-</td><td>-</td>"}</tr>`; }, H = ["Calls", "a day", "Profit", "₹ / call", "₹ 1 lot"];
+    const say = (n, L) => { const s = sum(L); return `<div class="${s.n >= 30 && s.m > 0 && s.t >= 2 ? "fSub" : "fWarn"}">${n} ${s.n < 30 ? "⚠️ Too few calls" : s.m <= 0 ? "❌ A loss after charges" : s.t >= 2 ? "✅ In profit after charges" : "⚠️ In profit, but it can be luck"}</div>`; };
+    const Mo = [...new Set(R.days.map(month))].sort(), of = (L, f) => L.filter(x => f(x.d)), duo = f => { const a = of(Z.t3, f), b = of(Z.h5, f); return `<td>${a.length}</td>${c(tot(tr(a)))}<td>${b.length}</td>${c(tot(tr(b)))}`; }, H2 = [N3, "₹", N5, "₹"], A = report(Z.t3), B = report(Z.h5), dm = d => `${d.slice(8)}-${MN[+d.slice(5, 7) - 1]}`;
+    const dear = L => L.length ? L.reduce((a, x) => a + late(x, 1), 0) / L.length : 0, ends = [["SL", x => x.tr[3] < 2 && x.out <= x.sl + 0.005], ["15:15, below 1:2", x => x.tr[3] < 2 && x.out > x.sl + 0.005], ["1:2", x => x.tr[3] === 2], ["1:3", x => x.tr[3] === 3], ["1:4, all booked", x => x.tr[3] === 4]];
+    return `${Z.miss ? `<div class="fWarn">⚠️ ${Z.miss} of ${nd} days are not in the saved 5-year data</div>` : ""}<div class="fSub">Old set-up · after charges</div>${box(H, row("⭐ · all at 1:2", Z.a) + row("⭐⭐ · all at 1:3", Z.b))}
+      <div class="fSub">New set-up · after charges</div>${box(H, row(N3, tr(Z.t3)) + row(N5, tr(Z.h5)))}${say(N3, tr(Z.t3))}${say(N5, tr(Z.h5))}
+      <div class="fSub">Month by month</div>${box(H2, Mo.map(m => `<tr><td>${MN[+m.slice(5) - 1]} ${m.slice(0, 4)}</td>${duo(d => month(d) === m)}</tr>`).join(""))}
+      <div class="fSub">What it asks of you · 1 lot each</div>${box([N3, N5], [["₹ / call, bought 1 % dearer", c(dear(Z.t3)), c(dear(Z.h5))], ["Biggest fall", c(-A.dd), c(-B.dd)], ["Worst day", c(A.worst), c(B.worst)], ["Losing days in a row", `<td>${A.ld}</td>`, `<td>${B.ld}</td>`], ["Losing calls in a row", `<td>${A.lc}</td>`, `<td>${B.lc}</td>`], ["Money for a day's calls, average", `<td>${inr(A.pay)}</td>`, `<td>${inr(B.pay)}</td>`], ["… the most", `<td>${inr(A.payMost)}</td>`, `<td>${inr(B.payMost)}</td>`]].map(x => `<tr><td class="btN">${x[0]}</td>${x[1]}${x[2]}</tr>`).join(""))}
+      <div class="fSub">How the ${N3} calls ended</div>${ends.map(([n, f]) => { const k = Z.t3.filter(f).length; return `<div class="btR"><span>${n}</span><b>${k} · ${Z.t3.length ? (k / Z.t3.length * 100).toFixed(1) : 0} %</b></div>`; }).join("")}
+      <details class="btD"><summary>Day by day</summary><div class="btT">${box(H2, R.days.slice().reverse().map(d => `<tr><td>${dm(d)}</td>${duo(q => q === d)}</tr>`).join(""))}</div></details>
+      <div class="btR"><span>Check: calls of this run found in the 5-year data</span><b>${Z.found} of ${Z.of}</b></div><div class="btR"><span>… with the same price and SL</span><b>${Z.same} of ${Z.found}</b></div>
+      <small>These days are a part of 2026 in "${N3} Backtest", not a new proof. Without calls against the share's own index. Not checked: bid–ask, index calls. ${N5} = no fall below the call's price in 5 minutes, bought at the price then.</small>`;
+  }
   function judge(o) {      // the best half against the other half, 2025 and 2026 each and together, with the trailing SL
     const h = (f, b) => sum(o.L.filter(x => f(x.d) && (x.pt >= o.M.cut) === b).map(x => x.tr)), a5 = h(PER[1][1], true), b5 = h(PER[1][1], false), a6 = h(PER[2][1], true), b6 = h(PER[2][1], false), a = h(d => d >= TRAIN, true), better = a5.r > b5.r && a6.r > b6.r;
     return a.n < 100 ? "few" : !better ? "no" : a.r <= 0 ? "less" : a5.r > 0 && a6.r > 0 && a.t >= 2 ? "yes" : "weak";
   }
+  const read = () => { busy = true; load().then(o => { D = o; }).catch(e => { D = Object.assign(fresh(), { err: String(e && e.message || e) }); }).then(() => { busy = false; F.redraw(); }); };
   function tile(rd) { return rd || !F.native() || !have ? "" : "<span>The best half</span><small>of the ⭐ calls · trailing SL</small>"; }
   function page() {
     const hd = K.CSS + '<div class="fBox"><div class="fHead">⭐⭐⭐ Backtest <small>Dhan · real premium</small></div>';
-    if (!D && !busy) { busy = true; load().then(o => { D = o; }).catch(e => { D = Object.assign(fresh(), { err: String(e && e.message || e) }); }).then(() => { busy = false; F.redraw(); }); }
+    if (!D && !busy) read();
     if (!D) return hd + '<div class="fSub">Reading the saved calls…</div></div>'; if (D.err) return hd + `<div class="fWarn">⚠️ ${esc(D.err)}</div></div>`;
     const M = D.M, full = D.parts >= X.parts5().length, row = (n, z) => `<tr><td class="btN">${n}</td><td>${z.n}</td>${z.n ? `<td>${Math.round(z.w)} %</td><td class="${cls(z.r)}">${(z.r > 0 ? "+" : z.r < 0 ? "−" : "") + Math.abs(z.r).toFixed(2)}</td><td class="${cls(z.m)}">${inr(z.m)}</td><td>${z.t.toFixed(1)}</td>` : "<td>-</td><td>-</td><td>-</td><td>-</td>"}</tr>`;
     const tab = R => `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Calls</th><th>Profit</th><th>R / call</th><th>₹ / call</th><th>t</th></tr></thead><tbody>${R.map(x => row(x[0], x[1])).join("")}</tbody></table></div>`;
@@ -179,5 +206,5 @@
       <small>After charges. Not checked: bid–ask. Calls against the share's index are left out (${D.ag}). NOT FOUND: ${D.nf} calls without the index's candle.</small></div>`;
   }
   (async () => { await null; try { if (F.native()) { await window.mzFnoBt.ready; have = (await dbKeys("7p|")).length; if (have) F.redraw(); } } catch (e) {} })();
-  window.mzStar3 = { tile, page, reset: () => { D = null; }, _test: { waitBuy, playTrail, TRAILS, trailPick, playFrom, limitFill, buys, live, funnel, funnelBox, report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
+  window.mzStar3 = { tile, page, six, reset: () => { D = null; }, _test: { sixData, half, waitBuy, playTrail, TRAILS, trailPick, playFrom, limitFill, buys, live, funnel, funnelBox, report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
 })();
