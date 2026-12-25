@@ -31,7 +31,7 @@
       ${PER.map(([n, f]) => `<div class="fSub">${n}</div>${tab(CAPS.map(([c, q]) => [q, of(c, f)]))}`).join("")}
       <div class="fSub">Best → worst by R / call</div>${best.map(x => `<div class="btR"><span>${x[0]}</span><b>${x[1]}</b></div>`).join("")}
       <div class="fSub">Your trailing SL · 5 years</div>${tab(all("trail"))}
-      <small>After charges. Cap of that time (AMFI, half-yearly). R = the money risked till the SL. Not checked: bid–ask. NOT FOUND: ${nf} calls without a cap${nf ? " (" + esc(Object.keys(D.nf).join(", ")) + ")" : ""}.</small></div>`;
+      <small>After charges. Cap of that time (AMFI, half-yearly). R = the money risked till the SL. Not checked: bid–ask. NOT FOUND: ${nf} calls without a cap${nf ? " (" + esc(Object.keys(D.nf).slice(0, 8).join(", ")) + (Object.keys(D.nf).length > 8 ? " …" : "") + ")" : ""}.</small></div>`;
   }
   (async () => { await null; try { if (F.native()) { await window.mzFnoBt.ready; have = (await dbKeys("7p|")).length; if (have) F.redraw(); } } catch (e) {} })();
   window.mzCap = { tile, page, _test: { add, fresh, capOf, list, load, money, set: (d, h) => { D = d; have = h; } } };
