@@ -1,0 +1,95 @@
+"use strict";
+/* ⭐⭐⭐ rule (25-Dec-2026, user): the best half of the ⭐ calls, traded with the user's trailing SL (at 1:2 the SL goes up to 1:2, at 1:3 to 1:3; 1:4 is
+   the last target, everything is booked there).
+   What "best" is comes from the 5-year run's saved calls ("7r|", "7p|", index candles "ix|"), only from things known when the call comes:
+   every feature is cut into groups, each group gets whole points = how much better (in 0.01 R a call, after charges) its calls of 2022-24 were than
+   all calls of 2022-24, pulled towards 0 when the group is small. A call's points are added up. The limit is the middle value of the
+   calls since 2025 (their results are not used for it), so about half of the calls pass. 2025 and 2026 are the test.
+   Calls against the share's own index are left out first, as in the live Screener. */
+(function () {
+  const K = window.mzFnoBt && mzFnoBt.kit, X = window.mzFnoBt && mzFnoBt._test; if (!K || !X) return;
+  const { F, dbGet, dbKeys, day, r2, inr, cls, esc } = K, SQM = 15 * 60 + 15, ND = "13", SHRINK = 300, TRAIN = "2025-01-01";
+  const PER = [["2022-24", d => d < TRAIN], ["2025", d => d >= TRAIN && d < "2026"], ["2026", d => d >= "2026"]];
+  let J = null; async function list() { if (J) return J; const r = await fetch("data/fno-index.json", { cache: "no-cache" }); if (!r.ok) throw new Error("Index list: HTTP " + r.status); const j = await r.json(); if (!j || !j.s || !j.ix || j.ix[j.ix.length - 1].id !== ND) throw new Error("The index list is not complete"); return J = j; }
+  // the state of an index just before T, by the Screener's own Nifty rule: 1 bullish, -1 bearish, 0 mixed, null = its last finished candle is missing
+  function maker(I, sess) {
+    const at = new Map(sess.map((d, i) => [d, i])), mem = new Map(), first = new Map();
+    const low = (t, v) => { let a = 0, b = t.length; while (a < b) { const m = (a + b) >> 1; if (t[m] < v) a = m + 1; else b = m; } return a; }, ts = d => Date.parse(d + "T00:00:00+05:30") / 1000;
+    return (id, d, T) => { const k = id + "|" + T; if (mem.has(k)) return mem.get(k); const s = I[id]; let v = null;
+      if (s && s.t.length && at.has(d)) { const e = low(s.t, T); if (e > 0 && s.t[e - 1] === T - 900 && day(s.t[e - 1]) === d) {
+        const fk = id + "|" + d; if (!first.has(fk)) first.set(fk, low(s.t, ts(sess[Math.max(0, at.get(d) - 21)]))); const B = []; for (let i = first.get(fk); i < e; i++) B.push({ t: s.t[i], o: s.c[i], h: s.c[i], l: s.c[i], c: s.c[i] });
+        const b = F.at(T, () => F.niftyBias(B)); if (b.up != null) v = b.up ? 1 : b.dn ? -1 : 0; } }
+      mem.set(k, v); return v; };
+  }
+  // P = [high, low, close] a minute in 1/1000 of the entry price. The SL that stood at the start of a minute is looked at first; a level reached in a
+  // minute lifts the SL at the end of that minute (closed below it = out at the new SL). A minute wholly under the SL = out at its high,
+  // one wholly above the target (1:4, or 1:2 without trailing) = booked at its low.
+  function play(trail, x, P) {
+    const e = x.e, R = e - x.sl, n = P.length / 3, m0 = X.PMIN - n + 1, q = v => v * e / 1000; let sl = x.sl, k = 0, last = e; const top = trail ? 4 : 2, tg = e + top * R;
+    for (let m = 0; m < n && m0 + m < SQM; m++) { const h = P[m * 3]; if (!h) continue; const H = q(h), Lo = q(P[m * 3 + 1]), C = q(P[m * 3 + 2]);
+      if (Lo <= sl + e * 5e-4) return { p: m > 0 && H < sl ? H : sl, k, why: "SL" }; last = C;
+      if (H >= tg - e * 5e-4) return { p: m > 0 && Lo > tg ? Lo : tg, k: top, why: "T" + top }; if (!trail) continue;
+      const g = Math.floor((H - e) / R + 5e-4 * e / R); if (g >= 2 && g > k) { k = g; sl = F.tick(e + g * R); if (C <= sl) return { p: sl, k, why: "SL" }; } }
+    return { p: last, k, why: "15:15" };
+  }
+  const mn = h => +h.slice(0, 2) * 60 + +h.slice(3, 5), dte = x => Math.round((Date.parse(x.x) - Date.parse(x.d)) / 864e5), f = k => x => x.f[k];
+  // [key, name, value, cuts: a list = fixed limits, 0 = the values themselves, 3 = thirds of the 2022-24 calls]
+  const FEAT = [["tm", "Time", x => mn(x.h) / 60, [11, 12, 13]], ["sc", "Score", f("sc"), 0], ["nf", "Nifty with the call", f("nf"), 0], ["ix", "Own index with the call", x => x.rel, 0],
+    ["rs", "RSI strength", x => x.f.rs == null ? null : x.y === "PE" ? r2(100 - x.f.rs) : x.f.rs, 3], ["rv", "Volume ×", f("rv"), 3], ["ch", "Share's move today %", f("ch"), 3], ["hm", "HV ÷ middle HV", f("hm"), 3],
+    ["iv", "IV ÷ HV", f("iv"), 3], ["th", "Theta % a day", f("th"), 3], ["sl", "SL % of premium", x => r2((x.e - x.sl) / x.e * 100), 3], ["dt", "Days to expiry", dte, 3]];
+  const grp = (g, v) => v == null || !isFinite(v) ? -1 : g.v ? g.v.indexOf(v) : g.c.filter(w => v >= w).length;
+  const points = (M, x) => M.g.reduce((s, g, i) => { const j = grp(g, FEAT[i][2](x)); return s + (j < 0 ? 0 : g.p[j]); }, 0);
+  function learn(L) {      // L = calls with .now / .tr = [day, ₹, R]
+    const T = L.filter(x => x.d < TRAIN), all = T.reduce((s, x) => s + x.tr[2], 0) / T.length;
+    const g = FEAT.map(([k, , val, cut]) => { const v = T.map(val), G = { k }; if (cut === 0) G.v = [...new Set(v)].filter(z => z != null).sort((a, b) => a - b); else if (cut === 3) { const o = v.filter(z => z != null).sort((a, b) => a - b); G.c = [...new Set([o[Math.floor(o.length / 3)], o[Math.floor(o.length * 2 / 3)]])]; } else G.c = cut;
+      const n = G.v ? G.v.length : G.c.length + 1, A = Array.from({ length: n }, () => [0, 0]); T.forEach((x, i) => { const j = grp(G, v[i]); if (j >= 0) { A[j][0]++; A[j][1] += x.tr[2]; } }); G.p = A.map(([q, s]) => q ? Math.round((s / q - all) * 100 * q / (q + SHRINK)) || 0 : 0); return G; });
+    const M = { g }, z = L.filter(x => x.d >= TRAIN).map(x => points(M, x)).sort((a, b) => a - b), n = z.length; let best = null;
+    [...new Set(z)].forEach(c => { const w = Math.abs(z.filter(q => q >= c).length / n - 0.5); if (!best || w < best[1]) best = [c, w]; }); M.cut = best ? best[0] : 0; return M;
+  }
+  const ruleText = M => `S3 ${M.cut} ` + M.g.map(g => `${g.k}:${(g.v || g.c).join("/")}=${g.p.join("/")}`).join(" ");
+  function sum(L) {      // L = [day, ₹, R]; t = days as the unit
+    const n = L.length; if (!n) return { n: 0, m: 0, r: 0, t: 0, w: 0 }; let m = 0, r = 0, w = 0; const D = new Map(); L.forEach(([d, a, b]) => { m += a; r += b; if (a > 0) w++; const g = D.get(d) || [0, 0]; g[0]++; g[1] += b; D.set(d, g); });
+    const a = r / n; let z = 0; D.forEach(g => { z += (g[1] - g[0] * a) ** 2; }); return { n, m: m / n, r: a, t: z > 0 ? r / Math.sqrt(z) : 0, w: w / n * 100 };
+  }
+  const fresh = () => ({ L: [], parts: 0, nf: 0, ag: 0, days: [], ix: 0 });
+  function add(R, W, bias, j, o) {
+    o.days.push(...R.days); R.rows.forEach((x, i) => { const P = W.prem[i]; if (!x.f || !x.a || !x.a[0] || !P || !(x.lot > 0) || !(x.e > x.sl)) return;
+      const T = Date.parse(`${x.d}T${x.h}:00+05:30`) / 1000, z = j.ix[j.s[x.s] == null ? j.ix.length - 1 : j.s[x.s]], v = bias(z.id, x.d, T); if (v == null) { o.nf++; return; } const rel = v * (x.y === "PE" ? -1 : 1); if (rel < 0) { o.ag++; return; }
+      const c = { d: x.d, h: x.h, s: x.s, y: x.y, x: x.x, e: x.e, sl: x.sl, f: x.f, rel: rel > 0 ? 1 : 0 }; [["now", false], ["tr", true]].forEach(([k, t]) => { const g = play(t, x, P), m = (g.p - x.e) * x.lot - X.cost(x.e, g.p, x.lot); c[k] = [x.d, m, m / ((x.e - x.sl) * x.lot), g.k]; }); o.L.push(c); });
+  }
+  let D = null, busy = false, have = 0;
+  async function load() {
+    await window.mzFnoBt.ready; const j = await list(), I = {}, o = fresh(); for (const k of await dbKeys("ix|")) I[k.slice(3)] = await dbGet(k); o.ix = j.ix.filter(x => I[x.id]).length; if (o.ix < j.ix.length) throw new Error("The index candles are not on this phone");
+    const sess = [...new Set(Array.from(I[ND].t, t => day(t)))], bias = maker(I, sess);
+    for (const k of await dbKeys("7p|")) { const W = await dbGet(k), R = await dbGet("7r|" + k.slice(3)); if (!W || !R || W.prem.length !== R.rows.length) continue; add(R, W, bias, j, o); o.parts++; await new Promise(r => setTimeout(r, 0)); }
+    if (o.L.filter(x => x.d < TRAIN).length < 500) throw new Error("Not enough calls of 2022-24"); o.M = learn(o.L); o.L.forEach(x => { x.pt = points(o.M, x); }); return o;
+  }
+  function judge(o) {      // the best half against the other half, 2025 and 2026 each and together, with the trailing SL
+    const h = (f, b) => sum(o.L.filter(x => f(x.d) && (x.pt >= o.M.cut) === b).map(x => x.tr)), a5 = h(PER[1][1], true), b5 = h(PER[1][1], false), a6 = h(PER[2][1], true), b6 = h(PER[2][1], false), a = h(d => d >= TRAIN, true), better = a5.r > b5.r && a6.r > b6.r;
+    return a.n < 100 ? "few" : !better ? "no" : a.r <= 0 ? "less" : a5.r > 0 && a6.r > 0 && a.t >= 2 ? "yes" : "weak";
+  }
+  function tile(rd) { return rd || !F.native() || !have ? "" : "<span>The best half</span><small>of the ⭐ calls · trailing SL</small>"; }
+  function page() {
+    const hd = K.CSS + '<div class="fBox"><div class="fHead">⭐⭐⭐ Rule</div>';
+    if (!D && !busy) { busy = true; load().then(o => { D = o; }).catch(e => { D = Object.assign(fresh(), { err: String(e && e.message || e) }); }).then(() => { busy = false; F.redraw(); }); }
+    if (!D) return hd + '<div class="fSub">Reading the saved calls…</div></div>'; if (D.err) return hd + `<div class="fWarn">⚠️ ${esc(D.err)}</div></div>`;
+    const M = D.M, full = D.parts >= X.parts5().length, row = (n, z) => `<tr><td class="btN">${n}</td><td>${z.n}</td>${z.n ? `<td>${Math.round(z.w)} %</td><td class="${cls(z.r)}">${(z.r > 0 ? "+" : z.r < 0 ? "−" : "") + Math.abs(z.r).toFixed(2)}</td><td class="${cls(z.m)}">${inr(z.m)}</td><td>${z.t.toFixed(1)}</td>` : "<td>-</td><td>-</td><td>-</td><td>-</td>"}</tr>`;
+    const tab = R => `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Calls</th><th>Profit</th><th>R / call</th><th>₹ / call</th><th>t</th></tr></thead><tbody>${R.map(x => row(x[0], x[1])).join("")}</tbody></table></div>`;
+    const rows = k => PER.flatMap(([n, f]) => [[n + " · ⭐⭐⭐", sum(D.L.filter(x => f(x.d) && x.pt >= M.cut).map(x => x[k]))], [n + " · the others", sum(D.L.filter(x => f(x.d) && x.pt < M.cut).map(x => x[k]))]]);
+    const V = { yes: "✅ Better and in profit in 2025 and 2026", weak: "⚠️ Better and in profit, but it can be luck", less: "⚠️ Better than the others, but still a loss", no: "❌ Not better than the others", few: "⚠️ Too few calls" }, nd = D.days.filter(d => d >= "2026").length, L6 = D.L.filter(x => x.d >= "2026"), n6 = L6.filter(x => x.pt >= M.cut).length;
+    const T3 = D.L.filter(x => x.d >= TRAIN && x.pt >= M.cut), ends = [["First SL or a loss at 15:15", x => x.tr[3] < 2 && x.tr[1] <= 0], ["Profit at 15:15, below 1:2", x => x.tr[3] < 2 && x.tr[1] > 0], ["1:2", x => x.tr[3] === 2], ["1:3", x => x.tr[3] === 3], ["1:4, all booked", x => x.tr[3] === 4]];
+    const lab = (g, i, j) => { const k = g.k; if (g.v) return k === "nf" || k === "ix" ? (g.v[j] ? "yes" : "no") : String(g.v[j]); const c = k === "tm" ? g.c.map(h => h + ":00") : g.c; return j === 0 ? "< " + c[0] : j === c.length ? "≥ " + c[j - 1] : c[j - 1] + " – " + c[j]; };
+    return hd + `${full ? "" : `<div class="fWarn">⏳ ${D.parts}/${X.parts5().length} parts</div>`}<div class="fSub">1:2 → SL 1:2 · 1:3 → SL 1:3 · all booked at 1:4</div>${tab(rows("tr"))}<div class="${judge(D) === "yes" ? "fSub" : "fWarn"}">${V[judge(D)]}</div>
+      <div class="btR"><span>Calls a day in 2026 · ⭐⭐⭐ of all</span><b>${nd ? (n6 / nd).toFixed(1) + " of " + (L6.length / nd).toFixed(1) : "-"}</b></div>
+      <div class="fSub">SL stays, book at 1:2</div>${tab(rows("now"))}
+      <div class="fSub">How the ⭐⭐⭐ calls ended · 2025-26</div>${ends.map(([n, f]) => { const c = T3.filter(f).length; return `<div class="btR"><span>${n}</span><b>${c} · ${T3.length ? (c / T3.length * 100).toFixed(1) : 0} %</b></div>`; }).join("")}
+      <div class="fSub">Points of a call · from 2022-24 only</div><div class="fChainWrap"><table class="fChain lStat"><tbody>${M.g.map((g, i) => `<tr><td colspan="2" class="btH">${esc(FEAT[i][1])}</td></tr>${g.p.map((p, j) => `<tr><td class="btN">${esc(lab(g, i, j))}</td><td class="${cls(p)}">${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p)}</td></tr>`).join("")}`).join("")}</tbody></table></div>
+      <div class="btR"><span>⭐⭐⭐ from</span><b>${M.cut} points</b></div><div class="fBar"><button type="button" data-act="dhs3" class="scrGo">📋 Copy the rule</button></div>
+      <small>After charges. Not checked: bid–ask. Calls against the share's index are left out (${D.ag}). NOT FOUND: ${D.nf} calls without the index's candle.</small></div>`;
+  }
+  // the rule as one line of text, to be sent to Claude
+  function copy() { if (!D || !D.M) return; const t = ruleText(D.M), done = () => { document.querySelectorAll('[data-act="dhs3"]').forEach(b => { b.textContent = "✓ Copied"; }); }, share = () => { try { MoltrixApp.shareText(t); } catch (e) { const a = document.createElement("textarea"); a.value = t; document.body.append(a); a.select(); try { document.execCommand("copy"); done(); } catch (x) {} a.remove(); } };
+    try { navigator.clipboard.writeText(t).then(done, share); } catch (e) { share(); } }
+  (async () => { await null; try { if (F.native()) { await window.mzFnoBt.ready; have = (await dbKeys("7p|")).length; if (have) F.redraw(); } } catch (e) {} })();
+  window.mzStar3 = { tile, page, copy, _test: { play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
+})();
