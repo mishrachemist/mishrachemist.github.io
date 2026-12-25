@@ -8,7 +8,7 @@
 (function fnoBacktest() {
   const F = window.mzFno && window.mzFno._bt; if (!F) return;
   const KEYD = "fnoBtD", V = 2, SCAN_FROM = "09:30", SCAN_TO = "14:45", SQ = "15:15";
-  const S = { busy: "", stop: false, msg: "", err: "", errD: "", chk: null, rule: 0, view: 5 };      // view 5 = the new set-up (js/fno-star3.js)
+  const S = { busy: "", stop: false, msg: "", err: "", errD: "", chk: null };
   const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
   const r2 = v => Math.round(v * 100) / 100, zip = x => x && [x.nf ? null : x.u, x.at, x.both, x.t1hit ? 1 : 0];
   const nap = ms => new Promise(r => setTimeout(r, ms));
@@ -370,63 +370,24 @@
 
   // ---------- the table ----------
   const CSS = `<style>.btT{max-height:340px;overflow:auto}.btD{border-top:1px solid rgba(148,163,184,.25);padding:6px 0}.btD summary{cursor:pointer;font-weight:700}.btV{grid-template-columns:repeat(4,1fr)!important}.btV3{grid-template-columns:repeat(3,1fr)!important}.btH{color:#93c5fd;padding-top:8px!important}.btN{white-space:normal!important}.btR{display:flex;flex-wrap:wrap;gap:2px 12px;justify-content:space-between;font-size:12px;padding:5px 0;border-top:1px dashed rgba(148,163,184,.2)}</style>`;
-  const inr = v => (v < 0 ? "−₹" : "₹") + Math.abs(Math.round(v)).toLocaleString("en-IN"), cls = v => v > 0 ? "fOk" : v < 0 ? "fNo" : "", sg2 = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(2), sg = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1);
-  function sum(rows, k, q) {
-    const o = { n: 0, w: 0, l: 0, r: 0, pl: 0, np: 0, nl: 0, nf: 0, both: 0, back: 0, nz: 0 };
-    rows.forEach(x => { const a = x[k]; if (!a) return; o.n++; if (!a[0]) { o.nf++; return; } const u = a[0][q || 0]; o[u[1] > 0 ? "w" : u[1] < 0 ? "l" : "nz"]++; o.r += u[1]; o.both += a[2]; if (a[3] && a[0][2][0] === "SL") o.back++; if (x.lot > 0) { o.pl += u[2] * x.lot; o.np++; } else o.nl++; });
-    return o;
-  }
+  const inr = v => (v < 0 ? "−₹" : "₹") + Math.abs(Math.round(v)).toLocaleString("en-IN"), cls = v => v > 0 ? "fOk" : v < 0 ? "fNo" : "", sg2 = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(2);
   // ---------- 📊 Study (24-Dec-2026): which calls earn after charges? ----------
   // Zerodha's option charges of Dec-2026: brokerage 20 an order, STT 0.15 % of the sale, NSE 0.03553 % both ways, SEBI 10 a crore,
   // stamp 0.003 % of the purchase, GST 18 % on brokerage + NSE + SEBI. The bid-ask gap is NOT in it (no source has its past).
   const cost = F.optCost;      // js/fno.js: one formula for the Log, the summary and the backtests
-  const FEAT = [["Time", x => x.h, ["11:00", "12:00", "13:00"]], ["CE / PE", x => x.y], ["Score", x => x.f.sc + "/10"], ["Nifty", x => x.f.nf == null ? null : x.f.nf ? "with the call" : "not with it"],
-    ["RSI strength", x => x.f.rs == null ? null : x.y === "PE" ? r2(100 - x.f.rs) : x.f.rs, 3], ["Volume ×", x => x.f.rv, 3], ["Share's move today %", x => x.f.ch, 3], ["HV ÷ middle HV", x => x.f.hm, 3], ["IV ÷ HV", x => x.f.iv, 3],
-    ["Theta % a day", x => x.f.th, 3], ["SL % of premium", x => r2((x.e - x.sl) / x.e * 100), 3], ["Premium of 1 lot ₹", x => Math.round(x.e * x.lot), 3], ["Days to expiry", x => dte(x.x, x.d), 3]];
   // n, ₹ and R a call after charges, and t = how far the average is from zero, days taken as the unit (calls of one day move together)
   function score(ix, V, dy) {
     let n = 0, r = 0, m = 0; const D = new Map(); for (const i of ix) { const v = V[i]; if (!v) continue; n++; m += v[0]; r += v[1]; const q = D.get(dy[i]) || [0, 0]; q[0]++; q[1] += v[1]; D.set(dy[i], q); }
     if (!n) return { n: 0, m: 0, r: 0, t: 0, days: 0 }; const a = r / n; let z = 0; D.forEach(q => { z += (q[1] - q[0] * a) ** 2; }); return { n, m: m / n, r: a, t: z > 0 ? r / Math.sqrt(z) : 0, days: D.size };
   }
-  let stC = null;
-  function study(R) {
-    if (stC && stC.R === R) return stC;
-    const X = R.rows.filter(x => x.f && x.lot > 0 && x.e > x.sl), nT = Math.round(R.days.length * 2 / 3), split = R.days[nT], dy = X.map(x => x.d), tr = [], te = []; X.forEach((x, i) => (x.d < split ? tr : te).push(i));
-    const val = (k, q) => X.map(x => { const a = x[k]; if (!a || !a[0]) return null; const u = a[0][q], m = u[2] * x.lot - cost(x.e, x.e + u[2], x.lot); return [m, m / ((x.e - x.sl) * x.lot)]; });
-    const V = { a: [0, 1, 2].map(q => val("a", q)), b: [0, 1, 2].map(q => val("b", q)) };
-    // groups of every feature; the limits come from the first 4 months only
-    const G = FEAT.map(([name, f, cut]) => { const v = X.map(f); let c = cut, L;
-      if (cut === 3) { const o = tr.map(i => v[i]).filter(z => z != null).sort((p, q) => p - q); c = o.length ? [...new Set([o[Math.floor(o.length / 3)], o[Math.floor(o.length * 2 / 3)]])] : []; }
-      if (c) { const g = v.map(z => z == null ? -1 : c.filter(w => z >= w).length); L = [...Array(c.length + 1).keys()].map(j => ({ t: j === 0 ? "< " + c[0] : j === c.length ? "≥ " + c[j - 1] : c[j - 1] + " – " + c[j], on: g.map(z => z === j) }));
-        const all = L.slice(); if (L.length > 2) for (let j = 1; j < c.length; j++) all.push({ t: "< " + c[j], on: g.map(z => z >= 0 && z <= j) }, { t: "≥ " + c[j - 1], on: g.map(z => z >= j) }); return { name, L, all }; }
-      L = [...new Set(v)].filter(z => z != null).sort((p, q) => parseFloat(p) - parseFloat(q) || (p < q ? -1 : 1)).map(z => ({ t: String(z), on: v.map(w => w === z) })); return { name, L, all: L }; });
-    // the rule: one or two conditions + one way of booking, chosen on the first 4 months alone (at least 1 call a day, on half of the days)
-    let best = null, tried = 0; const test = (k, q, cs) => { const s = score(tr.filter(i => cs.every(c => c.on[i])), V[k][q], dy); tried++; if (s.n >= nT && s.days >= nT / 2 && s.r > 0 && (!best || s.t > best.tr.t)) best = { k, q, cs, tr: s }; };
-    for (const k of ["a", "b"]) for (let q = 0; q < 3; q++) { test(k, q, []); G.forEach((g, i) => g.all.forEach(c => { const A = Object.assign({ name: g.name }, c); test(k, q, [A]); for (let j = i + 1; j < G.length; j++) G[j].all.forEach(d => test(k, q, [A, Object.assign({ name: G[j].name }, d)])); })); }
-    // ... and only then looked at on the last 2 months, once
-    if (best) { const ix = te.filter(i => best.cs.every(c => c.on[i])); best.te = score(ix, V[best.k][best.q], dy); const w = ix.filter(i => V[best.k][best.q][i]), pv = w.reduce((s, i) => s + X[i].e * X[i].lot, 0) / (w.length || 1); best.room = pv ? best.te.m / pv * 100 : 0; best.ok = best.te.n < 20 ? "few" : best.te.r <= 0 ? "no" : best.te.t >= 2 ? "yes" : "weak"; }
-    return stC = { R, n: X.length, tr, te, nT, nE: R.days.length - nT, split, V, G, dy, best, tried };
-  }
-  function studyBox(R, q, dt) {
-    if (!R.rows.some(x => x.f)) return `<div class="fWarn">▶ Run 6 months once more</div>`;
-    const T = study(R), B = T.best, c2 = s => s.n ? `<td>${s.n}</td><td class="${cls(s.m)}">${inr(s.m)}</td>` : "<td>0</td><td>-</td>";
-    const last = dt(R.days[R.days.length - 1]), h1 = `${dt(R.days[0])} → ${dt(R.days[T.nT - 1])}`, h2 = `${dt(T.split)} → ${last}`;
-    const row = (t, on) => { const f = ix => score(on ? ix.filter(i => on[i]) : ix, T.V.a[q], T.dy); return `<tr><td class="btN">${esc(t)}</td>${c2(f(T.tr))}${c2(f(T.te))}</tr>`; };
-    const V = { yes: "✅ Held in the last 2 months", weak: "⚠️ Profit in the last 2 months, but it can be luck", no: "❌ Failed in the last 2 months", few: "⚠️ Too few calls in the last 2 months" };
-    const rule = B ? `<div class="fSub">${esc((B.k === "a" ? "⭐" : "⭐⭐") + " · " + RULES[B.q])}</div>${B.cs.map(c => `<div class="btR"><span>${esc(c.name)}</span><b>${esc(c.t)}</b></div>`).join("")}
-      <div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Calls</th><th>a day</th><th>R / call</th><th>₹ / call</th><th>t</th></tr></thead><tbody>${[["Chosen on " + h1, B.tr, T.nT], ["Tested on " + h2, B.te, T.nE]].map(([n, s, d]) => `<tr><td class="btN">${n}</td><td>${s.n}</td><td>${(s.n / d).toFixed(1)}</td><td class="${cls(s.r)}">${sg2(s.r)}</td><td class="${cls(s.m)}">${inr(s.m)}</td><td>${s.t.toFixed(1)}</td></tr>`).join("")}</tbody></table></div>
-      <div class="${B.ok === "yes" ? "fSub" : "fWarn"}">${V[B.ok]}</div>${B.te.m > 0 ? `<small>Room for bid–ask: ${B.room.toFixed(1)} % of the premium</small>` : ""}` : `<div class="fWarn">❌ No rule made a profit in the first 4 months</div>`;
-    return `<div class="fSub">Best rule of ${T.tried.toLocaleString("en-IN")}</div>${rule}<div class="fSub">⭐ · ${RULES[q]} · ₹ a call after charges</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th colspan="2">${h1}</th><th colspan="2">${h2}</th></tr></thead><tbody>${row("All ⭐")}${T.G.map(g => `<tr><td colspan="5" class="btH">${esc(g.name)}</td></tr>${g.L.map(l => row(l.t, l.on)).join("")}`).join("")}</tbody></table></div>`;
-  }
-  // 🕰️ Dhan 6 months: the website shows the phone's last results
-  // rd = the website's copy of the phone's results (null in the app)
-  const got = rd => rd ? (x => x && x.v === V ? x : null)(rd.btd) : load(KEYD);
-  const page = rd => box(got(rd), !rd && F.native());
+  // 🕰️ Dhan 6 months: only the set-up of now (25-Dec-2026, user: the page was full of duplicates; the ⭐ / ⭐⭐ totals, days, calls and study are gone, the saved
+  // calls are not touched). Its numbers need the phone's saved minutes, so the website has no such tile. rd = the website's copy of the phone's data (null in the app)
+  const page = rd => !rd && F.native() && window.mzStar3 ? box(load(KEYD)) : "";
   function tile(rd) {      // the line on the Log tab's tile; "" = no tile
-    const R = got(rd), can = !rd && F.native(); if (!R && !can) return "";
-    if (!rd && /^[dc]$/.test(S.busy)) return "<span>Running…</span><small>keep the app open</small>";
+    if (rd || !F.native() || !window.mzStar3) return ""; const R = load(KEYD);
+    if (/^[dc]$/.test(S.busy)) return "<span>Running…</span><small>keep the app open</small>";
     if (!R) return `<span>Not run yet</span><small>real premium</small>`;
-    const o = sum(R.rows, "a", 0); return rd ? `<span>${R.days.length} days</span><small>⭐ ${o.n} calls</small>` : `<span>${R.days.length} days</span><small>new set-up · old set-up</small>`;
+    return `<span>${R.days.length} days</span><small>after charges</small>`;
   }
   function barD(y5, l) {      // l = the live calls check (js/fno-live.js)
     const t = hasDhan() ? tok() : {}, left = t.exp ? t.exp - Date.now() / 1000 : null, b = (a, x, off) => `<button type="button" data-act="${a}" class="scrGo" ${off ? "disabled" : ""}>${x}</button>`;
@@ -436,29 +397,14 @@
       <div class="fBar"><span class="fStatus" ${mine ? 'id="fnoBtMsg"' : ""}>${esc(mine ? S.msg : er ? "⚠️ " + er : !t.has ? "No token" : left == null ? "Token saved" : left <= 0 ? "⚠️ Token expired" : "Token: " + Math.floor(left / 3600) + " h left")}</span></div>
       ${(S.chk || []).map(x => `<div class="btR"><span>${x[1] ? "✅" : "❌"} ${esc(x[0])}</span><span>${esc(x[2])}</span></div>`).join("")}`;
   }
-  function box(R, can) {
-    const src = "Dhan · 6 months · real premium", n6 = can && !!window.mzStar3, vw = S.view === 5 && !n6 ? 0 : S.view;      // the website has no saved minutes: no new set-up there
-    const bar = can ? barD() : "";
-    if (!R) return can ? `${CSS}<div class="fBox"><div class="fHead">🕰️ Backtest <small>${src}</small></div>${bar}</div>` : "";
-    const D = R.days.slice().reverse(), by = d => R.rows.filter(x => x.d === d), dt = d => `${d.slice(8)}-${MON[+d.slice(5, 7) - 1]}`;
-    const q = S.rule, hasLog = q === 0 && Object.keys(R.log).length, rs = o => o.np ? inr(o.pl) + (o.nl ? "*" : "") : "NOT FOUND";
-    const cell = o => o.n ? `<td>${o.n}</td><td class="fOk">${o.w}</td><td class="fNo">${o.l}</td><td class="${cls(o.r)}">${sg(o.r)}</td><td class="${cls(o.pl)}">${rs(o)}</td>` : `<td>0</td><td>-</td><td>-</td><td>-</td><td>-</td>`;
-    const tot = k => { const c = sum(R.rows, k, 0); return `<tr><td colspan="6" class="btH">${k === "a" ? "⭐" : "⭐⭐"} ${c.n} calls · ${(c.n / D.length).toFixed(1)} a day</td></tr>` + RULES.map((name, i) => { const o = sum(R.rows, k, i);
-      return `<tr><td class="btN">${name}${i === 2 ? " ✓" : ""}</td><td class="fOk">${o.w}</td><td class="fNo">${o.l}</td><td class="${cls(o.r)}">${sg(o.r)}</td><td class="${cls(o.pl)}">${rs(o)}</td><td class="${cls(o.pl)}">${o.np ? inr(o.pl / o.np) : "NOT FOUND"}</td></tr>`; }).join(""); };
-    const th = "<th>Calls</th><th>Profit</th><th>Loss</th><th>R</th><th>₹ 1 lot</th>";
-    const tbl = k => `<div class="fSub">${k === "a" ? "⭐ T1 1:1 · T2 1:2" : "⭐⭐ T1 1:2 · T2 1:3"} · ${RULES[q]}</div><div class="fChainWrap btT"><table class="fChain lStat"><thead><tr><th>Day</th>${th}${hasLog ? "<th>Real Log</th>" : ""}</tr></thead><tbody>${D.map(d => { const L = R.log[d], i = k === "a" ? 0 : 2;
-      return `<tr><td>${dt(d)}</td>${cell(sum(by(d), k, q))}${hasLog ? `<td>${L && L[i] ? `${L[i]} · ${sg(L[i + 1])}R` : "-"}</td>` : ""}</tr>`; }).join("")}</tbody></table></div>`;
-    const z = a => !a ? "" : !a[0] ? "NOT FOUND" : `<b class="${cls(a[0][q][1])}">${esc(a[0][q][0])} ${sg(a[0][q][1])}R</b>`;
-    const list = D.map(d => { const L = by(d); return L.length ? `<details class="btD"><summary>${dt(d)} · ${L.length}</summary>${L.map(x => `<div class="btR"><span>${esc(x.h)} <b>${esc(x.s)} ${x.k} ${x.y}</b></span><span>${x.e.toFixed(2)} · SL ${x.sl.toFixed(2)}</span><span>⭐ ${z(x.a)}${x.b ? ` ⭐⭐ ${z(x.b)}` : ""}</span></div>`).join("")}</details>` : ""; }).join("");
-    const nb = sum(R.rows, "a").both, nl = sum(R.rows, "a").nl, a = new Date(R.at);
-    return `${CSS}
-      <div class="fBox"><div class="fHead">🕰️ Backtest <small>Dhan · ${dt(D[D.length - 1])} → ${dt(D[0])} · ${D.length} days · ${R.n} shares</small></div>${bar}
-      ${R.real ? (R.fit != null && (R.fit < 0.8 || R.fit > 1.25) ? `<div class="fWarn">⚠️ The premiums do not fit the expected expiry (×${R.fit}) - send this to Claude before using the result.</div>` : "") : ""}
-      <div class="fTabs btV btV3">${(n6 ? [["New set-up", 5]] : []).concat(["Total", "⭐ Days", "⭐⭐ Days", "Calls", "📊 Study"].map((x, i) => [x, i])).map(([x, i]) => `<button type="button" data-act="btview${i}" class="${i === vw ? "on" : ""}">${x}</button>`).join("")}</div>${vw === 5 ? mzStar3.six(R) + "</div>" : `
-      ${vw ? `<div class="fTabs">${RULES.map((x, i) => `<button type="button" data-act="btrule${i}" class="${i === q ? "on" : ""}">${x}</button>`).join("")}</div>` : ""}
-      ${vw === 1 ? tbl("a") : vw === 2 ? tbl("b") : vw === 3 ? list || "<small>-</small>" : vw === 4 ? studyBox(R, q, dt) + "<br>" : `<div class="fSub">Old set-up · before charges</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Profit</th><th>Loss</th><th>R</th><th>₹ 1 lot</th><th>₹ / call</th></tr></thead><tbody>${tot("a")}${tot("b")}</tbody></table></div>
-      <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}. ✓ = the rule of the calls now.</small><br>`}
-      <small>Not checked: bid–ask, index calls${vw === 4 ? "" : ", charges"}. SL and target in one minute = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`}`;
+  function box(R) {
+    const bar = barD(), dt = d => `${d.slice(8)}-${MON[+d.slice(5, 7) - 1]}`, hd = x => `${CSS}<div class="fBox"><div class="fHead">🕰️ Backtest <small>${x}</small></div>${bar}`;
+    if (!R) return hd("Dhan · 6 months · real premium") + "</div>";
+    const a = new Date(R.at), n = R.days.length;
+    return `${hd(`Dhan · ${dt(R.days[0])} → ${dt(R.days[n - 1])} · ${n} days · ${R.n} shares`)}
+      ${R.real && R.fit != null && (R.fit < 0.8 || R.fit > 1.25) ? `<div class="fWarn">⚠️ The premiums do not fit the expected expiry (×${R.fit}) - send this to Claude before using the result.</div>` : ""}
+      ${mzStar3.six(R)}
+      <small>${R.miss ? `${R.miss} share(s) without candles. ` : ""}Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`;
   }
-  window.mzFnoBt = { pick(k, i) { S[k] = i; F.redraw(); }, page, tile, page5, tile5, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, kit: { prem, ids, S, F, job, say, pool, dh, candles, sessions, dbGet, dbPut, dbKeys, dbDel, add, day, hm, iso, esc, r2, inr, cls, barD, CSS, setPx: v => { px = v; } }, _test: { track, rejump, rejumpAll, iso8: x => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(x); return m ? `${m[3]}-${String(MON.findIndex(z => z.toLowerCase() === m[2].toLowerCase()) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}` : String(x).slice(0, 10); }, premPath, SW, SC, PMIN, old5, END5, cur5, setLists: x => { LISTS = x; }, scans, sessions, wrapT, probe5, fill5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, study, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, sum, S } };
+  window.mzFnoBt = { page, tile, page5, tile5, dhan, load, ready, stop() { S.stop = true; }, busy: () => !!S.busy, kit: { prem, ids, S, F, job, say, pool, dh, candles, sessions, dbGet, dbPut, dbKeys, dbDel, add, day, hm, iso, esc, r2, inr, cls, barD, CSS, setPx: v => { px = v; } }, _test: { track, rejump, rejumpAll, iso8: x => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(x); return m ? `${m[3]}-${String(MON.findIndex(z => z.toLowerCase() === m[2].toLowerCase()) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}` : String(x).slice(0, 10); }, premPath, SW, SC, PMIN, old5, END5, cur5, setLists: x => { LISTS = x; }, scans, sessions, wrapT, probe5, fill5, price, setPx: v => { px = v; }, dbPut, dbKeys, run5, parts5, G5, RULE5, sum5, overAt, cost, keep, RES, runD, checkD, walk, strikeBars, dbGet, bs, expiries, S } };
 })();
