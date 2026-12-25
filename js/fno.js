@@ -718,6 +718,25 @@
       <div class="fSub">New rule · by cap</div>${tab(caps(nw))}<div class="fSub">All · by cap</div>${tab(caps(K))}
       <small>After brokerage, STT and all other charges; the first table is without the bid–ask. "All" also holds the calls before 24-Dec-2026, which were counted too well (T1 touched = profit).${nf ? ` NOT FOUND: ${nf} calls without a lot size or a selling price.` : ""}${un ? ` Not read till 15:00, so in no result: ${un}.` : ""}</small></div>`;
   }
+  // ---------- is the live result proven? (25-Dec-2026, user) ---------- bought at the ask, sold at the bid, after charges (realOf); calls without a bid / ask are
+  // not counted. t as in the ⭐⭐⭐ Backtest: how far the average R a call is from zero, with the days as the unit (calls of one day move together). Under
+  // MIN days no verdict; ✅ only from OK days on, because looking every day makes a lucky 2 likely. bt = the backtest: SL hit and in profit of 2025-26, and the
+  // profit in % of the money bought (24-Jun to 23-Dec-2026) = the most that the bid-ask may cost.
+  const PROOF = { MIN: 20, OK: 60, bt: { 3: [40, 50, 0.9], 4: [32, 46, 1.07] } };
+  function proofOf(L) {
+    const D = L.filter(isDone), V = D.map(e => [e, realOf(e)]).filter(x => x[1] != null), n = V.length, by = new Map(); let m = 0, r = 0, buy = 0, lost = 0;
+    V.forEach(([e, v]) => { const q = v / ((e.entry - e.sl) * e.lot), g = by.get(e.day) || [0, 0]; g[0]++; g[1] += q; by.set(e.day, g); m += v; r += q; buy += e.entry * e.lot; lost += netOf(e) - v; });
+    let z = 0; by.forEach(g => { z += (g[1] - g[0] * r / n) ** 2; }); const days = by.size, t = days > 1 && z > 0 ? r / Math.sqrt(z) : 0, need = t > 0 ? Math.max(PROOF.OK, Math.ceil(days * (2 / t) ** 2)) : null;
+    return { n, nf: D.length - n, days, m, t, need, sl: n ? V.filter(x => x[0].status === "SL").length / n * 100 : 0, win: n ? V.filter(x => x[1] > 0).length / n * 100 : 0, lost: buy ? lost / buy * 100 : 0,
+      ok: days < PROOF.MIN ? "early" : m <= 0 || t <= 0 ? "no" : t < 2 ? "luck" : days < PROOF.OK ? "good" : "yes" };
+  }
+  function proofBox(L, k) {
+    const P = proofOf(L), B = PROOF.bt[k], p1 = v => v.toFixed(1) + " %", row = (a, b, c) => `<tr><td style="white-space:normal">${a}</td><td>${b}</td><td>${c}</td></tr>`, x = v => P.n ? v : "-";
+    const V = { early: `⏳ Too early to judge: ${P.days} of ${PROOF.MIN} days`, no: "❌ No profit so far", luck: "⚠️ In profit, but it can be luck", good: `⚠️ Good so far, but fewer than ${PROOF.OK} days`, yes: "✅ In profit, and hardly by luck" };
+    return `<div class="fBox"><div class="fHead">Live: luck or proven? <small>ask / bid, after charges</small></div><div class="${P.ok === "yes" ? "fSub" : "fWarn"}">${V[P.ok]}</div>
+      <div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Live</th><th>Backtest</th></tr></thead><tbody>${row("Days with calls", P.days, "-")}${row("Calls", P.n, "-")}${row("SL hit", x(p1(P.sl)), B[0] + " %")}${row("In profit", x(p1(P.win)), B[1] + " %")}${row("Lost to the bid–ask, % of the money bought", x(P.lost.toFixed(2) + " %"), "room " + B[2].toFixed(2) + " %")}${row("₹ / call", P.n ? `<span class="${P.m > 0 ? "fOk" : P.m < 0 ? "fNo" : ""}">${rs0(P.m / P.n)}</span>` : "-", "-")}${row("t (✅ from 2 on)", P.days > 1 ? P.t.toFixed(1) : "-", "-")}${P.ok === "luck" ? row("At this pace ✅ after about", P.need > 1000 ? "> 1,000 days" : P.need + " days", "-") : ""}</tbody></table></div>
+      <small>A verdict comes after ${PROOF.MIN} days, ✅ after ${PROOF.OK} at the earliest.${P.nf ? ` NOT FOUND: the bid–ask of ${P.nf} closed call(s), not counted here.` : ""} Backtest: 2025-26, without the bid–ask; room = its profit from 24-Jun to 23-Dec-2026, so the bid–ask must stay below it.</small></div>`;
+  }
   // what became of every ⭐⭐⭐ call that was watched for the 5 minutes
   function hsBox(L) {
     const W = L.filter(e => e.hs), n = f => W.filter(f).length, row = (a, b) => `<div class="btR" style="display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:12px"><span>${a}</span><b>${b}</b></div>`; if (!W.length) return "";
@@ -751,7 +770,7 @@
     const days = K => { const m = new Map(); K.slice(0, 200).forEach(e => { if (!m.has(e.day)) m.set(e.day, []); m.get(e.day).push(e); });
       return `<div class="fBox"><div class="fHead">Calls</div>${[...m].map(([d, x], i) => `<details class="fDay" ${i ? "" : "open"}><summary>${esc(d.split("-").reverse().join("-"))} · ${x.length}</summary>${x.map(item).join("")}</details>`).join("") || "<small>-</small>"}</div>`; };
     const tile = K => { const t = K.filter(e => e.day === today); return `<span>${t.length} today</span><small>${K.length} in all</small>`; };
-    const pages = {}; [["star3", 4, "⭐⭐⭐ Calls"], ["star35", 5, hsName(" Calls")]].forEach(([k, i, name]) => { const K = L.filter(LOG_PARTS[i][1]); pages[k] = [name, tile(K), () => part(LOG_PARTS[i]) + (i === 5 ? hsBox(L) : "") + (i > 1 ? netBox(K, today, wk) : "") + days(K)]; });
+    const pages = {}; [["star3", 4, "⭐⭐⭐ Calls"], ["star35", 5, hsName(" Calls")]].forEach(([k, i, name]) => { const K = L.filter(LOG_PARTS[i][1]); pages[k] = [name, tile(K), () => proofBox(K, i === 5 ? 4 : 3) + part(LOG_PARTS[i]) + (i === 5 ? hsBox(L) : "") + (i > 1 ? netBox(K, today, wk) : "") + days(K)]; });
     pages.study = ["📊 Study", "<span>What works</span><small>checks · scores · times</small>", () => studyHtml(logLoad())];
     if (bt) { const d = bt.tile(bd); if (d) pages.btd = ["🕰️ Dhan 6 months", d, () => bt.page(bd)]; const lv = window.mzLive && mzLive.tile(rm); if (lv) pages.live = ["🔍 Live or backtest?", lv, () => mzLive.page()]; const s3 = window.mzStar3 && mzStar3.tile(rm); if (s3) pages.s3 = ["⭐⭐⭐ Backtest", s3, () => mzStar3.page()]; }
     v.innerHTML = `<div class="fBar"><button type="button" data-act="logupd" class="scrGo" ${lb ? "disabled" : ""}>${lb ? "…" : rm ? "⟳ Reload" : "⟳ Update results"}</button>
@@ -1549,7 +1568,7 @@
     _bt: { half: HS_ICON, hsOn, netOf, isDone, s3: { points: x => s3Points(x), cut: S3.cut, g: S3.g }, native, callT, yahoo, listOf, logLoad: () => logLoad(), prefilter, hvMedian, optCost, greeks, nCdf, tick, optLevels, niftyBias: b => niftyBias(b, MK.in), tenChecks: (b, nb, side) => tenChecks(b, nb, side, MK.in),
       PICK, AG, RISK_FREE, PER: SCRS.fno.per, TOP: SCRS.fno.optTop, day: t => mDay(MK.in, t), hm: t => mSlot(MK.in, t), at: (t, f) => { clock = t * 1000; try { return f(); } finally { clock = 0; } },
       lots: async () => { try { await lotCsv(); } catch (e) {} return lotLoad().l; }, redraw: () => renderLog(), saved: () => relayQueue() },
-    _test: { sumRun, sumOnOpen, loadImg, SUM, quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
+    _test: { proofOf, proofBox, PROOF, sumRun, sumOnOpen, loadImg, SUM, quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
       indexTrend, pickChecks, scrChecks: (bars, nb, side) => tenChecks(bars, nb, side, MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); sumOnOpen(); });
