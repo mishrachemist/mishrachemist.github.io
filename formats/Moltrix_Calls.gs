@@ -7,6 +7,7 @@
  *  Moltrix Edge (F&O)       : ⭐ and ⭐⭐ F&O Screener option calls (BUY CE / PE) + T1 / T2 / SL / close updates
  *  Moltrix Orbit (Swing)    : stocks newly in the V5 PRO "V&T breakout screen" list with CAR Rating "Buy…" (alert only, no SL / target)
  *
+ *  25-Dec-2026 (3): 3.5⭐ calls (ag4): a ⭐⭐⭐ call that did not fall below its price in 5 minutes, bought at the price then; own messages, own summary.
  *  25-Dec-2026 (2): ⭐⭐⭐ calls (ag3): the best half of the ⭐ calls, trailing SL (1:2 → SL 1:2, 1:3 → SL 1:3, all booked at 1:4); own messages, own summary.
  *  25-Dec-2026: SL also in % of the premium; the day-end summary's net is after charges.
  *  23-Dec-2026 (evening): one exit for every call (e.bx) - "Book full at" one price (⭐ 1:2, ⭐⭐ 1:3), SL stays till then; no T1 message any more.
@@ -373,10 +374,10 @@ function n2(v) {   // 2 decimals with Indian commas (no Intl - not sure in every
 const slPct = e => e.entry > 0 && e.sl > 0 ? " (-" + ((e.entry - e.sl) / e.entry * 100).toFixed(1) + "%)" : "";
 const callTitle = e => "BUY " + e.sym + " " + e.strike + " " + e.type;
 // 23-Dec-2026: ag = ⭐ call, ag2 = ⭐⭐ call (the same option with T1 1:2, T2 1:3); two = the ⭐⭐ twin when one message covers both
-const stars = (e, two) => e.ag3 ? "⭐⭐⭐ " : two ? "⭐ + ⭐⭐ " : e.ag2 ? "⭐⭐ " : "⭐ ";
+const stars = (e, two) => e.ag4 ? "3.5⭐ " : e.ag3 ? "⭐⭐⭐ " : two ? "⭐ + ⭐⭐ " : e.ag2 ? "⭐⭐ " : "⭐ ";
 function newCallText(e, b, two) {
-  if (e.ag3) return "📋 " + stars(e) + "<b>" + esc(callTitle(e)) + "</b>" + (b ? chartIcon(b, callChart(b, e)) : "") + (e.exp ? " · exp " + esc(e.exp) : "") +
-    "\nPremium: " + n2(e.entry) + "\nSL: " + n2(e.sl) + slPct(e) + "\n🎯 1:2 at " + n2(e.l2) + " → SL up to " + n2(e.l2) + "\n🎯 1:3 at " + n2(e.l3) + " → SL up to " + n2(e.l3) +
+  if (e.ag3 || e.ag4) return "📋 " + stars(e) + "<b>" + esc(callTitle(e)) + "</b>" + (b ? chartIcon(b, callChart(b, e)) : "") + (e.exp ? " · exp " + esc(e.exp) : "") +
+    "\nPremium: " + n2(e.entry) + (e.ag4 ? " (⭐⭐⭐ call at " + n2(e.ref) + ", no fall below it in 5 minutes)" : "") + "\nSL: " + n2(e.sl) + slPct(e) + "\n🎯 1:2 at " + n2(e.l2) + " → SL up to " + n2(e.l2) + "\n🎯 1:3 at " + n2(e.l3) + " → SL up to " + n2(e.l3) +
     "\n🎯 1:4 at <b>" + n2(e.t2) + "</b> → book full\nElse square-off 15:15\n🕒 " + hmOfUnix(e.t) + " IST" + FOOT;
   const ic = b ? chartIcon(b, callChart(b, e)) : "", t = x => "T1: " + n2(x.t1) + " · T2: " + n2(x.t2);
   return "📋 " + stars(two || e) + "<b>" + esc(callTitle(e)) + "</b>" + ic + (e.exp ? " · exp " + esc(e.exp) : "") +
@@ -387,8 +388,8 @@ function newCallText(e, b, two) {
 function updateText(e, prev, b, two) {
   const st = e.status, at = e.endAt ? " · " + esc(e.endAt) : "", r = e.r != null ? " (" + (e.r >= 0 ? "+" : "") + e.r + "R)" : "";
   const head = stars(e, two) + "<b>" + esc(callTitle(e)) + "</b>" + (b ? chartIcon(b, callChart(b, e)) : "");
-  if (e.ag3 && /^ACTIVE · 1:[23]$/.test(st)) return "🎯 " + head + " · " + st.slice(9) + " reached – SL up to <b>" + n2(e.tsl) + "</b>";
-  if (st === "TRAIL") return "✅ " + head + " · trailing SL " + n2(e.tsl) + " hit – closed at 1:" + e.r + at + r;
+  if ((e.ag3 || e.ag4) && /^ACTIVE · 1:[23]$/.test(st)) return "🎯 " + head + " · " + st.slice(9) + " reached – SL up to <b>" + n2(e.tsl) + "</b>";
+  if (st === "TRAIL") return "✅ " + head + " · trailing SL " + n2(e.tsl) + " hit – closed at 1:" + (e.tk || e.r) + at + r;
   if (e.bx && st === "T2") return "🎯 " + head + " · target " + n2(e.t2) + " hit (1:" + e.bx + ") – book full" + at + r;
   if (st === "ACTIVE · T1") return "🎯 " + head + " · T1 " + n2(e.t1) + " hit – book profit / move SL to entry (T2 " + n2(e.t2) + " next)";
   if (st === "T2") return "🎯🎯 " + head + " · T2 " + n2(e.t2) + " hit" + at + r;
@@ -422,13 +423,13 @@ function relayCalls() {
   const today = ist().date;
   ["fno"].forEach(w => {
     const b = w;
-    const L = (j.logs[w] || []).filter(e => e && e.key && (e.ag === true || e.ag2 === true || e.ag3 === true) && e.kind === "opt");
+    const L = (j.logs[w] || []).filter(e => e && e.key && (e.ag === true || e.ag2 === true || e.ag3 === true || e.ag4 === true) && e.kind === "opt");
     const first = P.getProperty("SENT_" + w) === null, S = pGet("SENT_" + w, {});
     const by = {}; L.forEach(e => { by[e.key] = e; });
     const isNew = e => S[e.key] === undefined, moved = e => !isNew(e) && S[e.key] !== e.status, done = {};
     L.forEach(e => {
       if (done[e.key]) return;
-      const tw = e.ag2 || e.ag3 ? null : by[e.key + "|2"], nw = isNew(e);   // the ⭐⭐ twin of a ⭐ call
+      const tw = e.ag2 || e.ag3 || e.ag4 ? null : by[e.key + "|2"], nw = isNew(e);   // the ⭐⭐ twin of a ⭐ call
       if (!nw && !moved(e)) return;
       // one message for both when both are new, or both ended the same way
       const both = tw && (nw ? isNew(tw) : moved(tw) && tw.status === e.status && /^(SL|SQ OFF|NOT WATCHED)$/.test(e.status)) ? tw : null;
@@ -470,7 +471,7 @@ function sendSummaries(j) {
   const S = (j && j.sum) || {}, today = ist().date, b = "fno";
   // 23-Dec-2026: two summaries - ⭐ calls (fno) and ⭐⭐ calls (fno2); a problem with one does not hold back the other
   const bad = [];
-  [["fno", "⭐ Single star"], ["fno2", "⭐⭐ Double star"], ["fno3", "⭐⭐⭐ Triple star"]].forEach(([w, nm]) => {
+  [["fno", "⭐ Single star"], ["fno2", "⭐⭐ Double star"], ["fno3", "⭐⭐⭐ Triple star"], ["fno4", "3.5⭐ after 5 minutes"]].forEach(([w, nm]) => {
     const s = S[w];
     // 18-Dec-2026: sent once per making - the phone's "📊 Send now" makes it again (new time "at"), which is sent again
     const sk = today + "|" + (s && s.at || "");
