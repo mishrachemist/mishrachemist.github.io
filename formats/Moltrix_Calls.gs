@@ -1,5 +1,5 @@
 /*
- * Moltrix Calls — 2 Telegram bots: Moltrix Orbit (Swing), Moltrix Edge (F&O)  (17-Dec-2026)
+ * Moltrix Calls — 3 Telegram bots: Moltrix Orbit (Swing), Moltrix Edge (F&O), Moltrix Index (Nifty 50)  (17-Dec-2026)
  *  22-Dec-2026: Moltrix Pulse (Intraday) removed; its bot gets no messages and gives no answers any more.
  *  20-Dec-2026: every call / update / Swing alert carries a "📈 Chart" button (Telegram Mini App tg-chart.html; candles via doGet);
  *  21-Dec-2026: a 📈 link after the share name instead, once the bot's Main Mini App is switched on in BotFather.
@@ -7,7 +7,8 @@
  *  Moltrix Edge (F&O)       : ⭐ and ⭐⭐ F&O Screener option calls (BUY CE / PE) + T1 / T2 / SL / close updates
  *  Moltrix Orbit (Swing)    : stocks newly in the V5 PRO "V&T breakout screen" list with CAR Rating "Buy…" (alert only, no SL / target)
  *
- *  25-Dec-2026 (7): 📊 INDEX calls (ag5): NIFTY 50 weekly options, the rule tested on 5 years; SL and targets like ⭐⭐⭐; own messages, own summary (callsum_fno5.jpg).
+ *  25-Dec-2026 (7): 📊 INDEX calls (ag5) in a bot of their own, Moltrix Index (user): NIFTY 50 weekly options, the rule tested on 5 years; SL and targets like ⭐⭐⭐;
+ *    own summary (callsum_fno5.jpg). New bot: put its token in TG_INDEX, then run addIndexBot once (never setup again: that would make a new link code and stop the instant replies).
  *  25-Dec-2026 (6): ⭐⭐⭐ calls: already at 1:1 the SL goes up to 1:1 (calls with the price l1); ⭐⭐⭐½ calls as before, from 1:2 on.
  *  25-Dec-2026 (5): a call that reaches the bot late says so; one that has already ended gets its result at once; what was sent is saved after every message.
  *  25-Dec-2026 (4): Moltrix Orbit: every Swing share with its cap group and market cap (Screener.in): small 5,000-30,000, mid 30,000-1,00,000, large from 1,00,000 Cr.
@@ -26,7 +27,7 @@
  *  Approved users cannot forward or save the calls (protect_content).
  *
  *  Script properties (Project Settings → Script properties):
- *    TG_SWING, TG_FNO  = the two BotFather tokens
+ *    TG_SWING, TG_FNO, TG_INDEX  = the BotFather tokens
  *  Everything else (owner, Microsoft sign-in, users) is saved by the script itself.
  *
  *  Setup: 1) paste this file, Save   2) add the 2 tokens   3) run setup once (allow permissions)
@@ -47,7 +48,7 @@ const FOOT = "\n<i>Educational only · not investment advice</i>";
 
 // ---------- disclaimer (17-Dec-2026): shown on /start and /disclaimer; a new user must tap "I agree" before the request goes to the owner
 const DISC_EN = "⚠️ <b>Disclaimer</b>\n" +
-  "Moltrix Orbit and Moltrix Edge are for educational and study purposes only.\n" +
+  "Moltrix Orbit, Moltrix Edge and Moltrix Index are for educational and study purposes only.\n" +
   "• The owner of these bots is not registered with SEBI as an Investment Adviser or Research Analyst.\n" +
   "• Calls are made automatically by a screener (software). They are not investment advice and not a recommendation to buy or sell any share or option.\n" +
   "• Trading in shares, futures and options is risky. You can lose part or all of your money, and F&amp;O losses can be bigger than the amount invested.\n" +
@@ -57,7 +58,7 @@ const DISC_EN = "⚠️ <b>Disclaimer</b>\n" +
   "• The owner is not responsible for any profit or loss from the use of these calls.\n" +
   "By using this bot, you accept these terms.";
 const DISC_HI = "⚠️ <b>अस्वीकरण (Disclaimer)</b>\n" +
-  "Moltrix Orbit और Moltrix Edge केवल शैक्षिक और अध्ययन के उद्देश्य से हैं।\n" +
+  "Moltrix Orbit, Moltrix Edge और Moltrix Index केवल शैक्षिक और अध्ययन के उद्देश्य से हैं।\n" +
   "• इन बॉट्स के मालिक SEBI में Investment Adviser या Research Analyst के रूप में पंजीकृत नहीं हैं।\n" +
   "• कॉल एक स्क्रीनर (सॉफ़्टवेयर) द्वारा अपने-आप बनते हैं। ये निवेश सलाह नहीं हैं और किसी शेयर या ऑप्शन को खरीदने या बेचने की सिफ़ारिश नहीं हैं।\n" +
   "• शेयर, फ़्यूचर्स और ऑप्शंस में ट्रेडिंग जोखिम भरी है। आपका कुछ या पूरा पैसा डूब सकता है। F&amp;O में नुकसान लगाई गई रक़म से भी ज़्यादा हो सकता है।\n" +
@@ -71,7 +72,9 @@ const descOf = b => BOTS[b].name + " - " + BOTS[b].about + "\n\n⚠️ For educa
 
 const BOTS = {
   swing: { prop: "TG_SWING", name: "Moltrix Orbit", about: "Swing: new CAR Rating 'Buy' stocks of the V&T breakout screen." },
-  fno:   { prop: "TG_FNO",   name: "Moltrix Edge", about: "F&O: ⭐⭐⭐, ⭐⭐⭐½ and 📊 INDEX (Nifty 50) option calls (BUY CE / PE) with live updates and day-end summaries." }
+  fno:   { prop: "TG_FNO",   name: "Moltrix Edge", about: "F&O: ⭐⭐⭐ and ⭐⭐⭐½ option calls (BUY CE / PE) with live updates and day-end summaries." },
+  // poll: asked every 5 minutes for /start, /stop, approvals (not through the Cloudflare Worker); calls still go out at once
+  index: { prop: "TG_INDEX", name: "Moltrix Index", poll: true, about: "Nifty 50 weekly option calls (BUY CE / PE) with live updates and a day-end summary." }
 };
 
 const P = PropertiesService.getScriptProperties();
@@ -156,10 +159,27 @@ function setup() {
     out.push(BOTS[b].name + ": OK  @" + me.result.username);
   });
   // so the first read posts nothing old
-  pDel("SENT_fno"); pDel("RELAY_T"); pDel("SWING_LAST"); pDel("SWING_AT");
+  pDel("SENT_fno"); pDel("SENT_index"); pDel("RELAY_T"); pDel("SWING_LAST"); pDel("SWING_AT");
   out.push("", "Now send this to EACH of the 2 bots:   /link " + code, "Then send  /login  to any one bot.");
   Logger.log(out.join("\n"));
   return out.join("\n");
+}
+
+// ================= the third bot, Moltrix Index (25-Dec-2026): run once after its token is in TG_INDEX =================
+// The other two bots are not touched. The owner is the one linked before, so no /link is needed; he only presses Start in the new bot.
+function addIndexBot() {
+  const b = "index", done = t => { Logger.log(t); return t; };
+  if (!tok(b)) return done("Token missing: Project Settings → Script properties → " + BOTS[b].prop);
+  if (["swing", "fno"].some(x => tok(x) === tok(b))) return done("This is the token of another Moltrix bot - make a new bot in BotFather and use its token");
+  if (!owner()) return done("No owner yet: the first two bots must be linked first");
+  const me = tg(b, "getMe"); if (!me.ok) return done("Token not accepted - " + me.description);
+  tg(b, "deleteWebhook", { drop_pending_updates: false });
+  tg(b, "setMyCommands", { commands: [{ command: "start", description: "Join (needs approval)" }, { command: "stop", description: "Stop getting calls" }, { command: "help", description: "Help" }, { command: "disclaimer", description: "Disclaimer" }] });
+  tg(b, "setMyDescription", { description: descOf(b) }); tg(b, "setMyShortDescription", { short_description: ABOUT_SHORT });
+  const own = owner(), U = users(b); if (!U[own]) { U[own] = Object.assign({ n: "Owner" }, users("fno")[own] || {}, { s: "a", at: Date.now() }); saveUsers(b, U); }
+  if (P.getProperty("SENT_" + b) === null) pSet("SENT_" + b, {});
+  const hi = say(b, own, "✅ <b>" + esc(BOTS[b].name) + "</b> is ready. Nifty 50 📊 INDEX calls will come here.\nOwner commands: /users  /status" + FOOT);
+  return done(BOTS[b].name + ": OK  @" + me.result.username + (hi.ok ? " - test message sent" : "\nNow open the bot in Telegram, press Start, and run addIndexBot again for the test message"));
 }
 
 // ================= every 5 minutes =================
@@ -184,7 +204,7 @@ function hookOn() {
   if (!sec) { sec = Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, ""); pSet("HOOK_SECRET", sec); }
   const out = [];
   Object.keys(BOTS).forEach(b => {
-    if (!tok(b)) return;
+    if (!tok(b) || BOTS[b].poll) return;
     const r = tg(b, "setWebhook", { url: HOOK_BASE + b, secret_token: sec, allowed_updates: ["message", "callback_query"], max_connections: 5 });
     out.push(BOTS[b].name + ": " + (r.ok ? "webhook ON" : "FAILED - " + r.description));
   });
@@ -235,7 +255,7 @@ function problem(msg) {
 
 // ================= updates of one bot: join requests, approvals, owner commands =================
 function pollBot(b) {
-  if (P.getProperty("HOOK_ON") === "1") return;      // webhook mode: updates come to doPost at once
+  if (P.getProperty("HOOK_ON") === "1" && !BOTS[b].poll) return;      // webhook mode: updates come to doPost at once
   const off = Number(pGet("OFF_" + b, 0)) || 0;
   const r = tg(b, "getUpdates", { offset: off, timeout: 0, allowed_updates: ["message", "callback_query"] });
   if (!r.ok || !r.result || !r.result.length) return;
@@ -425,9 +445,10 @@ function relayCalls() {
   if (j && Array.isArray(j.holidays) && j.holidays.length) pSet("NSE_HOL", j.holidays);   // NSE trading holidays, read on the phone
   if (!j || !j.logs || Number(pGet("RELAY_T", 0)) === j.t) return;
   const today = ist().date;
-  ["fno"].forEach(w => {
+  ["fno", "index"].forEach(w => {      // 📊 INDEX calls (ag5) only to their own bot, all others to Edge
+    if (w === "index" && !tok(w)) return;
     const b = w, keep = Utilities.formatDate(new Date(Date.now() - 1 * 86400000), "Asia/Kolkata", "yyyy-MM-dd");      // only today and yesterday: a script property holds 9 KB
-    const L = (j.logs[w] || []).filter(e => e && e.key && e.day >= keep && (e.ag === true || e.ag2 === true || e.ag3 === true || e.ag4 === true || e.ag5 === true) && e.kind === "opt");
+    const L = (j.logs.fno || []).filter(e => e && e.key && e.day >= keep && (w === "index" ? e.ag5 === true : e.ag === true || e.ag2 === true || e.ag3 === true || e.ag4 === true) && e.kind === "opt");
     const first = P.getProperty("SENT_" + w) === null, S = pGet("SENT_" + w, {});
     const by = {}; L.forEach(e => { by[e.key] = e; });
     const isNew = e => S[e.key] === undefined, moved = e => !isNew(e) && S[e.key] !== e.status, done = {};
@@ -476,11 +497,11 @@ function pingFile() {
 // The phone makes it after the market (Android app wakes at 15:45) only on a day with ⭐ calls; sent once a day per bot.
 const SUM_URL = w => "https://graph.microsoft.com/v1.0/me/drive/special/approot:/callsum_" + w + ".jpg:/content";
 function sendSummaries(j) {
-  const S = (j && j.sum) || {}, today = ist().date, b = "fno";
+  const S = (j && j.sum) || {}, today = ist().date;
   // 23-Dec-2026: two summaries - ⭐ calls (fno) and ⭐⭐ calls (fno2); a problem with one does not hold back the other
   const bad = [];
-  [["fno", "⭐ Single star"], ["fno2", "⭐⭐ Double star"], ["fno3", "⭐⭐⭐ Triple star"], ["fno4", "⭐⭐⭐½ after 5 minutes"], ["fno5", "📊 INDEX Nifty 50"]].forEach(([w, nm]) => {
-    const s = S[w];
+  [["fno", "⭐ Single star"], ["fno2", "⭐⭐ Double star"], ["fno3", "⭐⭐⭐ Triple star"], ["fno4", "⭐⭐⭐½ after 5 minutes"], ["fno5", "📊 INDEX"]].forEach(([w, nm]) => {
+    const s = S[w], b = w === "fno5" ? "index" : "fno";
     // 18-Dec-2026: sent once per making - the phone's "📊 Send now" makes it again (new time "at"), which is sent again
     const sk = today + "|" + (s && s.at || "");
     if (!s || s.day !== today || !(s.n > 0) || !tok(b) || String(pGet("SUM_" + w, "")) === sk || (!s.at && pGet("SUM_" + w, "") === today)) return;
