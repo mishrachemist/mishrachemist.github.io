@@ -540,7 +540,7 @@
   // fnoSigLog: option calls only - Option chain BUY CE / PE and F&O Screener BUY CE / PE.
   // Options: NSE gives no premium candles here, so the premium is checked each time its chain is read (F&O screen, Screener
   // scan, ⟳ Update results, background scan).
-  const LOG_KEY = "fnoSigLog", LOG_MAX = 1000;
+  const LOG_KEY = "fnoSigLog", LOG_RAW = 700, LOG_STAR = 4000;
   const MK = {
     in: { id: "in", tz: "Asia/Kolkata", open: "09:15", close: "15:30", win: ["09:30", "14:45"], sfx: ".NS", tick: 0.05, bias: "^NSEI", biasName: "Nifty" }
   };
@@ -556,7 +556,14 @@
   const mDay = (m, t) => ist(t).slice(0, 10), mSlot = (m, t) => ist(t).slice(11, 16);
   const mTick = (m, v) => Math.round(v * (1 / m.tick)) / (1 / m.tick);
   const logLoad = () => { if (relayMode() && relay.data) return (relay.data.logs && relay.data.logs.fno) || []; try { return JSON.parse(localStorage.getItem(LOG_KEY) || "[]").filter(e => e.kind === "opt"); } catch (e) { return []; } };
-  const logSave = L => { try { localStorage.setItem(LOG_KEY, JSON.stringify(L.slice(-LOG_MAX))); } catch (e) {} };
+  // 25-Dec-2026: the Log kept the last 1000 entries of every kind - about 11 days, then ⭐⭐⭐ calls would have been lost and "All" wrong. Now only the oldest raw
+  // calls go (never today's); ⭐⭐⭐ / ⭐⭐⭐½ calls stay (4000 = more than a year), without the check marks once they are finished. Phone storage full = fewer raw calls.
+  const slim = e => { if (!e.final || !("ck" in e || "pc" in e)) return e; const o = Object.assign({}, e); ["ck", "pc", "lv", "dl", "gm", "th", "of"].forEach(k => delete o[k]); return o; };
+  function logTrim(L, raw) {
+    const star = e => !!(e.ts || e.hs), today = mDate(MK.in, new Date()); let r = L.filter(e => !star(e)).length - raw, s = L.filter(star).length - LOG_STAR;
+    return L.filter(e => star(e) ? !(s > 0 && s--) : !(r > 0 && e.day < today && r--)).map(e => star(e) ? slim(e) : e);
+  }
+  const logSave = L => { for (const raw of [LOG_RAW, 250, 0]) { try { localStorage.setItem(LOG_KEY, JSON.stringify(logTrim(L, raw))); return; } catch (e) { if (!raw) mzErrAdd("F&O Log not saved", String(e && e.message || e)); } } };
   (function fnoFresh18Dec() {   // 18-Dec-2026 (the user's choice): F&O log - calls before 18-Dec-2026 (old rules, mostly SL) removed once
     try { if (localStorage.getItem("fnoLogFresh") === "2026-12-18") return; logSave(logLoad().filter(e => e.day >= "2026-12-18")); localStorage.setItem("fnoLogFresh", "2026-12-18"); } catch (e) {}
   })();
@@ -583,6 +590,10 @@
   // alone; none = bought at the price then (entry), with the SL and the 1:2 / 1:3 / 1:4 prices of the ⭐⭐⭐ call. Read too seldom, too late or already at
   // 1:2 = NOT BOUGHT. Only what was bought is a call (hsOn): shown, sent and counted.
   const HS = { WAIT: 300, LATE: 480, MIN: 3 }, hsOn = e => !!e.hs && !/^(WAITING|DIPPED|NOT BOUGHT|NOT WATCHED)$/.test(e.status || "");
+  // 25-Dec-2026: a call nobody read after 15:00 has no 15:15 price - its last premium can be hours old. Till then it was counted as squared off at that price;
+  // such calls are now NOT WATCHED and in no result (stale = one that was closed that way before)
+  const LAST_OK = "15:00", lastOk = e => !!e.seenAt && istDate(new Date(e.seenAt)) === e.day && istHM(new Date(e.seenAt)) >= LAST_OK;
+  const stale = e => e.status === "SQ OFF" && !e.endAt && !!e.seenAt && !lastOk(e), isDone = e => CLOSED.test(e.status || "") && !stale(e);
   const tgt = e => e.t2, tgtR = e => e.ts || e.hs ? 4 : e.ds ? 3 : 2;
   const rOf = (e, n) => e.ds ? n + 1 : n;   // profit in R at T1 (n = 1) / T2 (n = 2)
   function logWatchOptions(sym, ch) {
@@ -641,7 +652,7 @@
       changed = true; e.final = true;
       if (e.hs && e.status === "WAITING") e.status = "NOT BOUGHT";
       else if (e.t1hit && !e.bk) Object.assign(e, { status: "T1", r: rOf(e, 1) });
-      else if (e.seen > 1 && e.lastP != null) Object.assign(e, { status: "SQ OFF", r: Math.round((e.lastP - e.entry) / (e.entry - e.sl) * 100) / 100 });
+      else if (e.seen > 1 && e.lastP != null && lastOk(e)) Object.assign(e, { status: "SQ OFF", r: Math.round((e.lastP - e.entry) / (e.entry - e.sl) * 100) / 100 });
       else Object.assign(e, { status: "NOT WATCHED", r: null });
     });
     if (changed) logSave(L);
@@ -682,7 +693,7 @@
   // Zerodha's option charges of Dec-2026 (buy + sell of one lot): brokerage 20 an order, STT 0.15 % of the sale, NSE 0.03553 % both ways,
   // SEBI 10 a crore, stamp 0.003 % of the purchase, GST 18 % on brokerage + NSE + SEBI. The backtests (js/fno-bt.js) use this same function.
   const optCost = (e, x, lot) => { const b = e * lot, v = Math.max(0, x) * lot, tx = (b + v) * 0.0003553, se = (b + v) * 1e-6; return 40 + tx + se + (40 + tx + se) * 0.18 + v * 0.0015 + b * 0.00003; };
-  const exitOf = e => e.status === "T2" ? e.t2 : e.status === "T1" ? e.t1 : e.status === "SL" ? e.sl : e.status === "TRAIL" ? e.tsl : e.status === "SQ OFF" ? e.lastP : null;
+  const exitOf = e => e.status === "T2" ? e.t2 : e.status === "T1" ? e.t1 : e.status === "SL" ? e.sl : e.status === "TRAIL" ? e.tsl : e.status === "SQ OFF" && !stale(e) ? e.lastP : null;
   const netOf = e => { const x = exitOf(e); return x != null && e.lot > 0 && e.entry > 0 ? (x - e.entry) * e.lot - optCost(e.entry, x, e.lot) : null; };
   // cap: AMFI's half-yearly list (data/fno-cap.json), the newest one that is not later than the day; null = not known
   let CAPS = null, capTry = null;
@@ -690,14 +701,14 @@
   const CAPN = [["L", "Large cap"], ["M", "Mid cap"], ["S", "Small cap"], ["I", "Index"], ["", "Cap " + NF]];
   function capOf(e) { if (e.idx) return "I"; if (!CAPS) return ""; const d = e.day || istDate(new Date(e.t * 1000)), h = d.slice(0, 4) + (d.slice(5, 7) <= "06" ? "-H1" : "-H2"), k = Object.keys(CAPS).sort().filter(x => x <= h).pop(); return (k && CAPS[k][e.sym]) || ""; }
   const rs0 = v => (v < 0 ? "−₹" : v > 0 ? "+₹" : "₹") + Math.abs(Math.round(v)).toLocaleString("en-IN");
-  function netStats(L) { const D = L.filter(e => CLOSED.test(e.status)), V = D.map(netOf).filter(v => v != null), tot = V.reduce((a, v) => a + v, 0); return { n: V.length, nf: D.length - V.length, win: V.filter(v => v > 0).length, tot }; }
+  function netStats(L) { const D = L.filter(isDone), V = D.map(netOf).filter(v => v != null), tot = V.reduce((a, v) => a + v, 0); return { n: V.length, nf: D.length - V.length, win: V.filter(v => v > 0).length, tot }; }
   function netBox(K, today, wk) {
     const row = (n, L) => { const s = netStats(L), c = s.tot > 0 ? "fOk" : s.tot < 0 ? "fNo" : ""; return `<tr><td>${n}</td><td>${s.n}</td>${s.n ? `<td>${Math.round(s.win / s.n * 100)} %</td><td class="${c}">${rs0(s.tot / s.n)}</td><td class="${c}">${rs0(s.tot)}</td>` : "<td>-</td><td>-</td><td>-</td>"}</tr>`; };
     const tab = R => `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Closed</th><th>Profit</th><th>₹ / call</th><th>₹ total</th></tr></thead><tbody>${R.join("")}</tbody></table></div>`;
-    const caps = L => CAPN.map(([k, n]) => [n, L.filter(e => capOf(e) === k)]).filter(([n, L], i) => i < 3 || netStats(L).n).map(([n, L]) => row(n, L)), nw = K.filter(e => e.bk || e.bx), nf = netStats(K).nf;
+    const caps = L => CAPN.map(([k, n]) => [n, L.filter(e => capOf(e) === k)]).filter(([n, L], i) => i < 3 || netStats(L).n).map(([n, L]) => row(n, L)), nw = K.filter(e => e.bk || e.bx), nf = netStats(K).nf, un = K.filter(e => e.status === "NOT WATCHED" || stale(e)).length;
     return `<div class="fBox"><div class="fHead">After charges <small>1 lot</small></div>${tab([row("Today", K.filter(e => e.day === today)), row("7 days", K.filter(e => e.day >= wk)), row("New rule", nw), row("All", K)])}
       <div class="fSub">New rule · by cap</div>${tab(caps(nw))}<div class="fSub">All · by cap</div>${tab(caps(K))}
-      <small>After brokerage, STT and all other charges; not the bid–ask. "All" also holds the calls before 24-Dec-2026, which were counted too well (T1 touched = profit).${nf ? ` NOT FOUND: ${nf} calls without a lot size or a selling price.` : ""}</small></div>`;
+      <small>After brokerage, STT and all other charges; not the bid–ask. "All" also holds the calls before 24-Dec-2026, which were counted too well (T1 touched = profit).${nf ? ` NOT FOUND: ${nf} calls without a lot size or a selling price.` : ""}${un ? ` Not read till 15:00, so in no result: ${un}.` : ""}</small></div>`;
   }
   // what became of every ⭐⭐⭐ call that was watched for the 5 minutes
   function hsBox(L) {
@@ -705,7 +716,7 @@
     return `<div class="fBox"><div class="fHead">The 5 minutes <small>⭐⭐⭐ calls watched</small></div>${row("Bought", n(hsOn))}${row("Fell below the call's price", n(e => e.status === "DIPPED"))}${row("Waiting now", n(e => e.status === "WAITING" && e.day === istDate()))}${row("Not followed closely enough, or already at 1:2", n(e => /^NOT /.test(e.status) || e.status === "WAITING" && e.day !== istDate()))}</div>`;
   }
   function stats(list) {
-    const done = list.filter(e => CLOSED.test(e.status));
+    const done = list.filter(isDone);
     const n = done.length, c = st => done.filter(e => e.status === st).length;
     const t1 = c("T1") + c("T2") + c("TRAIL"), r = done.reduce((s, e) => s + (e.r || 0), 0);
     return { n, signals: list.length, t1: n ? t1 / n * 100 : null, t2: n ? c("T2") / n * 100 : null, sl: n ? c("SL") / n * 100 : null, sq: n ? c("SQ OFF") / n * 100 : null,
@@ -726,17 +737,17 @@
     const cls = st => /T2|T1|TRAIL/.test(st) ? "fBuy" : st === "SL" ? "fSell" : /ACTIVE|PENDING/.test(st) ? "fWatch" : "fNone";
     const item = e => `<div class="lRow"><b>${esc(e.sym)} ${esc(e.strike)} ${esc(e.type)}${e.hs ? HS_BADGE : e.ts ? TS_BADGE : e.ds ? DS_BADGE : ""}</b><small>${esc(e.day.slice(5).split("-").reverse().join("-"))} ${esc(istHM(new Date(e.t * 1000)))}${/^[LMS]$/.test(capOf(e)) ? " · " + { L: "Large", M: "Mid", S: "Small" }[capOf(e)] : ""}</small>${(v => v == null ? "" : `<small class="${v > 0 ? "fOk" : "fNo"}" style="margin-left:auto;font-weight:700">${rs0(v)}</small>`)(netOf(e))}
       <span>${f2(e.entry)} · <span class="fNo">${f2(e.sl)}${slPct(e.entry, e.sl)}</span> · <span class="fOk">${e.ts || e.hs ? [e.l2, e.l3, e.t2].map(f2).join(" / ") : e.bk || e.bx ? f2(tgt(e)) : f2(e.t1) + " / " + f2(e.t2)}</span>${(e.ts || e.hs) && e.tsl ? ` · SL → ${f2(e.tsl)}` : ""}</span>
-      <i class="${cls(e.status)}">${esc((e.bk || e.bx) && /^T[12]$/.test(e.status) ? "TARGET" : e.status)}${e.r != null && CLOSED.test(e.status) ? ` ${e.r >= 0 ? "+" : ""}${e.r}R` : ""}</i></div>`;
+      <i class="${cls(e.status)}">${esc((e.bk || e.bx) && /^T[12]$/.test(e.status) ? "TARGET" : stale(e) ? "NOT WATCHED" : e.status)}${e.r != null && isDone(e) ? ` ${e.r >= 0 ? "+" : ""}${e.r}R` : ""}</i></div>`;
     const rm = relayMode(), lb = rm ? relay.busy : LV.busy, bt = window.mzFnoBt, bd = rm ? relay.data || {} : null;
     // 23-Dec-2026 (user): the Log is a page of tiles, each opens its own part (all in one page was too long): key: [name, line on the tile, what it opens]
     const days = K => { const m = new Map(); K.slice(0, 200).forEach(e => { if (!m.has(e.day)) m.set(e.day, []); m.get(e.day).push(e); });
       return `<div class="fBox"><div class="fHead">Calls</div>${[...m].map(([d, x], i) => `<details class="fDay" ${i ? "" : "open"}><summary>${esc(d.split("-").reverse().join("-"))} · ${x.length}</summary>${x.map(item).join("")}</details>`).join("") || "<small>-</small>"}</div>`; };
     const tile = K => { const t = K.filter(e => e.day === today); return `<span>${t.length} today</span><small>${K.length} in all</small>`; };
-    const pages = {}; [["star3", 4, "⭐⭐⭐ Calls"], ["star35", 5, hsName(" Calls")], ["scr", 1, "🔎 Screener"], ["chain", 0, "📋 Option chain"]].forEach(([k, i, name]) => { const K = L.filter(LOG_PARTS[i][1]); pages[k] = [name, tile(K), () => part(LOG_PARTS[i]) + (i === 5 ? hsBox(L) : "") + (i > 1 ? netBox(K, today, wk) : "") + days(K)]; });
+    const pages = {}; [["star3", 4, "⭐⭐⭐ Calls"], ["star35", 5, hsName(" Calls")]].forEach(([k, i, name]) => { const K = L.filter(LOG_PARTS[i][1]); pages[k] = [name, tile(K), () => part(LOG_PARTS[i]) + (i === 5 ? hsBox(L) : "") + (i > 1 ? netBox(K, today, wk) : "") + days(K)]; });
     pages.study = ["📊 Study", "<span>What works</span><small>checks · scores · times</small>", () => studyHtml(logLoad())];
-    if (bt) { const d = bt.tile(bd); if (d) pages.btd = ["🕰️ Dhan 6 months", d, () => bt.page(bd)]; const y5 = bt.tile5(rm); if (y5) pages.bt5 = ["🕰️ Dhan 5 years", y5, () => bt.page5()]; const lv = window.mzLive && mzLive.tile(rm); if (lv) pages.live = ["🔍 Live or backtest?", lv, () => mzLive.page()]; const s3 = window.mzStar3 && mzStar3.tile(rm); if (s3) pages.s3 = ["⭐⭐⭐ Backtest", s3, () => mzStar3.page()]; }
+    if (bt) { const d = bt.tile(bd); if (d) pages.btd = ["🕰️ Dhan 6 months", d, () => bt.page(bd)]; const lv = window.mzLive && mzLive.tile(rm); if (lv) pages.live = ["🔍 Live or backtest?", lv, () => mzLive.page()]; const s3 = window.mzStar3 && mzStar3.tile(rm); if (s3) pages.s3 = ["⭐⭐⭐ Backtest", s3, () => mzStar3.page()]; }
     v.innerHTML = `<div class="fBar"><button type="button" data-act="logupd" class="scrGo" ${lb ? "disabled" : ""}>${lb ? "…" : rm ? "⟳ Reload" : "⟳ Update results"}</button>
-        <span class="fStatus scrStat"><span>${L.length} calls</span><span class="mzInfoNote fRules" data-info-for="#${v.id} .scrStat">${esc(logRules())}</span></span>
+        <span class="fStatus scrStat"><span>${L.filter(e => e.ts || hsOn(e)).length} calls</span><span class="mzInfoNote fRules" data-info-for="#${v.id} .scrStat">${esc(logRules())}</span></span>
         ${rm ? "" : `<button type="button" data-act="logclr" class="scrGo" title="Clear">🗑</button>`}</div>
       ${!rm && native() && !pages[LV.page] ? sumBox() : ""}
       ${pages[LV.page] ? `<div class="fBar"><button type="button" data-log="" class="scrGo fLogBack">← Log</button><b class="fLogT">${pages[LV.page][0]}</b></div>${pages[LV.page][2]()}` : `<div class="fLogG">${Object.entries(pages).map(([k, x]) => `<button type="button" class="fLogTile" data-log="${k}"><b>${x[0]}</b>${x[1]}</button>`).join("")}</div>`}`;
@@ -748,13 +759,13 @@
   const SLOTS = [["10:30", "09:30–10:30"], ["12:00", "10:30–12:00"], ["13:30", "12:00–13:30"], ["99", "13:30–14:45"]];
   const slotOf = e => { const hm = istHM(new Date(e.t * 1000)); return (SLOTS.find(x => hm < x[0]) || SLOTS[3])[1]; };
   function studyHtml(L) {
-    const closed = L.filter(e => CLOSED.test(e.status)), done = closed.filter(e => !e.ds && !e.ts && !e.hs);   // a ⭐⭐ call is the same option as its ⭐ call: only in its own table
+    const all0 = L.filter(isDone), closed = all0.filter(e => e.bk || e.bx), done = closed.filter(e => !e.ds && !e.ts && !e.hs);   // a ⭐⭐ call is the same option as its ⭐ call: only in its own table. 25-Dec-2026: only calls with one clear exit (bk) - before 24-Dec a call that touched 1:1 and fell to SL counted as profit
     const head = `<div class="fHead">📊 Study <small>${done.length} closed call(s)</small></div>`;
-    if (!done.length) return `<div class="fBox">${head}<small>No closed call yet - the study fills as calls close (⟳ Update results).</small></div>`;
+    if (!done.length) return `<div class="fBox">${head}<small>No closed call since 24-Dec-2026 yet - the study fills as calls close (⟳ Update results).</small></div>`;
     const pct = x => x === null ? "-" : x.toFixed(0) + " %";
-    const row = (name, list) => { const s = stats(list), few = s.n < STUDY_MIN;
-      return `<tr${few ? ' style="opacity:.55"' : ""}><td>${esc(name).replace("⭐⭐⭐½", HS_ICON)}</td><td>${s.n}</td><td class="fOk">${pct(s.t1)}</td><td class="fNo">${pct(s.sl)}</td><td>${s.avgR === null ? "-" : (s.avgR >= 0 ? "+" : "") + s.avgR.toFixed(2)}</td></tr>`; };
-    const table = (title, rows) => rows.length ? `<div class="fSub">${title}</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Closed</th><th>Target</th><th>SL</th><th>Avg R</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>` : "";
+    const row = (name, list) => { const s = stats(list), few = s.n < STUDY_MIN, z = netStats(list), m = z.n ? z.tot / z.n : null;
+      return `<tr${few ? ' style="opacity:.55"' : ""}><td style="white-space:normal">${esc(name).replace("⭐⭐⭐½", HS_ICON)}</td><td>${s.n}</td><td class="fOk">${pct(s.t1)}</td><td class="fNo">${pct(s.sl)}</td><td>${s.avgR === null ? "-" : (s.avgR >= 0 ? "+" : "") + s.avgR.toFixed(2)}</td><td class="${m > 0 ? "fOk" : m < 0 ? "fNo" : ""}">${m === null ? "-" : rs0(m)}</td></tr>`; };
+    const table = (title, rows) => rows.length ? `<div class="fSub">${title}</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Closed</th><th>Target</th><th>SL</th><th>Avg R</th><th>₹ / call</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>` : "";
     const groups = (key) => { const m = new Map(); done.forEach(e => { const k = key(e); if (k === undefined || k === null) return; if (!m.has(k)) m.set(k, []); m.get(k).push(e); }); return [...m.entries()]; };
     const out = [];
     out.push(table("All", [row("All closed calls", done)]));
@@ -765,7 +776,7 @@
       // 23-Dec-2026: ⭐⭐ against the ⭐ calls of the same days - does taking out the low-volatility shares help, and do the farther targets pay?
       const dsL = closed.filter(e => e.ds), pkS = pkL.filter(e => e.pk && !e.idx && e.hv > 0 && e.hvm > 0);
       if (dsL.length) out.push(table("⭐⭐ (rules of 23-Dec-2026)", [row("⭐⭐", dsL), row("the same calls · 1:2", pkS.filter(e => e.hv >= e.hvm)), row("low volatility, left out", pkS.filter(e => e.hv < e.hvm))]));
-      { const tsL = closed.filter(e => e.ts), ks = new Set(tsL.map(e => e.key.slice(0, -2))); if (tsL.length) out.push(table("⭐⭐⭐ (rules of 25-Dec-2026)", [row("⭐⭐⭐ · trailing SL", tsL), row("⭐⭐⭐½ · after 5 min", closed.filter(hsOn)), row("⭐⭐⭐ that fell below", tsL.filter(e => L.some(x => x.hs && x.status === "DIPPED" && x.key === e.key.slice(0, -1) + "4"))), row("the same calls · 1:2", pkL.filter(e => ks.has(e.key))), row("the calls left out · 1:2", pkL.filter(e => e.pk && !e.idx && e.day >= tsL.reduce((m, x) => x.day < m ? x.day : m, "9") && !ks.has(e.key)))])); }
+      { const tsL = closed.filter(e => e.ts), hsL = closed.filter(hsOn), hk = new Set(hsL.map(e => e.key.slice(0, -2))), ks = new Set(tsL.map(e => e.key.slice(0, -2))); if (tsL.length) out.push(table("⭐⭐⭐ (rules of 25-Dec-2026)", [row("⭐⭐⭐ · trailing SL", tsL), row("⭐⭐⭐½ · after 5 min", hsL), row("… the same calls as ⭐⭐⭐", tsL.filter(e => hk.has(e.key.slice(0, -2)))), row("⭐⭐⭐ that fell below", tsL.filter(e => L.some(x => x.hs && x.status === "DIPPED" && x.key === e.key.slice(0, -1) + "4"))), row("the same calls · 1:2", pkL.filter(e => ks.has(e.key))), row("the calls left out · 1:2", pkL.filter(e => e.pk && !e.idx && e.day >= tsL.reduce((m, x) => x.day < m ? x.day : m, "9") && !ks.has(e.key)))])); }
       const pg = key => { const m = new Map(); pkL.forEach(e => { const k = key(e); if (k == null) return; if (!m.has(k)) m.set(k, []); m.get(k).push(e); }); return [...m.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1); };
       out.push(table("Theta at the call (% of premium a day)", pg(e => e.thp == null ? null : e.thp < 2 ? "a < 2 %" : e.thp < 3.5 ? "b 2–3.5 %" : e.thp < 5 ? "c 3.5–5 %" : "d ≥ 5 %").map(([k, l]) => row(k.slice(2), l))));
       out.push(table("IV / HV 20 at the call", pg(e => e.iv == null || !e.hv ? null : e.iv / e.hv < 0.9 ? "a < 0.9×" : e.iv / e.hv < 1.1 ? "b 0.9–1.1×" : e.iv / e.hv < 1.3 ? "c 1.1–1.3×" : "d ≥ 1.3×").map(([k, l]) => row(k.slice(2), l))));
@@ -782,7 +793,7 @@
       if (!n.length) return; const nm = CK_NAME[k] || k; ckRows.push(row(nm + " ✓", y), row(nm + " ✗", n)); });
     out.push(table("Each check (✓ / ✗ at the call)", ckRows));
     out.push(table("Days to expiry", groups(e => e.dte == null ? null : e.dte <= 2 ? "0–2" : e.dte <= 7 ? "3–7" : e.dte <= 15 ? "8–15" : "> 15").map(([k, l]) => row(k, l))));
-    return `<div class="fBox">${head}${out.join("")}<small>Greyed rows: fewer than ${STUDY_MIN} closed calls - too few to judge. Target = booked in profit (before 24-Dec-2026: T1 or T2 reached); Avg R = average profit / risk. Only calls made from 03-Dec-2026 (new rules) are counted.</small></div>`;
+    return `<div class="fBox">${head}${out.join("")}<small>Greyed rows: fewer than ${STUDY_MIN} closed calls - too few to judge. Target = ended at a target or on the raised SL. Avg R = average profit / risk, before charges; ₹ / call = 1 lot after charges, not the bid–ask. Left out: ${all0.length - closed.length} calls before 24-Dec-2026 (counted too well then) and calls not read till 15:00.</small></div>`;
   }
   function logRules() {
     const end = `One exit for every call: everything booked at 1:2, the SL stays till then; ⭐⭐⭐ calls: at 1:2 the SL goes up to 1:2, at 1:3 to 1:3, all booked at 1:4; ⭐⭐⭐½ calls: a ⭐⭐⭐ call whose premium did not fall below the call's price in 5 minutes, bought at the price then; 15:15 square-off. Calls before 24-Dec-2026 were counted the old way (T1 or T2, whichever came last) - "New rule" leaves them out. R = profit / risk. R is before brokerage and tax; the ₹ figures are after all charges on 1 lot. Saved on this device (included in Backup & Restore).`;
@@ -1494,10 +1505,10 @@
     refresh() { if (relayMode()) { relayLoad(true); return; } if (state.tab === "scr") scan(SC.fno); else if (state.tab === "log") logUpdate(); else refresh(true); },
     bgScan,
     // for the backtest (js/fno-bt.js): the Screener's own rules, run at a past moment
-    _bt: { half: HS_ICON, s3: { points: x => s3Points(x), cut: S3.cut, g: S3.g }, native, callT, yahoo, listOf, logLoad: () => logLoad(), prefilter, hvMedian, optCost, greeks, nCdf, tick, optLevels, niftyBias: b => niftyBias(b, MK.in), tenChecks: (b, nb, side) => tenChecks(b, nb, side, MK.in),
+    _bt: { half: HS_ICON, hsOn, netOf, isDone, s3: { points: x => s3Points(x), cut: S3.cut, g: S3.g }, native, callT, yahoo, listOf, logLoad: () => logLoad(), prefilter, hvMedian, optCost, greeks, nCdf, tick, optLevels, niftyBias: b => niftyBias(b, MK.in), tenChecks: (b, nb, side) => tenChecks(b, nb, side, MK.in),
       PICK, AG, RISK_FREE, PER: SCRS.fno.per, TOP: SCRS.fno.optTop, day: t => mDay(MK.in, t), hm: t => mSlot(MK.in, t), at: (t, f) => { clock = t * 1000; try { return f(); } finally { clock = 0; } },
       lots: async () => { try { await lotCsv(); } catch (e) {} return lotLoad().l; }, redraw: () => renderLog(), saved: () => relayQueue() },
-    _test: { studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, btSaved, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
+    _test: { logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, btSaved, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
       indexTrend, pickChecks, scrChecks: (bars, nb, side) => tenChecks(bars, nb, side, MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); });

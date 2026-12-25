@@ -426,7 +426,7 @@
     const R = got(rd), can = !rd && F.native(); if (!R && !can) return "";
     if (!rd && /^[dc]$/.test(S.busy)) return "<span>Running…</span><small>keep the app open</small>";
     if (!R) return `<span>Not run yet</span><small>real premium</small>`;
-    const o = sum(R.rows, "a", 0); return `<span>${R.days.length} days</span><small>⭐ ${o.n} calls</small>`;
+    const o = sum(R.rows, "a", 0); return rd ? `<span>${R.days.length} days</span><small>⭐ ${o.n} calls</small>` : `<span>${R.days.length} days</span><small>new set-up · old set-up</small>`;
   }
   function barD(y5, l) {      // l = the live calls check (js/fno-live.js)
     const t = hasDhan() ? tok() : {}, left = t.exp ? t.exp - Date.now() / 1000 : null, b = (a, x, off) => `<button type="button" data-act="${a}" class="scrGo" ${off ? "disabled" : ""}>${x}</button>`;
@@ -456,7 +456,7 @@
       ${R.real ? (R.fit != null && (R.fit < 0.8 || R.fit > 1.25) ? `<div class="fWarn">⚠️ The premiums do not fit the expected expiry (×${R.fit}) - send this to Claude before using the result.</div>` : "") : ""}
       <div class="fTabs btV btV3">${(n6 ? [["New set-up", 5]] : []).concat(["Total", "⭐ Days", "⭐⭐ Days", "Calls", "📊 Study"].map((x, i) => [x, i])).map(([x, i]) => `<button type="button" data-act="btview${i}" class="${i === vw ? "on" : ""}">${x}</button>`).join("")}</div>${vw === 5 ? mzStar3.six(R) + "</div>" : `
       ${vw ? `<div class="fTabs">${RULES.map((x, i) => `<button type="button" data-act="btrule${i}" class="${i === q ? "on" : ""}">${x}</button>`).join("")}</div>` : ""}
-      ${vw === 1 ? tbl("a") : vw === 2 ? tbl("b") : vw === 3 ? list || "<small>-</small>" : vw === 4 ? studyBox(R, q, dt) + "<br>" : `<div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Profit</th><th>Loss</th><th>R</th><th>₹ 1 lot</th><th>₹ / call</th></tr></thead><tbody>${tot("a")}${tot("b")}</tbody></table></div>
+      ${vw === 1 ? tbl("a") : vw === 2 ? tbl("b") : vw === 3 ? list || "<small>-</small>" : vw === 4 ? studyBox(R, q, dt) + "<br>" : `<div class="fSub">Old set-up · before charges</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Profit</th><th>Loss</th><th>R</th><th>₹ 1 lot</th><th>₹ / call</th></tr></thead><tbody>${tot("a")}${tot("b")}</tbody></table></div>
       <small>Touched T1, then fell to SL: ⭐ ${sum(R.rows, "a").back} · ⭐⭐ ${sum(R.rows, "b").back}. ✓ = the rule of the calls now.</small><br>`}
       <small>Not checked: bid–ask, index calls${vw === 4 ? "" : ", charges"}. SL and target in one minute = SL (${nb}).${R.real ? ` ${R.ivx} left out for a costly IV. NOT FOUND: ${R.no} without a premium, ${sum(R.rows, "a").nf} with minutes missing.` : ""}${nl ? ` * ${nl} call(s) without a lot size left out of ₹.` : ""}${R.miss ? ` ${R.miss} share(s) without candles.` : ""} Made ${esc(day(a / 1000).split("-").reverse().join("-"))} ${esc(hm(a / 1000))}</small></div>`}`;
   }

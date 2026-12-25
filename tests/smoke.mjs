@@ -228,7 +228,7 @@ const NATIVE_MOCK = (today) => {
   const lgt = await p.evaluate(async () => { const q = x => [...document.querySelectorAll("#fnoRoot " + x)], keys = q(".fLogTile").map(x => x.dataset.log), o = { keys: keys.join(), bad: [] };
     const hid = []; for (let el = document.getElementById("fnoRoot"); el && el !== document.body; el = el.parentElement) if (el.classList.contains("hidden")) { hid.push(el); el.classList.remove("hidden"); }
     for (const k of keys) { q(`.fLogTile[data-log="${k}"]`)[0].click(); if (q(".fLogTile").length || !q(".fLogBack").length || !q(".fBox").length) o.bad.push(k); if (!appBackStep() || q(".fLogTile").length !== keys.length) o.bad.push(k + " back"); if (q(".fLogBack")[0]) q(".fLogBack")[0].click(); } hid.forEach(el => el.classList.add("hidden")); return o; });
-  if (JSON.stringify(lgt) !== '{"keys":"star3,star35,scr,chain,study,btd,bt5,live","bad":[]}') fails.push("B: Log tiles " + JSON.stringify(lgt));
+  if (JSON.stringify(lgt) !== '{"keys":"star3,star35,study,btd,live","bad":[]}') fails.push("B: Log tiles " + JSON.stringify(lgt));
   // made-up candles through the scans of the Dhan runs: later candles must not change earlier calls
   const bt = await p.evaluate(async () => { const T = mzFnoBt._test, days = [], o = {}; for (let i = 0; days.length < 30; i++) { const d = new Date(Date.UTC(2026, 9, 1 + i)); if (d.getUTCDay() % 6) days.push(d.toISOString().slice(0, 10)); }
     const mk = (sym, cut) => { let seed = 7; for (const c of sym) seed = (seed * 31 + c.charCodeAt(0)) % 233280; const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280 - 0.5; }, A = [[], [], [], [], [], []]; let pr = 200 + Math.abs(rnd()) * 3000;
@@ -345,6 +345,14 @@ const NATIVE_MOCK = (today) => {
       o.six = [c2(Z.t3[0].tr[1]) === c2(400 - oc(100, 140, 10)), Z.t3[0].tr[3], h5.e, c2(h5.tr[1]) === c2(310 - oc(109, 140, 10)), c2(Z.a[0][1]) === c2(-100 - oc(100, 90, 10)), Z.b.length, Z.miss, Z.found + "/" + Z.same + "/" + Z.of].join(); Q.set(O, 1); const e = document.createElement("div"); e.innerHTML = mzStar3.six(R); o.sixPage = e.querySelectorAll("table").length + " " + /NaN|undefined|Infinity/.test(e.textContent); delete G.t; Object.assign(G, keepG); }
     Q.set(A, 2); const d = document.createElement("div"); d.innerHTML = mzStar3.page(); o.page = d.querySelectorAll("table").length + " " + /NaN|undefined|Infinity/.test(d.textContent); Q.set(null, 0); return o; });
   if (JSON.stringify(s3) !== JSON.stringify({ found: "yes", gone: "no", blind: true, half: true, noise: true, play: "130/3,90/0,120/2,140/4,142/4", buy: "2:120/2:101>120 -1:-:102>130 1:90/0:100>90", miss: true, trail: "120/2SL,120/2SL,120/2SL,120/2SL,120/2SL,120/2SL", wait: "108/119/120", rep: "4,2,0,50,2,2,10000,500,-500,500,1,3", late: 889, six: "true,4,109,true,true,0,1,1/1/1", sixPage: "5 false", page: "13 false" })) fails.push("B: three-star rule " + JSON.stringify(s3));
+  // 25-Dec-2026: results stay right - a call last read before 15:00 has no result; the Log drops only old raw calls, never ⭐⭐⭐ ones; the trailing SL on real minutes by hand
+  const acc = await p.evaluate(() => { const T = mzFno._test, L = mzLive._test, o = {}, at = h => Date.parse("2026-01-05T" + h + ":00+05:30"), e = x => Object.assign({ kind: "opt", src: "scr", sym: "ZZZ", strike: 100, type: "CE", day: "2026-01-05", t: at("10:00") / 1000, entry: 100, sl: 90, t1: 120, t2: 140, l2: 120, l3: 130, ts: true, bk: 1, lot: 10, key: "k", status: "ACTIVE", seen: 5, lastP: 105 }, x), keep = T.logLoad();
+    o.stale = [e({ status: "SQ OFF", seenAt: at("12:00") }), e({ status: "SQ OFF", seenAt: at("15:05") }), e({ status: "SQ OFF", seenAt: at("12:00"), endAt: "15:15" })].map(x => [T.stale(x), T.isDone(x), T.netOf(x) == null].map(Number).join("")).join();
+    T.logSave([e({ key: "a", seenAt: at("12:00") }), e({ key: "b", seenAt: at("15:10") })]); T.logCloseOptions(); o.close = T.logLoad().map(x => x.status).join(); T.logSave(keep);
+    const big = []; for (let i = 0; i < 900; i++) big.push(e({ ts: undefined, key: "r" + i, ck: { a: 1 } }), e({ key: "s" + i, ck: { a: 1 }, final: i % 2 === 0 })); const z = T.logTrim(big, 700); o.trim = [z.filter(x => x.ts).length, z.filter(x => !x.ts).length, z.find(x => !x.ts).key, z.filter(x => x.ts && x.ck).length, z.every((x, i) => !i || +x.key.slice(1) >= +z[i - 1].key.slice(1))].join();
+    const m = P => { const M = new Map(); for (let i = 0; i <= 315; i++) { const q = P[i] || P[P.length - 1]; M.set(at("10:00") / 1000 + i * 60, [q[0], q[0], q[1], q[2]]); } return M; }, g = (P, x) => { const r = L.again3(e(x), m(P)); return [r.s, r.p, r.k, r.at, r.dip].join("/"); }, a = [100, 100, 100], w = [a, a, a, a, a, a];
+    o.real = [g(w.concat([[121, 101, 121], [125, 119, 122]])), g([a, a, [100, 99.9, 100], [100, 89, 95]]), g(w.concat([[131, 101, 130.5], [141, 131, 140]])), g(w.concat([[106, 100, 106]])), g(w.concat([[85, 80, 85]])), g(w.concat([[131, 101, 128]])), g(w.concat([[121, 101, 121], [125, 119, 122]]), { ts: undefined, hs: true, ref: 100, entry: 104 })]; return o; });
+  if (JSON.stringify(acc) !== JSON.stringify({ stale: "101,010,010", close: "NOT WATCHED,SQ OFF", trim: "900,700,r200,450,true", real: ["TRAIL/120/2/10:07/0", "SL/90/0/10:03/1", "1:4/140/3/10:07/0", "15:15/106/0/15:15/0", "SL/85/0/10:06/0", "TRAIL/130/3/10:06/0", "TRAIL/120/2/10:07/"] })) fails.push("B: right results " + JSON.stringify(acc));
   // 24-Dec-2026: 🔍 Live or backtest? - live calls played again on made-up minutes; endings, ₹ and charges worked out by hand
   const lv = await p.evaluate(async () => {
     const F = mzFno._bt, X = mzFnoBt._test, kt = mzFnoBt.kit, S = kt.S, L = mzLive._test, keep = [F.callT, F.logLoad], had = MoltrixApp.dhanGet, o = {}; MoltrixApp.dhanGet = () => {}; S.gap = 0; await X.dbPut("ids", { at: Date.now(), m: { AAA: "901", BBB: "902", CCC: "903", DDD: "904" } });
@@ -403,12 +411,12 @@ const NATIVE_MOCK = (today) => {
   await p.evaluate(() => { document.getElementById("backToMarketMenuBtn").click(); document.querySelector('#marketSubNav [data-submkt="fno"]').click(); });
   const st = await p.evaluate(async () => {
     const t = Math.floor(Date.parse("2026-11-19T05:00:00Z") / 1000), L = [];
-    for (let i = 0; i < 24; i++) L.push({ key: "k" + i, kind: "opt", src: i % 3 ? "scr" : "chain", sym: "S" + i, strike: 100, type: i % 2 ? "CE" : "PE", day: "2026-12-19", t: t + i * 900, entry: 100, sl: 90, t1: 110, t2: 120, pk: i % 4 === 0,
+    for (let i = 0; i < 24; i++) L.push({ key: "k" + i, kind: "opt", src: i % 3 ? "scr" : "chain", sym: "S" + i, strike: 100, type: i % 2 ? "CE" : "PE", day: "2026-12-19", t: t + i * 900, entry: 100, sl: 90, t1: 110, t2: 120, bk: 1, pk: i % 4 === 0,
       status: ["SL", "T1", "T2", "SQ OFF"][i % 4], r: [-1, 1, 2, 0.3][i % 4], final: true, score: 6 + (i % 5), dte: i % 9, ck: { vwap: 1, ema: 1, st: 1, rsi: i % 2, macd: i % 3 ? 1 : 0 } });
     mzFno._test.logSave(L.concat({ key: "old", kind: "stock", sym: "OLDSHARE", day: "2026-12-19", t }));
     document.querySelector('#fnoRoot [data-ftab="log"]').click(); await new Promise(r => setTimeout(r, 1500));
     const V = () => (document.getElementById("fnoLogView") || {}).textContent || "", go = k => document.querySelector(`#fnoRoot [data-log="${k}"]`).click();
-    go("study"); const study = V(); go(""); go("scr"); const all = V() + (document.querySelector("#fnoRoot [data-log=all]") ? "Intraday" : ""); go("");
+    go("study"); const study = V(); go(""); go("star3"); const all = V() + (document.querySelector("#fnoRoot [data-log=all]") ? "Intraday" : ""); go("");
     return { txt: study + all, tile: !!document.querySelector('[data-submkt="intra"]'), mod: !!window.mzIntra }; });
   if (st.tile || st.mod || /OLDSHARE|Intraday/i.test(st.txt)) fails.push("B: Intraday is still there " + JSON.stringify({ tile: st.tile, mod: st.mod }));
   if (!/Study/.test(st.txt) || !/Each check/.test(st.txt) || !/RSI ✗/.test(st.txt) || !/Entry time/.test(st.txt)) fails.push("B: F&O study view " + st.txt.slice(0, 200));
@@ -523,10 +531,10 @@ const NATIVE_MOCK = (today) => {
     await openMkt(p, "fno"); await p.waitForTimeout(2500);
     const f = await p.evaluate(() => { const r = document.getElementById("fnoRoot"), v = document.getElementById("fnoScrView");
       return { note: (r.querySelector(".relayNote") || {}).textContent || "", cards: v ? v.querySelectorAll(".sCard").length : -1, chainTab: !!r.querySelector('[data-ftab="chain"]'), btn: (v && v.querySelector('[data-act="scan"]') || {}).textContent }; });
-    await p.evaluate(() => document.querySelector('#fnoRoot [data-ftab="log"]').click()); await p.waitForTimeout(800); await p.evaluate(() => document.querySelector('#fnoRoot [data-log="scr"]').click());
+    await p.evaluate(() => document.querySelector('#fnoRoot [data-ftab="log"]').click()); await p.waitForTimeout(800); await p.evaluate(() => document.querySelector('#fnoRoot [data-log="star3"]').click());
     const fl = await p.evaluate(() => (document.getElementById("fnoLogView") || {}).textContent || "");
     if (!/From the phone/.test(f.note) || f.cards < 1 || f.chainTab || !/Reload/.test(f.btn || "")) fails.push("D: website F&O " + JSON.stringify(f));
-    if (!/Screener · BUY CE/.test(fl) || /🗑/.test(fl)) fails.push("D: website F&O log " + fl.slice(0, 120));
+    if (!/calls · trailing SL till 1:4/.test(fl) || /🗑/.test(fl)) fails.push("D: website F&O log " + fl.slice(0, 120));
     errs.forEach(e => fails.push("D2: " + e));
     console.log(`D website: F&O ${f.cards} card(s), "${f.note.slice(0, 60)}"`);
     await ctx.close();
