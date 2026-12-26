@@ -54,7 +54,12 @@
   }
   // the filter of the live paper screener (js/fno.js nxFilter), SL up from 1:2 on: fixed on 26-Dec-2026, never changed by what this page finds later
   const FIX = ["Yesterday with the call", "60 % or more of a usual day's range used"].map(n => FIL.findIndex(q => q[1] === n)), fixL = () => of(D.L, { f: FIX }).filter(r => r.t2);
-  function fixed() { if (!D || !D.L.length || !D.full || D.s !== sig()) return null; const V = fixL().map(r => r.t2[1]); let t = 0, p = 0, dd = 0; V.forEach(v => { t += v; p = Math.max(p, t); dd = Math.max(dd, p - t); }); return { n: V.length, win: V.filter(v => v > 0).length, tot: t, dd }; }
+  // marks every Nifty call of the backtest for "📊 Index backtest" and the screener's page: x.f2 = 1 passes, 0 does not, null = NOT FOUND
+  let MK = "", mbusy = false, merr = ""; function markWith(A, B) { const at = new Map(B.map((b, i) => [b.t, i])), by = new Map(), sess = [], V = indi(B); B.forEach((b, i) => { const d = day(b.t), r = by.get(d); if (r) r[1] = i; else { by.set(d, [i, i, sess.length]); sess.push(d); } }); A.P.flatMap(p => p.rows).filter(x => x.s === "NIFTY").forEach(x => { const f = known(x, B, V, at, by, sess, 0); x.f2 = f ? FIX.every(i => on(FIL[i], f)) ? 1 : 0 : null; }); }
+  async function mark() { if (mbusy) return; mbusy = true; const s = sig(); merr = ""; try { const B = await W.candles(); if (!B.length) throw new Error("Nifty's candles on this phone: press ▶ Update"); markWith(I.data(), B); } catch (e) { merr = String(e && e.message || e); } finally { MK = s; mbusy = false; F.redraw(); } }
+  function marked() { if (!Object.keys(I.G).length) return false; if (MK !== sig() || !merr && Object.values(I.G).some(g => g.rows.some(x => x.s === "NIFTY" && x.f2 === undefined))) { mark(); return false; } return !merr; }
+  const markErr = () => MK === sig() ? merr : "";
+  function fixed(per) { const V = Object.keys(I.G).length ? I.view("NIFTY", per || "5", "f") : null; if (!V || V.wait || !V.L.length || !V.full) return null; const R = Q3.report(V.L); return { n: V.L.length, win: V.L.filter(x => x.tr[1] > 0).length, tot: R.tot, dd: R.dd }; }
   let D = null, busy = false, err = ""; const sig = () => Object.entries(I.G).map(([k, g]) => k + g.rows.length).sort().join(), rest = () => new Promise(q => setTimeout(q, 0));
   function rows(A, B) {
     const at = new Map(B.map((b, i) => [b.t, i])), by = new Map(), sess = [], V = indi(B), nd = {}, L = []; let nc = 0, nf = 0; B.forEach((b, i) => { const d = day(b.t), r = by.get(d); if (r) r[1] = i; else { by.set(d, [i, i, sess.length]); sess.push(d); } });
@@ -82,5 +87,5 @@
       <details class="btD"><summary>Every filter alone · ${FIL.length}</summary><div class="btT">${tb(["Calls", "₹ / call", "SL to buying price", "till 2024", "since 2025"], one.map(o => o.r))}</div></details>
       <small>After charges, 1 lot (${D.lot}). ${((ONE.length + PAIR.length) * 2).toLocaleString("en-IN")} ways were tried: the best of so many on old data always looks good, so only Test 1 and Test 2 count. The live rule is not changed. Not checked: bid–ask.${D.nc + D.nf ? ` NOT FOUND: ${D.nc} call(s) without Nifty's candles, ${D.nf} with minutes missing.` : ""}</small></div>`;
   }
-  window.mzFind = { tile, page, fixed, _test: { indi, known, even, FIL, ONE, PAIR, best, walk, rows, make, get: () => D, FIX, fixL, reset: () => { D = null; } } };
+  window.mzFind = { tile, page, fixed, marked, markErr, _test: { indi, known, even, FIL, ONE, PAIR, best, walk, rows, make, get: () => D, FIX, fixL, markWith, reset: () => { D = null; } } };
 })();
