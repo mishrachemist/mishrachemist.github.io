@@ -3,7 +3,7 @@
    candles, every Nifty call of "📊 Index backtest" and of "⏳ expiry day" with its real premium of every minute. Read from the phone only, nothing is asked from Dhan.
    No token, no name, no mail address, no paper trades are in it. It goes only where the user sends it (Android's share window). */
 (function () {
-  const K = window.mzFnoBt && mzFnoBt.kit, I = window.mzIxBt && mzIxBt._test, W = window.mzWhy && mzWhy._test, X = window.mzFnoBt && mzFnoBt._test; if (!K || !I || !W || !X) return; const { F, dbGet, dbKeys } = K, NAME = "Moltrix_Nifty_5y";
+  const K = window.mzFnoBt && mzFnoBt.kit, I = window.mzIxBt && mzIxBt._test, W = window.mzFind && mzFind._test, X = window.mzFnoBt && mzFnoBt._test; if (!K || !I || !W || !X) return; const { F, dbGet, dbKeys } = K, NAME = "Moltrix_Nifty_5y";
   const b64 = u => { let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); }, r2 = v => Math.round(v * 100) / 100;
   const FLD = ["d", "h", "k", "y", "x", "e", "sl", "sc", "th", "iv", "lt", "nf", "o", "l", "z"], row = x => { const o = {}; FLD.forEach(f => { if (x[f] !== undefined) o[f] = x[f]; }); const P = x.P instanceof Uint16Array ? x.P : Uint16Array.from(x.P || []); o.P = b64(new Uint8Array(P.buffer, P.byteOffset, P.byteLength)); return o; };
   async function collect() {
