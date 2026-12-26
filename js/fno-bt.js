@@ -366,7 +366,7 @@
     await step("Expired share options", async () => { cp.last = ""; for (let i = 0; i < 4; i++) { const A = await prem("2885", d, "CE", 1, 0, true); if (A && A[0].length) return `${A[0].length} minutes · ${d.split("-").reverse().join("-")}`; do d = add(d, -1); while ([0, 6].includes(new Date(d).getUTCDay())); } throw new Error(cp.last || "no premiums in the answer"); });
   });
   function dhan(a) {
-    if (a === "dhkey") { if (hasDhan()) MoltrixApp.dhanAsk(); } else if (a === "dhchk") checkD(); else if (a === "dhrun") runD(); else if (a === "dhrun5") run5(); else if (a === "dhprobe") probe5(); else if (a === "dhfill") fill5(); else if (a === "dhlive" && window.mzLive) mzLive.run(); else if (a === "dhidx" && window.mzIxBt) mzIxBt.run();
+    if (a === "dhkey") { if (hasDhan()) MoltrixApp.dhanAsk(); } else if (a === "dhchk") checkD(); else if (a === "dhrun") runD(); else if (a === "dhrun5") run5(); else if (a === "dhprobe") probe5(); else if (a === "dhfill") fill5(); else if (a === "dhlive" && window.mzLive) mzLive.run(); else if (a === "dhidx" && window.mzIxBt) mzIxBt.run(); else if (a === "dhexp" && window.mzExp) mzExp.run();
   }
   window.mzDhanSet = () => { S.chk = null; S.errD = ""; S.err5 = ""; S.errL = ""; S.errX = ""; F.redraw(); };
 
@@ -394,8 +394,8 @@
   function barD(y5, l, x) {      // l = the live calls check (js/fno-live.js), x = the index backtest (js/fno-ixbt.js; "6" = its 6-months page: the same run, only the new days are asked)
     const t = hasDhan() ? tok() : {}, left = t.exp ? t.exp - Date.now() / 1000 : null, b = (a, x, off) => `<button type="button" data-act="${a}" class="scrGo" ${off ? "disabled" : ""}>${x}</button>`;
     if (!hasDhan()) return `<div class="fBar"><span class="fStatus">⚠️ Update the Moltrix app (☰ → Download Android App)</span></div>`;
-    const mine = S.busy === "c" || S.busy === (x ? "x" : l ? "l" : y5 ? "5" : "d"), er = (x ? S.errX : l ? S.errL : y5 && S.err5) || S.errD, ok = t.has && !(left != null && left <= 0);
-    return `<div class="fBar">${b("dhkey", "🔑 Token", mine)}${b("dhchk", "✓ Check", !ok || S.busy)}${mine ? b("btstop", "■ Stop") : b(x ? "dhidx" : l ? "dhlive" : y5 ? "dhrun5" : "dhrun", x === "6" ? "▶ Update" : x ? "▶ Run 5 years" : l ? "▶ Compare" : y5 ? "▶ Run 5 years" : "▶ Run 6 months", !ok || S.busy)}</div>
+    const mine = S.busy === "c" || S.busy === (x === "e" ? "e" : x ? "x" : l ? "l" : y5 ? "5" : "d"), er = (x === "e" ? S.errE : x ? S.errX : l ? S.errL : y5 && S.err5) || S.errD, ok = t.has && !(left != null && left <= 0);
+    return `<div class="fBar">${b("dhkey", "🔑 Token", mine)}${b("dhchk", "✓ Check", !ok || S.busy)}${mine ? b("btstop", "■ Stop") : b(x === "e" ? "dhexp" : x ? "dhidx" : l ? "dhlive" : y5 ? "dhrun5" : "dhrun", x === "6" ? "▶ Update" : x ? "▶ Run 5 years" : l ? "▶ Compare" : y5 ? "▶ Run 5 years" : "▶ Run 6 months", !ok || S.busy)}</div>
       <div class="fBar"><span class="fStatus" ${mine ? 'id="fnoBtMsg"' : ""}>${esc(mine ? S.msg : er ? "⚠️ " + er : !t.has ? "No token" : left == null ? "Token saved" : left <= 0 ? "⚠️ Token expired" : "Token: " + Math.floor(left / 3600) + " h left")}</span></div>
       ${(S.chk || []).map(x => `<div class="btR"><span>${x[1] ? "✅" : "❌"} ${esc(x[0])}</span><span>${esc(x[2])}</span></div>`).join("")}`;
   }
