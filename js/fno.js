@@ -345,6 +345,8 @@
   // ---------- data per symbol ----------
   const state = { sel: "NIFTY", exp: {}, data: {}, vix: null, vixAt: 0, busy: false, timer: 0, allAt: 0, open: false, err: "",
     tab: (() => { try { const t = localStorage.getItem("fnoTab"); return t === "scr" || t === "log" ? t : "chain"; } catch (e) { return "chain"; } })() };
+  // 26-Dec-2026 (user): only Nifty 50 is left in F&O - no shares, no other index (no scan, no calls, no cards, no tiles). The code for them stays (window.__allShares switches it on for the tests)
+  const ONE = !window.__allShares, IDXS = () => ONE ? FNO_CFG.INDICES.filter(x => x.s === "NIFTY") : FNO_CFG.INDICES;
   const isIndex = s => FNO_CFG.INDICES.some(x => x.s === s);
   const ySym = s => (FNO_CFG.INDICES.find(x => x.s === s) || {}).y || (s + ".NS");
   async function load(sym, withTrend) {
@@ -377,7 +379,7 @@
       try { const d = await load(state.sel, true); d.g = gamma(state.sel, d.ch, d.a); } catch (e) { state.err = e.message || String(e); mzErrAdd("F&O " + state.sel, state.err); }
       renderAll();
       if (all || Date.now() - state.allAt > FNO_CFG.POLL_ALL_S * 1000) {
-        for (const x of FNO_CFG.INDICES) if (x.s !== state.sel) { try { await load(x.s, true); } catch (e) {} renderCards(); }
+        for (const x of IDXS()) if (x.s !== state.sel) { try { await load(x.s, true); } catch (e) {} renderCards(); }
         state.allAt = Date.now();
       }
     } finally { state.busy = false; renderAll(); schedule(); widgetPush(); }
@@ -425,7 +427,7 @@
   function renderStatus(t) { const s = $("fnoStatus"); if (s) s.textContent = t; }
   function renderCards() {
     const box = $("fnoCards"); if (!box) return;
-    box.innerHTML = FNO_CFG.INDICES.map(x => {
+    box.innerHTML = IDXS().map(x => {
       const d = state.data[x.s];
       return `<button type="button" class="fCard${state.sel === x.s ? " on" : ""}" data-fsym="${x.s}"><b>${x.s}</b>
         <span class="fSpot">${d ? d.ch.spot.toFixed(2) : "…"}</span>
@@ -457,7 +459,7 @@
       r.innerHTML = `<div class="fTabs"><button type="button" data-ftab="chain">📋 Option chain</button><button type="button" data-ftab="scr">🔎 Screener</button><button type="button" data-ftab="log">📒 Log</button></div>
         <div id="fnoLogView" class="hidden"></div>
         <div id="fnoScrView" class="hidden"></div><div id="fnoChainView"><div class="fCards" id="fnoCards"></div>
-        <div class="fBar"><input id="fnoStk" class="fStk" placeholder="F&amp;O stock e.g. RELIANCE" autocomplete="off" spellcheck="false"><button type="button" id="fnoStkGo">Go</button>
+        <div class="fBar"><input id="fnoStk" class="fStk${ONE ? " hidden" : ""}" placeholder="F&amp;O stock e.g. RELIANCE" autocomplete="off" spellcheck="false"><button type="button" id="fnoStkGo" class="${ONE ? "hidden" : ""}">Go</button>
           <select id="fnoExp" aria-label="Expiry"></select></div>
         <div class="fStatus"><span id="fnoStatus"></span><span class="mzInfoNote fRules" data-info-for=".fStatus">${esc(rulesText())}</span></div>
         <div id="fnoBody"></div></div>`;
@@ -524,7 +526,7 @@
   }
   function gwToggle() {
     let on = false; try { on = MoltrixApp.gammaWatchOn(); } catch (e) {}
-    const cfg = { syms: FNO_CFG.INDICES.map(x => x.s), base: nseBase, from: FNO_CFG.GAMMA_FROM, jump: FNO_CFG.GAMMA_JUMP_PCT, win: FNO_CFG.GAMMA_WIN_MIN, minPrem: FNO_CFG.GAMMA_MIN_PREM };
+    const cfg = { syms: IDXS().map(x => x.s), base: nseBase, from: FNO_CFG.GAMMA_FROM, jump: FNO_CFG.GAMMA_JUMP_PCT, win: FNO_CFG.GAMMA_WIN_MIN, minPrem: FNO_CFG.GAMMA_MIN_PREM };
     try { MoltrixApp.gammaWatch(!on, JSON.stringify(cfg)); } catch (e) {}
     setTimeout(renderAll, 300);
   }
@@ -801,7 +803,7 @@
     const days = K => { const m = new Map(); K.slice(0, 200).forEach(e => { if (!m.has(e.day)) m.set(e.day, []); m.get(e.day).push(e); });
       return `<div class="fBox"><div class="fHead">Calls</div>${[...m].map(([d, x], i) => `<details class="fDay" ${i ? "" : "open"}><summary>${esc(d.split("-").reverse().join("-"))} · ${x.length}</summary>${x.map(item).join("")}</details>`).join("") || "<small>-</small>"}</div>`; };
     const tile = K => { const t = K.filter(e => e.day === today); return `<span>${t.length} today</span><small>${K.length} in all</small>`; };
-    const pages = {}; [["star3", 4, "⭐⭐⭐ Calls"], ["star35", 5, hsName(" Calls")], ["nx", 6, "📊 INDEX Calls"]].forEach(([k, i, name]) => { const K = L.filter(LOG_PARTS[i][1]); pages[k] = [name, tile(K), () => proofBox(K, i === 6 ? 5 : i === 5 ? 4 : 3) + part(LOG_PARTS[i]) + (i === 5 ? hsBox(L) : "") + (i > 1 ? netBox(K, today, wk) : "") + days(K)]; });
+    const pages = {}; [["star3", 4, "⭐⭐⭐ Calls"], ["star35", 5, hsName(" Calls")], ["nx", 6, "📊 INDEX Calls"]].filter(x => !ONE || x[0] === "nx").forEach(([k, i, name]) => { const K = L.filter(LOG_PARTS[i][1]); pages[k] = [name, tile(K), () => proofBox(K, i === 6 ? 5 : i === 5 ? 4 : 3) + part(LOG_PARTS[i]) + (i === 5 ? hsBox(L) : "") + (i > 1 ? netBox(K, today, wk) : "") + days(K)]; });
     { const pt = !rm && window.mzPaper && mzPaper.tile(); if (pt) { pages.paper = ["🤖 Paper robot", pt, () => mzPaper.page()]; pages.nf = ["🧭 Nifty 1:2 screener", mzPaper.tileF(), () => mzPaper.pageF()]; } }
     // 26-Dec-2026 (user): tiles not needed any more are gone (Study, Dhan 6 months, Live or backtest?, Make 1:2 pay, Why SL, ⭐⭐⭐ Backtest): only Nifty 50 is traded. Their code and the data on the phone stay
     if (bt) { const ixb = window.mzIxBt && mzIxBt.tile(rm); if (ixb) { pages.ix = ["📊 Index backtest", ixb, () => mzIxBt.page()]; pages.ixt = ["🎯 Index 1:2 · 1:3 · 1:4", mzIxBt.tileT(), () => mzIxBt.pageT()]; if (window.mzExp) pages.exp = ["⏳ Index: expiry day", mzExp.tile(), () => mzExp.page()]; } }
@@ -855,6 +857,7 @@
     return `<div class="fBox">${head}${out.join("")}<small>Greyed rows: fewer than ${STUDY_MIN} closed calls - too few to judge. Target = ended at a target or on the raised SL. Avg R = average profit / risk, before charges; ₹ / call = 1 lot after charges, not the bid–ask. Left out: ${all0.length - closed.length} calls before 24-Dec-2026 (counted too well then) and calls not read till 15:00.</small></div>`;
   }
   function logRules() {
+    if (ONE) return "NIFTY 50 only. Every 📊 INDEX call is saved once per day per strike and followed on Dhan's seconds, else on NSE's option chain about once a minute. SL and targets: at 1:1 the SL goes to 1:1, at 1:2 to 1:2, at 1:3 to 1:3, all booked at 1:4; out at 15:15.";
     const end = `One exit for every call: everything booked at 1:2, the SL stays till then; ⭐⭐⭐ calls: at 1:1 the SL goes up to 1:1, at 1:2 to 1:2, at 1:3 to 1:3, all booked at 1:4; ⭐⭐⭐½ calls: a ⭐⭐⭐ call whose premium did not fall below the call's price in 5 minutes, bought at the price then, its SL goes up from 1:2 on; 📊 INDEX calls: SL and targets like ⭐⭐⭐; 15:15 square-off. Calls before 24-Dec-2026 were counted the old way (T1 or T2, whichever came last) - "New rule" leaves them out. R = profit / risk. R is before brokerage and tax; the ₹ figures are after all charges on 1 lot. Saved on this device (included in Backup & Restore).`;
     return `Option calls only: every Option chain BUY CE / PE and every F&O Screener BUY CE / PE is saved once per day per strike. ` +
       `NSE gives no premium candles here, so the premium is checked each time its option chain is read (this F&O screen, a Screener scan, ⟳ Update results, the background scan); SL / T1 / T2 are judged on those readings only. Calls not seen again are NOT WATCHED and not counted. Each scan reads again every open call of the day, the ones read longest ago first. ⭐⭐⭐ and ⭐⭐⭐½ calls are kept beside the Screener call with their own targets and result. ` + end;
@@ -1063,7 +1066,7 @@
   function sumBox() {
     let n = null; try { n = JSON.parse(localStorage.getItem("callSumNote") || "null"); } catch (e) {}
     const when = n && n.at ? new Date(n.at).toLocaleString("en-GB", { timeZone: FNO_CFG.TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
-    return `<div class="fBar"><span class="fStatus"><span>📊 Day-end summary: ${n ? esc(when + " · " + n.t) : "not made yet (made after " + SUM.AT + ")"}</span></span>
+    return `<div class="fBar"><span class="fStatus"><span>📊 Day-end summary: ${n ? esc(when + " · " + (ONE ? n.t.replace(/⭐⭐⭐½? \d+ call\(s\),? ?/g, "") : n.t)) : "not made yet (made after " + SUM.AT + ")"}</span></span>
       <button type="button" data-act="sumsend" class="scrGo" ${sumBusy ? "disabled" : ""}>${sumBusy ? "…" : "📊 Send now"}</button></div>`;
   }
 
@@ -1352,7 +1355,7 @@
   // SL = spot ∓ ATR_MULT × ATR(14) of finished 15-min candles. Notification + Moltrix Edge only when it is a ⭐ Pick.
   async function scanIndices(S) {
     const out = [];
-    for (const x of FNO_CFG.INDICES) {
+    for (const x of IDXS()) {
       const r = { q: { symbol: x.s, side: 0, idx: true, lp: null }, a: null, opt: null };
       try {
         const E = await expsOf(x.s), exp = E[firstExp(E)];
@@ -1439,7 +1442,7 @@
   function widgetPush() {
     if (!(window.MoltrixApp && typeof MoltrixApp.widgetSet === "function")) return;
     try {
-      const idx = FNO_CFG.INDICES.map(x => { const d = state.data[x.s]; return d ? { s: x.s, spot: d.ch.spot, pcr: d.a.pcr, sig: d.sig.signal, exp: d.exp, dte: dte(d.exp), at: d.at } : { s: x.s }; });
+      const idx = IDXS().map(x => { const d = state.data[x.s]; return d ? { s: x.s, spot: d.ch.spot, pcr: d.a.pcr, sig: d.sig.signal, exp: d.exp, dte: dte(d.exp), at: d.at } : { s: x.s }; });
       const S = SC.fno, calls = S.list.filter(x => x.a && x.a.go === "now").map(x => x.q.symbol + " " + (x.q.side === -1 ? "PE" : "CE"));
       MoltrixApp.widgetSet("mkt", JSON.stringify({ t: Date.now(), day: istDate(), idx, vix: state.vix, scr: S.at ? { t: S.at, n: calls.length, top: calls.slice(0, 3) } : null }));
     } catch (e) {}
@@ -1454,6 +1457,7 @@
     try { localStorage.setItem(S.w + "ScanAt", String(Date.now())); } catch (e) {}
     try {
       const m = MK[C.mk]; await nxRun(S, m);
+      if (ONE) { S.list = []; S.idx = []; S.universe = S.total = S.done = 1; S.at = Date.now(); renderScr(S); S.evalP = logRefreshOptions().catch(() => {}); return; }
       const all = await universe(S); S.universe = all.length;
       const cands = prefilter(all, C.per); S.total = cands.length; renderScr(S);
            // first: one option chain only, the shares take minutes
@@ -1534,7 +1538,7 @@
     await scan(S);
     // (new ⭐⭐⭐ calls go to the bot at once, from scan())
     if (S.evalP) await S.evalP;
-    const calls = S.list.concat(S.idx || []).filter(x => x.a && x.a.go === "now" && x.opt && x.opt.p).length;
+    const calls = ONE ? (S.nx && S.nx.ok ? 1 : 0) : S.list.concat(S.idx || []).filter(x => x.a && x.a.go === "now" && x.opt && x.opt.p).length;
     let web = "ok"; try { await relayPush(); } catch (e) { web = String(e && e.message || e); mzErrAdd("Screener → website", web); }   // the website's copy
     return { checked: S.total, buy: calls, err: S.err ? "F&O: " + S.err : "", web };
   }
@@ -1571,7 +1575,7 @@
     const calls = S.list.filter(x => x.a && x.a.go).sort((x, y) => ((y.isThree ? 2 : y.isPick ? 1 : 0) - (x.isThree ? 2 : x.isPick ? 1 : 0))), watch = S.list.filter(x => x.a && x.a.signal === "WATCH");   // ⭐⭐⭐ first
     const nUp = calls.filter(x => x.q.side === 1 && x.a.go === "now").length, nDn = calls.filter(x => x.q.side === -1 && x.a.go === "now").length;
     const mk = MK[SCRS[S.w].mk];
-    if (!S.busy) q1(S, "stat").textContent = S.err ? "⚠️ " + S.err : S.at ? `${istHM(new Date(S.at))} · ${S.universe} F&O · ${S.total} checked · ${nUp} BUY CE · ${nDn} BUY PE · ${mk.biasName} ${S.nifty ? S.nifty.txt : NF}${mOpen(mk) ? "" : " · market closed"}` : "";
+    if (!S.busy) q1(S, "stat").textContent = S.err ? "⚠️ " + S.err : S.at && ONE ? `${istHM(new Date(S.at))} · ${mk.biasName} ${S.nifty ? S.nifty.txt : NF}${mOpen(mk) ? "" : " · market closed"}` : S.at ? `${istHM(new Date(S.at))} · ${S.universe} F&O · ${S.total} checked · ${nUp} BUY CE · ${nDn} BUY PE · ${mk.biasName} ${S.nifty ? S.nifty.txt : NF}${mOpen(mk) ? "" : " · market closed"}` : "";
     const card = r => {
       const a = r.a, q = r.q, o = r.opt, dn = q.side === -1;
       const chips = a.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${SHORT[x.k]}</span>`).join("");
@@ -1608,11 +1612,13 @@
     const idxHtml = (S.nx ? nxCard(S.nx) : "") + (S.idx && S.idx.length ? `<div class="sHead">INDICES · option chain (not sent)</div>` + S.idx.map(idxCard).join("") : "") + (S.nx || S.idx && S.idx.length ? `<div class="sHead">SHARES</div>` : "");
     const L = q1(S, "list");
     if (!S.at) { L.innerHTML = S.busy ? "" : `<div class="fnoMsg">${native() ? "🔎 Scan now" : relay.busy ? "…" : "📱 No scan from the phone yet"}</div>`; return; }
+    if (ONE) { L.innerHTML = S.nx ? nxCard(S.nx) : `<div class="fnoMsg">No reading of Nifty yet</div>`; return; }
     L.innerHTML = idxHtml + (calls.length ? calls.map(card).join("") : `<div class="fnoMsg">No F&O call right now</div>`) +
       (watch.length ? `<div class="sHead">WATCH (${watch.length})</div>` + watch.map(card).join("") : "");
   }
   function scrRules() {
     const c = SCR_CFG, C = SCRS.fno;
+    if (ONE) return `NIFTY 50 only. Every 15-minute candle, ${AG.FNO_FROM}–${AG.FNO_TO}: up side = up today, above today's open, in the upper 40 % of today's range (down side the mirror). At least 7 of 8 checks (EMA 9/21, Supertrend, RSI, MACD, opening range, pivot, daily EMA 20, Nifty UP / DOWN), EMA, Supertrend and RSI are a must; clear till 1:1; IV ≤ ${PICK.IV_HV_MAX}× HV 20; bid–ask ≤ ${PICK.SPREAD_MAX_PCT} %. Option = ATM of the next weekly expiry (the one after when it expires today or tomorrow). SL from the Greeks; at 1:1 / 1:2 / 1:3 it goes up, all booked at 1:4, out at 15:15. A checklist, not a prediction; not investment advice.`;
     return `Step 1 (NSE list, all F&O stocks): up side = up today, above today's open, in the upper 40 % of today's range; down side = down today, below today's open, in the lower 40 %; the best ${C.per} of each side go on. ` +
       `Step 2 (Yahoo 15-min candles, 1 month): 10 checks - VWAP, EMA 9/21, Supertrend 10,3 (these 3 are a must), RSI ${c.RSI_UP[0]}–${c.RSI_UP[1]}, MACD histogram positive and rising, above the opening-range high, above pivot, last candle volume ≥ ${c.RVOL_MIN}× the same time on earlier days (green candle), above the daily EMA 20, Nifty UP; the down side uses the mirror (below, RSI ${c.RSI_DN[0]}–${c.RSI_DN[1]}, red candle, Nifty DOWN). ` +
       `Call = ≥ ${c.SIGNAL_SCORE}/10 with the 3 musts (RSI not above ${c.RSI_MAX} / not below ${c.RSI_MIN}), ${c.WINDOW[0]}–${c.WINDOW[1]}; WATCH = 4–5. ` +

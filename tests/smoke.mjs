@@ -4,6 +4,7 @@
 // Part B: the Android app's bridge mocked (fake NSE / Yahoo data): F&O option chain, Screener, Log.
 // Part C: Moltrix Sheet - formulas incl. Google-style ones, saving to a mocked OneDrive, .xlsx out and in.
 // Part D: the phone saves its F&O Screener results to (mocked) OneDrive, the website shows them.
+import zlib from "node:zlib";
 import fs from "node:fs";
 import { EXCEL_CASES } from "./excel-cases.mjs";
 import { createRequire } from "node:module";
@@ -17,7 +18,7 @@ const local = { "@azure/msal-browser@5.16.0/lib/msal-browser.min.js": "@azure/ms
 const MSAL_STUB = "window.msal={PublicClientApplication:class{constructor(){} initialize(){return Promise.resolve()} handleRedirectPromise(){return Promise.resolve(null)} getAllAccounts(){return []} getAccountByHomeId(){return null} getActiveAccount(){return null} setActiveAccount(){} addEventCallback(){} acquireTokenSilent(){return Promise.reject(new Error('test: no sign-in'))} loginRedirect(){return new Promise(()=>{})} acquireTokenRedirect(){return new Promise(()=>{})} logoutRedirect(){return new Promise(()=>{})}}};";
 const fails = [];
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ["--no-sandbox"] });
-async function newPage(init) {
+async function newPage(init, onlyNifty) {
   const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width: 412, height: 900 }, timezoneId: "Asia/Kolkata" });
   await ctx.route("**/*", route => {
     const u = route.request().url();
@@ -34,6 +35,7 @@ async function newPage(init) {
     await ctx.clock.setFixedTime(new Date("2026-11-20T06:00:00Z"));
     await ctx.addInitScript(init, "20-Nov-2026");
   }
+  if (!onlyNifty) await ctx.addInitScript(() => { window.__allShares = 1; });      // the parts for shares and other indexes are switched off in the app; their code is still tested
   const p = await ctx.newPage();
   const errs = []; p.on("pageerror", e => errs.push(String(e).slice(0, 300)));
   p.on("dialog", d => d.dismiss());
@@ -427,7 +429,7 @@ const NATIVE_MOCK = (today) => {
   if (why !== "SL,0,true,false,true,-0.24 T,0,true,true,true,0.24 15:15,1,true,false,true,0 holds") fails.push("B: why SL / target " + why);
   // 26-Dec-2026: 📊 Index backtest, "1:2 + trail" by hand: 1:1 then back to the buying price then 1:2, then down = sold at 1:2 (from 1:1 it would have been sold at 1:1); 1:1 then SL = a full SL; the screener's way counts only marked calls
   const ixw = await p.evaluate(() => { const T = mzIxBt._test, keep = Object.assign({}, T.G), sel = Object.assign({}, T.SEL), mk = f => { const A = new Uint16Array(321 * 3); for (let i = 0; i < 321; i++) A[i * 3] = A[i * 3 + 1] = A[i * 3 + 2] = f(i); return A; }, r = (h, f, f2) => ({ d: "2026-12-24", h, s: "NIFTY", k: 25000, y: "CE", x: "2026-12-29", e: 100, sl: 90, o: 110, l: 1, z: 0, nf: 0, f2, P: mk(f) }); Object.keys(T.G).forEach(k => delete T.G[k]);
-    T.G.T = { rows: [r("10:00", i => i < 9 ? 1000 : i < 20 ? 1105 : i < 40 ? 995 : i < 60 ? 1205 : 1100, 1), r("10:15", i => i < 9 ? 1000 : i < 20 ? 1105 : 880, 0)], why: {}, days: ["2026-12-23", "2026-12-24"], lot: { NIFTY: 65 }, sig: 2, fit: 1 }; const g = w => { const V = T.view("NIFTY", "6", w); return V.wait ? "wait" : V.L.map(x => x.o + "/" + x.l + "/" + x.z).join(); }, o = [g("1"), g("2")]; mzIxBt.pick("dhsel~s~FINNIFTY"); mzIxBt.pick("dhsel~w~f"); o.push(T.SEL.s + T.SEL.w); mzIxBt.pick("dhsel~s~SENSEX"); o.push(T.SEL.s + T.SEL.w); mzIxBt.pick("dhsel~s~NIFTY"); const d = document.createElement("div"); d.innerHTML = mzIxBt.page(); o.push(/NaN|undefined|Infinity/.test(d.textContent), /every way/.test(d.textContent)); Object.keys(T.G).forEach(k => delete T.G[k]); Object.assign(T.G, keep); ["s", "p", "w"].forEach(k => mzIxBt.pick("dhsel~" + k + "~" + sel[k])); return o.join(" "); });
+    T.G.T = { rows: [r("10:00", i => i < 9 ? 1000 : i < 20 ? 1105 : i < 40 ? 995 : i < 60 ? 1205 : 1100, 1), r("10:15", i => i < 9 ? 1000 : i < 20 ? 1105 : 880, 0)], why: {}, days: ["2026-12-23", "2026-12-24"], lot: { NIFTY: 65 }, sig: 2, fit: 1 }; const g = w => { const V = T.view("NIFTY", "6", w); return V.wait ? "wait" : V.L.map(x => x.o + "/" + x.l + "/" + x.z).join(); }, o = [g("1"), g("2")]; mzIxBt.pick("dhsel~s~FINNIFTY"); mzIxBt.pick("dhsel~w~f"); o.push(T.SEL.s + T.SEL.w); mzIxBt.pick("dhsel~s~SENSEX"); o.push(T.SEL.s + T.SEL.w); mzIxBt.pick("dhsel~s~NIFTY"); const d = document.createElement("div"); d.innerHTML = mzIxBt.page(); o.push(/NaN|undefined|Infinity/.test(d.textContent), /every way/.test(d.textContent) && /Big trend/.test(d.textContent)); Object.keys(T.G).forEach(k => delete T.G[k]); Object.assign(T.G, keep); ["s", "p", "w"].forEach(k => mzIxBt.pick("dhsel~" + k + "~" + sel[k])); return o.join(" "); });
   if (ixw !== "110/1/0,110/1/0 110/2/0,88/0/1 NIFTYf SENSEX2 false true") fails.push("B: index backtest, 1:2 + trail " + ixw);
   // 26-Dec-2026: 🧭 1:2 screener, by hand: the filter, only calls that pass are bought, the SL stays at 1:1 and goes up at 1:2, 1:4 booked; the first account is not touched by it
   const nfs = await p.evaluate(() => { const T = mzFno._test, P = mzPaper, X = P._test, D = Array.from({ length: 11 }, (_, i) => ({ h: 110, l: 10, c: 50 + i })), f = (hi, s) => { const r = T.nxFilter(D, [{ h: hi, l: 0 }], s); return r.y + "" + r.ok; }, K = ["fnoPaper1", "fnoPaperF1", "fnoSigLog"], keep = K.map(k => localStorage.getItem(k)), app = window.MoltrixApp, o = [f(60, 1), f(59, 1), f(90, -1), T.nxFilter(D.slice(1), [{ h: 9, l: 0 }], 1)], q0 = mzFno._bt.quoteOf, m0 = mzFno._bt.mktOpen, h0 = mzFno._bt.hm;
@@ -529,6 +531,22 @@ const NATIVE_MOCK = (today) => {
   errs.forEach(e => fails.push("B: " + e));
   console.log(`B app: gamma toggle ${gw}, option chain ${chain ? "PCR " + chain.pcr.toFixed(2) + " · max pain " + chain.mp + " · " + chain.sig : "none"}, screener ${sc.n}/${sc.u}, log ${lg}, widget ${wm ? wm.n + " indices" : "none"} / prod ${wp ? wp.mt + " MT " + wp.heats + " heats" : "none"}, ${errs.length} page errors`);
   await ctx.close();
+}
+// B2. as it is for the user (26-Dec-2026): F&O has only Nifty 50 - no share is asked for, no other index, only Nifty's tiles; the data file is a right zip
+{
+  const { p, errs, ctx } = await newPage(NATIVE_MOCK, true);
+  await p.evaluate(() => { account = { username: ALLOWED_EMAILS[0], homeAccountId: "test" }; document.body.classList.add("isOwner"); window.canMarket = () => true;
+    document.querySelectorAll(".sectionPanel").forEach(x => x.classList.add("hidden")); let el = document.getElementById("section-marketdash"); while (el) { el.classList && el.classList.remove("hidden"); el = el.parentElement; } });
+  await p.evaluate(() => { localStorage.setItem("fnoTab", "chain"); document.querySelector('#marketSubNav [data-submkt="fno"]').click(); });
+  await p.waitForTimeout(3000);
+  const o = await p.evaluate(async () => { const T = mzFno._test, S = T.scr, w = m => new Promise(r => setTimeout(r, m)); let asked = []; const f = MoltrixApp.httpGet; MoltrixApp.httpGet = (i, u) => { asked.push(u); return f.call(MoltrixApp, i, u); }; 
+    const cards = [...document.querySelectorAll("#fnoCards [data-fsym]")].map(x => x.dataset.fsym).join(), inp = document.getElementById("fnoStk").classList.contains("hidden"); document.querySelector('#fnoRoot [data-ftab="scr"]').click(); await w(4000);
+    const heads = [...document.querySelectorAll("#fnoScrView .sHead")].map(x => x.textContent).join("|"), sh = asked.filter(u => /[A-Z&-]+\.NS/.test(u)).length, r = [cards, inp, S.at > 0, S.busy, S.err, S.list.length, (S.idx || []).length, sh, heads]; document.querySelector('#fnoRoot [data-ftab="log"]').click(); await w(800);
+    r.push([...document.querySelectorAll("#fnoRoot .fLogTile")].map(x => x.dataset.log).join()); const h = document.createElement("div"); h.innerHTML = mzIxBt.page(); r.push(h.querySelectorAll('[data-act^="dhsel~s"]').length, /Sensex|Bank Nifty|Fin Nifty/.test(h.textContent), h.querySelectorAll('[data-act="dhsend"]').length);
+    const z = await mzSend._test.zip("a.json", '{"a":"₹ é"}'); return { r: r.join(";"), z: Array.from(z) }; });
+  if (o.r !== "NIFTY;true;true;false;;0;0;0;📊 INDEX · Nifty 50 weekly;nx,paper,nf,ix,ixt,exp;0;false;1") fails.push("B2: only Nifty " + o.r);
+  { const z = Buffer.from(o.z), n = z.readUInt16LE(26), c = z.readUInt32LE(18), t = zlib.inflateRawSync(z.subarray(30 + n, 30 + n + c)).toString("utf8"); if (t !== '{"a":"₹ é"}' || z.readUInt32LE(z.length - 22) !== 0x06054b50 || z.readUInt32LE(z.length - 6) !== 30 + n + c) fails.push("B2: data file"); }
+  errs.forEach(e => fails.push("B2: " + e)); await ctx.close();
 }
 // ---------- C: Moltrix Sheet (Univer grid, Google-style functions, saving to a mocked OneDrive, .xlsx) ----------
 {
