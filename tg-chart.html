@@ -509,7 +509,7 @@ function csWlShow(on, remember) {
   w.classList.toggle("on", on); $("csWlB").classList.toggle("on", on);
   if (remember) try { localStorage.setItem("csWl2", on ? "1" : "0"); } catch (e) {}
   clearInterval(CS.wlT); CS.wlT = 0;
-  if (on) { csWlLoad(); CS.wlT = setInterval(csWlPrices, 60000); }
+  if (on) { csWlLoad(); CS.wlT = setInterval(() => { if (!document.hidden && csMktOpen(csWlM())) csWlPrices(); }, 180000); }      /* 26-Dec-2026: every share is one request of the day's 20,000 Google allows - only while the market is open and the page is looked at, every 3 minutes (before: every minute, always) */
   setTimeout(csFit, 60);
 }
 function csWlM() { return CS.m === "us" ? "us" : "in"; }
@@ -699,7 +699,7 @@ try { const W = CS.dw; W.on = localStorage.getItem("csDwOn2") === "1"; const mg 
     ".csDm{position:absolute;left:42px;top:4px;z-index:7;max-height:calc(100% - 40px);overflow:auto;min-width:200px;background:rgba(15,23,42,.97);border:1px solid #334155;border-radius:10px;padding:4px;font-size:13px;color:#e5e9f2;box-shadow:0 8px 24px rgba(0,0,0,.5)}" +
     ".csDm .h{font-size:11px;color:#94a3b8;padding:6px 8px 2px;text-transform:uppercase;letter-spacing:.3px}.csDm button{display:flex;gap:10px;align-items:center;width:100%;border:0;background:transparent;color:inherit;padding:6px 8px;border-radius:7px;cursor:pointer;text-align:left;font-size:13px}" +
     ".csDm button:hover{background:#1e293b}.csDm button.on{background:#1d4ed8;color:#fff}.csDm button b{width:24px;text-align:center;font-weight:400;flex:0 0 24px}.csDm .emo{display:grid;grid-template-columns:repeat(7,32px);gap:2px;padding:4px}.csDm .emo button{width:32px;height:32px;padding:0;justify-content:center;font-size:18px}" +
-    ".csDh{position:absolute;left:50%;top:6px;transform:translateX(-50%);z-index:7;display:none;gap:6px;align-items:center;background:rgba(15,23,42,.94);border:1px solid #334155;border-radius:9px;padding:4px 8px;font-size:12px;color:#cbd5e1;white-space:nowrap}" +
+    ".csDh{position:absolute;left:50%;top:6px;transform:translateX(-50%);z-index:7;display:none;gap:6px;align-items:center;background:rgba(15,23,42,.94);border:1px solid #334155;border-radius:9px;padding:4px 8px;font-size:12px;color:#cbd5e1;width:max-content;max-width:calc(100% - 150px)}" +
     ".csDh button{border:0;border-radius:6px;padding:3px 9px;font-size:12px;cursor:pointer;background:#1d4ed8;color:#fff}.csDh button.x{background:#334155}" +
     ".csDs button.tb{width:auto;height:24px;border-radius:6px;border:0;padding:0 8px;font-size:12px;background:#334155;color:#fff;white-space:nowrap}.csDs button.tb.on{background:#1d4ed8}" +
     ".csDtr{position:absolute;right:58px;top:4px;z-index:7;width:230px;max-height:calc(100% - 40px);overflow:auto;background:rgba(15,23,42,.97);border:1px solid #334155;border-radius:10px;padding:4px;font-size:12.5px;color:#e5e9f2}" +
@@ -774,8 +774,9 @@ function csDwAttach(o) {
     if (li === null || v === null) return null;
     if (W.mag && !/^(vline|brush|hilite|atext|zoom)$/.test(W.tool)) { const i = Math.round(li); if (i >= 0 && i < c.N) { li = i; let best = null, bd = 1e9; [c.O[i], c.H[i], c.L[i], c.C[i]].forEach(q => { const d2 = Math.abs(c.y(q) - y); if (d2 < bd) { bd = d2; best = q; } }); if (W.mag === 2 || bd < 40) v = best; } }
     return { t: Math.round(c.i2t(li)), v: v, x: x, y: y, fx: x / Math.max(1, r.width), fy: y / Math.max(1, r.height) }; };
-  let down = null;
+  let down = null, last = null;      /* last = where the last point was clicked, in pixels (the magnet may have moved the point itself) */
   svg.addEventListener("pointerdown", e => {
+    if (W.menu) { W.menu = ""; c.menu.style.display = "none"; c.menu.innerHTML = ""; }
     if (W.tool === "cur" || W.tool === "erase") return;
     e.preventDefault(); const p = pt(e); if (!p) return;
     const k = W.tool, n = csDwPts(k), q = { t: p.t, v: p.v };
@@ -786,7 +787,8 @@ function csDwAttach(o) {
         if (W.tmp.p.length > 2 && lx !== null && Math.hypot(lx - p.x, ly - p.y) < 14) { csDwMulti(); return; }   // tap on the last point again = finish
         W.tmp.p[W.tmp.p.length - 1] = q; W.tmp.p.push(Object.assign({}, q)); if (W.tmp.p.length > 120) { csDwMulti(); return; } }
       csDwHint(); csDwRender(); return; }
-    if (!W.tmp) { W.tmp = { k, p: [q, Object.assign({}, q)] }; down = { x: p.x, y: p.y }; try { svg.setPointerCapture(e.pointerId); } catch (x) {} csDwRender(); return; }
+    if (!W.tmp) { W.tmp = { k, p: [q, Object.assign({}, q)] }; down = { x: p.x, y: p.y }; last = p; try { svg.setPointerCapture(e.pointerId); } catch (x) {} csDwRender(); return; }
+    if (down || last && Math.hypot(last.x - p.x, last.y - p.y) < 8) return; last = p;      /* the same place again (double click): not a second point */
     W.tmp.p[W.tmp.p.length - 1] = q;
     if (W.tmp.p.length >= n) { csDwFinish(); return; }
     W.tmp.p.push(Object.assign({}, q)); csDwRender();
@@ -799,7 +801,7 @@ function csDwAttach(o) {
     if (!W.tmp || !down) return;
     if (down.free) { down = null; if (W.tmp.p.length > 1) { W.tmp.p = W.tmp.p.slice(0, 300); W.list.push(W.tmp); } W.tmp = null; csDwDone(); return; }
     const p = pt(e);
-    if (p && Math.hypot(p.x - down.x, p.y - down.y) > 12) { W.tmp.p[W.tmp.p.length - 1] = { t: p.t, v: p.v }; down = null;
+    if (p && Math.hypot(p.x - down.x, p.y - down.y) > 24) { W.tmp.p[W.tmp.p.length - 1] = { t: p.t, v: p.v }; down = null;
       if (W.tmp.p.length >= csDwPts(W.tmp.k)) csDwFinish(); else { W.tmp.p.push({ t: p.t, v: p.v }); csDwRender(); } }
     else down = null; });
   svg.addEventListener("pointercancel", () => { if (down && down.free) W.tmp = null; down = null; csDwRender(); });
@@ -818,12 +820,18 @@ function csDwHint() {
   const W = CS.dw, c = W.ctx; if (!c) return;
   if (W.tmp && csDwPts(W.tmp.k) === -1) { c.hint.style.display = "flex"; c.hint.innerHTML = `<span>${W.tmp.p.length - 1} point(s) \u00b7 tap to add</span><button type="button" data-h="ok">\u2713 Finish</button><button type="button" class="x" data-h="x">\u2715</button>`;
     c.hint.querySelectorAll("button").forEach(b => b.onclick = e => { e.stopPropagation(); if (b.dataset.h === "ok") csDwMulti(); else { W.tmp = null; csDwHint(); csDwRender(); } }); }
+  else if (W.menu && c.M.el.clientWidth < 600) { c.hint.style.display = "none"; c.hint.innerHTML = ""; }      /* on a phone it would lie on the open menu */
+  else if (W.tool !== "cur") { const n = csDwPts(W.tool); c.hint.style.display = "flex";
+    c.hint.innerHTML = `<span><b>${lgEsc(W.tool === "emoji" ? "Icon" : CS_TL[W.tool][1].split(/[:(]/)[0].trim())}</b>${W.tool === "erase" ? ": click a drawing" : n === 1 ? ": click on the chart" : n === -2 ? ": press and draw" : n === -1 ? ": click the points" : n === 2 ? ": press and drag, or click 2 points" : ": click " + n + " points"}</span><button type="button" class="x" data-h="x">\u2715</button>`;
+    c.hint.querySelector("button").onclick = e => { e.stopPropagation(); W.tool = "cur"; W.tmp = null; W.menu = ""; csDwBar(); csDwRender(); }; }
+  else if (W.again) { const k = W.again; c.hint.style.display = "flex"; c.hint.innerHTML = `<button type="button">\u21bb One more: ${lgEsc(k === "emoji" ? "Icon" : CS_TL[k][1].split(/[:(]/)[0].trim())}</button>`;
+    c.hint.querySelector("button").onclick = e => { e.stopPropagation(); W.tool = k; W.again = ""; W.sel = -1; csDwBar(); csDwRender(); }; }
   else { c.hint.style.display = "none"; c.hint.innerHTML = ""; }
 }
 function csDwDone() {
   const W = CS.dw; const d = W.list[W.list.length - 1];
   if (d && W.newF && !d.f) d.f = csTfBit(CS.tf);
-  W.sel = W.list.length - 1; if (!W.stay) W.tool = "cur";
+  W.sel = W.list.length - 1; if (!W.stay) { W.again = W.tool; W.tool = "cur"; clearTimeout(W.againT); W.againT = setTimeout(() => { W.again = ""; if (W.ctx) csDwHint(); }, 8000); }
   csDwSave(); csDwBar(); csDwRender();
   if (d && CS_TXT[d.k] && !d.x) csDwText(W.sel);
 }
@@ -863,7 +871,8 @@ function csDwBar() {
   c.bar.querySelectorAll("button").forEach(b => b.onclick = e => {
     e.stopPropagation();
     const g = b.dataset.g;
-    if (g) { W.menu = W.menu === g ? "" : g; }
+    if (g) {      /* 26-Dec-2026: one click picks the group's last used tool at once; the menu that opens is only for another one (before, the click only opened the menu and a drag moved the chart) */
+      if (W.menu === g) W.menu = ""; else { const l = (CS_TG.find(x => x[0] === g) || [0, 0, []])[2], k = g === "emoji" ? g : l.includes(W.last[g]) && W.last[g] !== "erase" ? W.last[g] : g; W.menu = g; W.tool = k; W.tmp = null; } }
     else if (b.dataset.t) { W.tool = W.tool === b.dataset.t ? "cur" : b.dataset.t; W.tmp = null; W.menu = ""; }
     else { const a = b.dataset.a; W.menu = "";
       if (a === "mag") { W.mag = (W.mag + 1) % 3; try { localStorage.setItem("csDwMag2", String(W.mag)); } catch (x) {} }
@@ -894,7 +903,7 @@ function csDwBar() {
   c.svg.style.pointerEvents = W.tool === "cur" ? "none" : "auto"; c.svg.style.touchAction = W.tool === "cur" ? "" : "none";      /* 26-Dec-2026: a finger drag draws; before, the browser took it for scrolling and the drawing was never finished */
   c.svg.style.cursor = W.tool === "cur" ? "" : W.tool === "erase" ? "not-allowed" : "crosshair";
   const b = $("csDwB"); if (b) b.classList.toggle("on", W.on);
-  csDwTree(); csFavBar();
+  csDwTree(); csFavBar(); csDwHint();
 }
 /* object tree: every drawing, with show / lock / delete */
 function csDwTree() {
@@ -1200,7 +1209,7 @@ function csDwDrag(e, d, j) {
   window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
   csDwRender(); csDwTree();
 }
-function csDwToggle() { const W = CS.dw; W.on = !W.on; if (!W.on) { W.tool = "cur"; W.tmp = null; W.menu = ""; } try { localStorage.setItem("csDwOn2", W.on ? "1" : "0"); } catch (e) {} csDwHint(); csDwBar(); csDwRender(); }
+function csDwToggle() { const W = CS.dw; W.on = !W.on; if (W.on && W.tool === "cur") W.tool = W.last.trend && CS_TL[W.last.trend] ? W.last.trend : "trend"; if (!W.on) { W.tool = "cur"; W.tmp = null; W.menu = ""; } try { localStorage.setItem("csDwOn2", W.on ? "1" : "0"); } catch (e) {} csDwHint(); csDwBar(); csDwRender(); }
 document.addEventListener("keydown", e => {
   const W = CS.dw; if (!W.ctx || !$("csOv") || $("csOv").style.display === "none" || /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || "")) return;
   if (e.key === "Escape" && (W.tmp || W.tool !== "cur" || W.menu)) { W.tmp = null; W.tool = "cur"; W.menu = ""; csDwHint(); csDwBar(); csDwRender(); e.stopImmediatePropagation(); }
