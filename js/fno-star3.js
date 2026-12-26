@@ -23,13 +23,14 @@
   }
   // P = [high, low, close] a minute in 1/1000 of the entry price. The SL that stood at the start of a minute is looked at first; a level reached in a
   // minute lifts the SL at the end of that minute (closed below it = out at the new SL). A minute wholly under the SL = out at its high,
-  // one wholly above the target (1:4, or 1:2 without trailing) = booked at its low.
+  // one wholly above 1:4 (trailing) = booked at its low. Without trailing the target is always sold at its own price (26-Dec-2026): one wrong minute in Dhan's
+  // data (RECLTD, 15-Mar-2024: 18.40 → 110.01 → 18.40) had been counted as a sale at 110.01 and made more than half of the stocks' 5-year profit.
   // low = the first level that lifts the SL: 1 = the live rule from 25-Dec-2026 evening, 2 = the way before
   function play(trail, x, P, low, to) {      // to = another target than 1:2 for a call without trailing
     const e = x.e, R = e - x.sl, n = P.length / 3, m0 = X.PMIN - n + 1, q = v => v * e / 1000; let sl = x.sl, k = 0, last = e; low = low || 2; const top = trail ? 4 : to || 2, tg = e + top * R;
     for (let m = 0; m < n && m0 + m < SQM; m++) { const h = P[m * 3]; if (!h) continue; const H = q(h), Lo = q(P[m * 3 + 1]), C = q(P[m * 3 + 2]);
       if (Lo <= sl + e * 5e-4) return { p: m > 0 && H < sl ? H : sl, k, why: "SL", m }; last = C;
-      if (H >= tg - e * 5e-4) return { p: m > 0 && Lo > tg ? Lo : tg, k: top, why: "T" + top, m }; if (!trail) continue;
+      if (H >= tg - e * 5e-4) return { p: trail && m > 0 && Lo > tg ? Lo : tg, k: top, why: "T" + top, m }; if (!trail) continue;
       const g = Math.floor((H - e) / R + 5e-4 * e / R); if (g >= low && g > k) { k = g; sl = F.tick(e + g * R); if (C <= sl) return { p: sl, k, why: "SL", m }; } }
     return { p: last, k, why: "15:15" };
   }

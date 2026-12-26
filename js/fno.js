@@ -771,7 +771,7 @@
   // not counted. t as in the ⭐⭐⭐ Backtest: how far the average R a call is from zero, with the days as the unit (calls of one day move together). Under
   // MIN days no verdict; ✅ only from OK days on, because looking every day makes a lucky 2 likely. bt = the backtest: SL hit and in profit of 2025-26, and the
   // profit in % of the money bought (24-Jun to 23-Dec-2026) = the most that the bid-ask may cost.
-  const PROOF = { MIN: 20, OK: 60, bt: { 3: ONE ? [46, 44, 2.04] : [40, 50, 0.9], 4: [32, 46, 1.07], 5: [44, 51, 6.04] } };      // 5 = 🎯 Nifty strategy, 28-Dec-2021 to 24-Dec-2026, 258 calls
+  const PROOF = { MIN: 20, OK: 60, bt: { 3: ONE ? [46, 44, 0.63] : [40, 50, 0.9], 4: [32, 46, 1.07], 5: [44, 51, 6.04] } };      // 5 = 🎯 Nifty strategy, 28-Dec-2021 to 24-Dec-2026, 258 calls
   function proofOf(L) {
     const D = L.filter(isDone), V = D.map(e => [e, realOf(e)]).filter(x => x[1] != null), n = V.length, by = new Map(); let m = 0, r = 0, buy = 0, lost = 0;
     V.forEach(([e, v]) => { const q = v / ((e.entry - e.sl) * e.lot), g = by.get(e.day) || [0, 0]; g[0]++; g[1] += q; by.set(e.day, g); m += v; r += q; buy += e.entry * e.lot; lost += netOf(e) - v; });
