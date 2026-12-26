@@ -43,10 +43,11 @@
   }
   const FIT = f => f > 0.8 && f < 1.25;
   // every call of one index: T = start of a 15-minute candle, only the candles finished by then are seen
-  function signals(sym, B, nifty, sess, from, to) {
+  function signals(sym, B, nifty, sess, from, to, h0, h1) {      // h0, h1 = other hours than the live ones (js/fno-late.js)
+    h0 = h0 || F.AG.FNO_FROM; h1 = h1 || F.AG.FNO_TO;
     const by = new Map(), nb = new Map(), out = []; B.forEach((b, i) => { const d = day(b.t), r = by.get(d); if (r) r[1] = i; else by.set(d, [i, i]); }); nifty.forEach((b, i) => nb.set(b.t, i)); const n0 = new Map(); nifty.forEach((b, i) => { const d = day(b.t); if (!n0.has(d)) n0.set(d, i); });
     sess.forEach((d, n) => { if (n < 21 || d < from || d > to || !by.has(d)) return; const d0 = sess[n - 21], a0 = (by.get(d0) || [0])[0], [i0, i1] = by.get(d); if (!i0) return; const pc = B[i0 - 1].c; let hi = -Infinity, lo = Infinity;
-      for (let i = i0; i <= i1; i++) { const b = B[i], h = hm(b.t); if (i > i0 && h >= F.AG.FNO_FROM && h < F.AG.FNO_TO && nb.has(b.t)) {
+      for (let i = i0; i <= i1; i++) { const b = B[i], h = hm(b.t); if (i > i0 && h >= h0 && h < h1 && nb.has(b.t)) {
           const lp = b.o, c = F.prefilter([{ symbol: sym, lastPrice: lp, open: B[i0].o, dayHigh: Math.max(hi, lp), dayLow: Math.min(lo, lp), previousClose: pc, pChange: (lp / pc - 1) * 100 }], 1)[0];
           if (c) { const a = F.at(b.t, () => F.indexChecks(B.slice(a0, i), F.niftyBias(nifty.slice(n0.get(d0) || 0, nb.get(b.t))), c.side)), rsi = a && a.chk.find(x => x.k === "rsi");
             if (a && a.go === "now" && a.score >= MIN && rsi.ok === true && !a.block && a.hv > 0 && a.sl) out.push({ d, t: b.t, h, s: sym, side: c.side, lp, a, f: { sc: a.score } }); } }
@@ -62,9 +63,10 @@
     const m0 = X.PMIN - P.length / 3 + 1, end = g.why === "15:15" ? SQM - m0 : g.m; let lost = 0, last = 0; for (let m = 0; m < end; m++) if (P[m * 3]) last = m; else lost++;
     return lost > 10 || (g.why === "15:15" && m0 + last < 15 * 60) ? 1 : 0;
   }
+  async function expDays() { if (!EXP) { const r = await fetch("data/fno-index-expiries.json", { cache: "no-cache" }); if (!r.ok) throw new Error("Expiry days: HTTP " + r.status); const j = await r.json(); if (!j || !j.m || !["NIFTY", "BANKNIFTY", "FINNIFTY"].every(s => j.m[s] && j.m[s].length >= (s === "NIFTY" ? 200 : 100))) throw new Error("The expiry days are not complete"); EXP = Object.assign({ next: j.next }, j.m); } return EXP; }
   const run = () => K.job("x", "errX", async () => {
     K.setPx("5"); S.strict = true; S.bad5 = 0; await load(); K.say("Nifty…"); const today = day(Date.now() / 1000), from = add(today, -5 * 365 + 5);
-    if (!EXP) { const r = await fetch("data/fno-index-expiries.json", { cache: "no-cache" }); if (!r.ok) throw new Error("Expiry days: HTTP " + r.status); const j = await r.json(); if (!j || !j.m || !["NIFTY", "BANKNIFTY", "FINNIFTY"].every(s => j.m[s] && j.m[s].length >= (s === "NIFTY" ? 200 : 100))) throw new Error("The expiry days are not complete"); EXP = Object.assign({ next: j.next }, j.m); }
+    await expDays();
     const lots = await F.lots().catch(() => ({})), C = {}; let sess = null;
     for (const [set, H, key] of ONE ? [[[IX[0]], G, "xw"]] : [[IX, G, "xw"], [IX2, G2, "xb"]]) {
     S.pre = ""; const lot = Object.fromEntries(set.map(([s]) => [s, LOT_BSE[s] || (lots[s] > 0 ? lots[s] : null)]));
@@ -140,5 +142,5 @@
       <small>${ST ? "Stocks strategy: all 10 checks, Nifty 0.5 % or more with the call, the share's index not against it; SL 10–15 % by the share's candles, not moved, all booked at 1:2." : wy === "g" ? "Nifty strategy: INDEX call, yesterday closed with it, 60 % or more of a usual day\'s range used today; SL 5–15 % by the market (¾ of what a usual 15-minute candle moves the premium), not moved, all booked at 1:2." : "One rule for every index, fixed before the first run."}${Z.nc ? ` Filter NOT FOUND: ${Z.nc} call(s).` : ""} ${ONE ? "" : "The best of four indexes on old data looks better than it will be."}${six ? ONE ? " Both times are a part of the 5 years the strategy was chosen on, not a new proof." : " The 6 months are a part of the 5 years, not a new proof." : ""} ${me[7] ? `${me[5]}: weekly options till ${dm(me[7])}, monthly since then.` : SEL.s === "SENSEX" ? "Weekly options, from 15-May-23." : ST ? "Monthly options." : "Weekly options."} The next expiry when it expires today or tomorrow.${ONE ? " Profits are put aside, losses make the next call smaller. Big lots cannot always be bought at one price." : " With today's lot."} Not checked: bid–ask. NOT FOUND: ${isNaN(Z.no.nf) ? Z.nf + " with minutes missing" : `${Z.nf} with minutes missing, ${Z.no.nf} without a premium${me[7] ? `, ${Z.no.ex} of another expiry` : ""}`}.${Z.no.iv > 0 ? ` IV too dear: ${Z.no.iv}.` : ""}</small></div>`;
   }
   (async () => { await null; try { await load(); if (Object.keys(G).length) F.redraw(); } catch (e) {} })();
-  window.mzIxBt = { run, tile, page, pick, fixed, _test: { min0, funded, strat, back, gaps, view, series, G2, IX2, SEL, expiries, signals, result, money, data, judge, G, IX, setExp: x => { EXP = x; }, load } };
+  window.mzIxBt = { run, tile, page, pick, fixed, _test: { expDays, min0, funded, strat, back, gaps, view, series, G2, IX2, SEL, expiries, signals, result, money, data, judge, G, IX, setExp: x => { EXP = x; }, load } };
 })();

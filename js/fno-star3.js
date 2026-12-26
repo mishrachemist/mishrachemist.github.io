@@ -135,6 +135,8 @@
       <details class="btD"><summary>Month by month · ${up} of ${Mo.length} in profit</summary>${box(["Calls", "₹ / call", "₹ total"], mo.join(""))}</details>`;
   }
   let D = null, busy = false, have = 0;
+  // the 15-minute candles of all indexes (js/fno-late.js)
+  async function ixCandles() { const j = await list(), I = {}; for (const k of await dbKeys("ix|")) I[k.slice(3)] = await dbGet(k); if (j.ix.some(x => !I[x.id])) throw new Error("The index candles are not on this phone"); return I; }
   async function load() {
     await window.mzFnoBt.ready; const j = await list(), I = {}, o = fresh(); for (const k of await dbKeys("ix|")) I[k.slice(3)] = await dbGet(k); o.ix = j.ix.filter(x => I[x.id]).length; if (o.ix < j.ix.length) throw new Error("The index candles are not on this phone");
     const sess = [...new Set(Array.from(I[ND].t, t => day(t)))], bias = maker(I, sess);
@@ -189,5 +191,5 @@
       <small>After charges. Not checked: bid–ask. Calls against the share's index are left out (${D.ag}). NOT FOUND: ${D.nf} calls without the index's candle.</small></div>`;
   }
   (async () => { await null; try { if (F.native()) { await window.mzFnoBt.ready; have = (await dbKeys("7p|")).length; if (have) F.redraw(); } } catch (e) {} })();
-  window.mzStar3 = { tile, page, six, reset: () => { D = null; }, _test: { traded, halfTab, cutPick, cutBox, sixData, half, waitBuy, playFrom, limitFill, buys, live, report, late, liveSame, backtest, play, maker, list, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
+  window.mzStar3 = { tile, page, six, reset: () => { D = null; }, _test: { traded, halfTab, cutPick, cutBox, sixData, half, waitBuy, playFrom, limitFill, buys, live, report, late, liveSame, backtest, play, maker, list, ixCandles, learn, points, grp, FEAT, sum, add, fresh, judge, ruleText, load, set: (d, h) => { D = d; have = h; } } };
 })();

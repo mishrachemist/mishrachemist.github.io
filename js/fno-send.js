@@ -11,8 +11,10 @@
   async function collect() {
     const B = await W.candles(), G = Object.keys(I.G).sort(), xe = []; if (!B.length) throw new Error("Nifty's candles NOT FOUND on this phone: press ▶ Update first"); if (!G.length) throw new Error('First run "📊 Index backtest"');
     for (const k of (await dbKeys("xe|")).sort()) xe.push(await dbGet(k)); const of = P => ({ days: P.flatMap(p => p.days || []), why: P.map(p => p.why), sig: P.map(p => p.sig), lot: P.map(p => p.lot && p.lot.NIFTY != null ? p.lot.NIFTY : p.lot), rows: P.flatMap(p => p.rows).filter(x => x.s === "NIFTY").map(row) });
-    return { v: 1, made: new Date().toISOString(), note: "P = Uint16 little endian, base64: high, low, close of every minute x 1000 / e, last minute = " + X.PMIN + "; 0 = no premium", pmin: X.PMIN, candles: { t: B.map(b => b.t), o: B.map(b => r2(b.o)), h: B.map(b => r2(b.h)), l: B.map(b => r2(b.l)), c: B.map(b => r2(b.c)) }, index: of(G.map(k => I.G[k])), expiry: of(xe) };
+    return { v: 1, made: new Date().toISOString(), note: "P = Uint16 little endian, base64: high, low, close of every minute x 1000 / e, last minute = " + X.PMIN + "; 0 = no premium", pmin: X.PMIN, candles: { t: B.map(b => b.t), o: B.map(b => r2(b.o)), h: B.map(b => r2(b.h)), l: B.map(b => r2(b.l)), c: B.map(b => r2(b.c)) }, index: of(G.map(k => I.G[k])), expiry: of(xe), late: await late() };
   }
+  // 🕑 After 2 PM (js/fno-late.js), when it has been run
+  async function late() { const o = {}; for (const k of ["N", "S"]) { const z = await dbGet("xl|" + k); if (z) o[k] = Object.assign({}, z, { rows: z.rows.map(x => Object.assign(row(x), { s: x.s, lot: x.lot })) }); } return o; }
   const MUL = [1, 1.25, 1.5, 2], Q3 = window.mzStar3 && mzStar3._test;
   // 5-minute steps from the minute of the call: high, low, close (0 = no premium in them)
   function five(P) { const n = P.length / 3, k = Math.ceil(n / 5), A = new Uint16Array(k * 3); for (let m = 0; m < n; m++) { if (!P[m * 3]) continue; const i = Math.floor(m / 5) * 3; A[i] = Math.max(A[i], P[m * 3]); A[i + 1] = A[i + 1] ? Math.min(A[i + 1], P[m * 3 + 1]) : P[m * 3 + 1]; A[i + 2] = P[m * 3 + 2]; } return A; }
