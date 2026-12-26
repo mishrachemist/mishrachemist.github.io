@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com wss://streamer.finance.yahoo.com; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="color-scheme" content="dark">
@@ -376,7 +376,7 @@ function csDraw(d, keepRange) {
   /* main pane */
   const M = mk("main", 0, !panes.length);
   const cs = M.chart.addCandlestickSeries({ upColor: "#10b981", downColor: "#ef4444", borderUpColor: "#10b981", borderDownColor: "#ef4444", wickUpColor: "#10b981", wickDownColor: "#ef4444" });
-  cs.setData(T.map((t, i) => ({ time: t, open: O[i], high: H[i], low: L[i], close: C[i] }))); M.s0 = cs; M.vals = C;
+  cs.setData(T.map((t, i) => ({ time: t, open: O[i], high: H[i], low: L[i], close: C[i] }))); M.s0 = cs; M.vals = C; M.a = { T, O, H, L, C, V, n: N, n0: d.t.length };
   /* a share price is never below 0: no "0.00 / -200.00" labels in the empty space under the candles */
   cs.applyOptions({ priceFormat: { type: "custom", minMove: 0.01, formatter: v => v < 0 ? "" : csP(v) } });
   M.chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.08, bottom: I.vol && hasVol ? 0.2 : 0.06 } });
@@ -487,7 +487,7 @@ function csDraw(d, keepRange) {
     A.chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (CS.sync || !r) return; CS.sync = true; CS.charts.forEach(B => { if (B !== A) B.chart.timeScale().setVisibleLogicalRange(r); }); CS.sync = false; });
     A.chart.subscribeCrosshairMove(prm => {
       const i = prm && prm.logical !== undefined && prm.logical !== null ? Math.round(prm.logical) : N - 1, ok = i >= 0 && i < N, j = ok ? i : N - 1;
-      csLeg(j, T, O, H, L, C, V);
+      CS.hov = !!(prm && prm.time !== undefined); csLeg(j, T, O, H, L, C, V);
       CS.charts.forEach(B => { if (B.get) B.lab.textContent = B.base + "  " + B.get(j); });
       if (CS.sync) return; CS.sync = true;
       CS.charts.forEach(B => { if (B === A || !B.s0 || !B.chart.setCrosshairPosition) return; try { if (prm && prm.time !== undefined) B.chart.setCrosshairPosition(B.vals && typeof B.vals[j] === "number" ? B.vals[j] : 0, prm.time, B.s0); else B.chart.clearCrosshairPosition(); } catch (e) {} });
@@ -509,7 +509,7 @@ function csWlShow(on, remember) {
   w.classList.toggle("on", on); $("csWlB").classList.toggle("on", on);
   if (remember) try { localStorage.setItem("csWl2", on ? "1" : "0"); } catch (e) {}
   clearInterval(CS.wlT); CS.wlT = 0;
-  if (on) { csWlLoad(); CS.wlT = setInterval(() => { if (!document.hidden && csMktOpen(csWlM())) csWlPrices(); }, 180000); }      /* 26-Dec-2026: every share is one request of the day's 20,000 Google allows - only while the market is open and the page is looked at, every 3 minutes (before: every minute, always) */
+  if (on) { csWlLoad(); CS.wlT = setInterval(() => { if (!document.hidden && csMktOpen(csWlM()) && !csFeedOk()) csWlPrices(); }, 180000); }      /* 26-Dec-2026: every share is one request of the day's 20,000 Google allows - only while the market is open and the page is looked at, every 3 minutes (before: every minute, always) */
   setTimeout(csFit, 60);
 }
 function csWlM() { return CS.m === "us" ? "us" : "in"; }
@@ -1218,7 +1218,7 @@ document.addEventListener("keydown", e => {
 }, true);
 /* ---- live chart (21-Dec-2026): while the market is open and the chart is on screen, the candles are read again every 30 s
    (the server keeps intraday candles 60 s, daily 5 min, so a new or changed candle shows within about a minute); the view,
-   indicators and drawings stay as they are. Not tick-by-tick: Yahoo candles through Apps Script. ---- */
+   indicators and drawings stay as they are. The last candle also moves every second (csFeed… below). ---- */
 const CS_LIVE_MS = 30000;
 function csMktOpen(m) {
   try { const p = {}; new Intl.DateTimeFormat("en-GB", { timeZone: m === "us" ? "America/New_York" : "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
@@ -1226,29 +1226,84 @@ function csMktOpen(m) {
     if (p.weekday === "Sat" || p.weekday === "Sun") return false; const hm = p.hour + ":" + p.minute;
     return m === "us" ? hm >= "09:30" && hm < "16:05" : hm >= "09:15" && hm < "15:35"; } catch (e) { return false; }
 }
+/* the price itself is late (tells how much) */
+function csFeedOld() { const k = csFeedOk() && CS.d && CF.last[CS.d.ysym], s = k ? Date.now() / 1000 - k.t : 0; return s > 120 ? ", last trade " + Math.round(s / 60) + " min ago" : ""; }
 function csLiveMark() {
   const f = $("csFoot"); if (!f || !CS.d) return; const old = f.querySelector(".csLive"); if (old) old.remove();
   if (!csMktOpen(CS.m)) return;
   const s = document.createElement("span"); s.className = "csLive"; const at = CS.liveAt ? new Date(CS.liveAt) : null;
-  s.innerHTML = ` · <b style="color:#22c55e">\u25cf Live</b> (every 30 s${at ? ", updated " + String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0") + ":" + String(at.getSeconds()).padStart(2, "0") : ""})`;
+  s.innerHTML = ` · <b style="color:#22c55e">\u25cf Live</b> (every ${csFeedOk() ? "second" : "30 s"}${csFeedOld()}${at ? ", updated " + String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0") + ":" + String(at.getSeconds()).padStart(2, "0") : ""})`;
   f.appendChild(s);
 }
 function csLiveTick() {
   const ov = $("csOv"); if (!ov || ov.style.display === "none" || !CS.d || CS.d.err || document.hidden || CS.liveBusy) return;
   const W = CS.dw || {}; if (W.tmp || W.drag || W.menu || document.querySelector(".csDtx")) return;   // never in the middle of a drawing
-  if (!csMktOpen(CS.m)) return;
-  const sym = CS.sym, tf = CS.tf, m = CS.m; CS.liveBusy = 1;
+  if (!csMktOpen(CS.m) || csFeedOk() && Date.now() - (CS.srvAt || 0) < 60000) return;
+  const sym = CS.sym, tf = CS.tf, m = CS.m; CS.liveBusy = 1; CS.srvAt = Date.now();
   google.script.run.withSuccessHandler(d => {
     CS.liveBusy = 0;
     if (!d || d.err || CS.sym !== sym || CS.tf !== tf || d.tf !== tf || !CS.d || !Array.isArray(d.t) || !d.t.length) return;
     const W2 = CS.dw || {}; if (W2.tmp || W2.drag || W2.menu || document.querySelector(".csDtx")) return;
-    const n0 = CS.d.t.length, add = d.t.length - n0; let r = null;
+    if (CF.down) return; csFeedMerge(d); const n0 = CS.d.t.length, add = d.t.length - n0; let r = null;
     try { r = CS.charts[0] && CS.charts[0].chart.timeScale().getVisibleLogicalRange(); } catch (e) {}
     if (r && add > 0 && r.to >= n0 - 2) r = { from: r.from + add, to: r.to + add };   // looking at the newest candles: keep looking at them
     CS.liveAt = Date.now(); csDraw(d, r);
   }).withFailureHandler(() => { CS.liveBusy = 0; }).getChartData(window.DASH2_KEY || "", sym, m, tf);
 }
 setInterval(csLiveTick, CS_LIVE_MS);
+/* ---- 26-Dec-2026 (user): every second. Yahoo's own live price connection, straight from this browser (no token, not one of Google's daily requests): the
+   last candle, the price label and the watchlist move with every price. A candle is made only from prices of its own time. Every 15 s the indicators are
+   worked out again, every minute the server's candles are taken (volume, and anything the connection missed). Without the connection: every 30 s as before. ---- */
+const CF = { ws: null, open: 0, msg: 0, subs: "", sent: 0, tries: 0, next: 0, last: {}, drawn: 0, down: 0 };
+const csFeedOk = () => !!(CF.open && Date.now() - CF.msg < 30000);
+function csFeedDec(b64) {      /* one price message (protobuf): 1 symbol, 2 price, 3 time in ms, 8 change %, 10 / 11 day's high / low, 15 day's open */
+  const S = atob(b64), n = S.length, D = new DataView(new ArrayBuffer(n)), o = {}; for (let j = 0; j < n; j++) D.setUint8(j, S.charCodeAt(j)); let i = 0;
+  const vi = () => { let r = 0, m = 1, b; do { b = D.getUint8(i++); r += (b & 127) * m; m *= 128; } while (b & 128); return r; };
+  while (i < n) { const k = vi(), f = Math.floor(k / 8), w = k % 8; if (w === 0) o[f] = vi(); else if (w === 5) { o[f] = D.getFloat32(i, true); i += 4; } else if (w === 1) { o[f] = D.getFloat64(i, true); i += 8; } else if (w === 2) { const L = vi(); o[f] = S.substr(i, L); i += L; } else return null; }
+  const r = v => typeof v === "number" && isFinite(v) && v > 0 ? Math.round(v * (v < 1 ? 1e4 : 100)) / (v < 1 ? 1e4 : 100) : null, z = o[3] % 2 ? 0 : o[3] / 2, t = z > 1e11 ? z / 1000 : z; if (!o[1] || r(o[2]) === null || !(t > 1e9)) return null;
+  return { s: String(o[1]), p: r(o[2]), t, ch: typeof o[8] === "number" && isFinite(o[8]) ? Math.round(o[8] * 100) / 100 : null, h: r(o[10]), l: r(o[11]), o: r(o[15]) };
+}
+/* put one price into the candles d; 0 = not for these candles, 1 = the last candle changed, 2 = a new candle */
+function csFeedPut(d, k, m) {
+  if (!d || !d.t || !d.t.length || !k) return 0; const off = d.gmtoff || 0, n = d.t.length - 1, dy = t => Math.floor((t + off) / 86400), day = dy(k.t), s = Math.floor(k.t + off) % 86400, y = String(d.ysym || "");
+  const ses = /\.(NS|BO)$|^\^(NSE|CNX|BSE)/.test(y) ? [33300, 55800] : m === "us" && !/=|-USD$|\.|^\^(?!GSPC|DJI|IXIC|NDX|RUT|VIX)/.test(y) ? [34200, 57600] : null; if (ses && (s < ses[0] || s >= ses[1] + 60)) return 0;
+  const upd = () => { if (k.p > d.h[n]) d.h[n] = k.p; if (k.p < d.l[n]) d.l[n] = k.p; d.c[n] = k.p; return 1; }, add = (t, o, h, l) => { d.t.push(t); d.o.push(o); d.h.push(h); d.l.push(l); d.c.push(k.p); d.v.push(0); return 2; };
+  if (/^1(d|wk|mo)$/.test(d.tf)) { const L = dy(d.t[n]); if (day < L) return 0;
+    if (d.tf === "1d") { if (day === L) return upd(); if (!ses) return 0; const o = k.o || k.p; return add(Math.floor(k.t), o, Math.max(o, k.p, k.h || 0), Math.min(o, k.p, k.l || k.p)); }
+    const wk = x => Math.floor((x + 3) / 7), mo = x => new Date(x * 864e5).toISOString().slice(0, 7); return (d.tf === "1wk" ? wk(day) === wk(L) : mo(day) === mo(L)) ? upd() : 0; }
+  const span = parseInt(d.tf, 10) * (/h$/.test(d.tf) ? 3600 : 60); let f = n; if (dy(d.t[n]) > day) return 0; if (dy(d.t[n]) === day) while (f > 0 && dy(d.t[f - 1]) === day) f--; else f = -1;
+  const first = f >= 0 ? d.t[f] : ses ? day * 86400 - off + ses[0] : null; if (first === null) return 0; const tt = ses ? Math.min(k.t, day * 86400 - off + ses[1] - 1) : k.t; if (tt < first) return 0; const b = first + Math.floor((tt - first) / span) * span;
+  return b < d.t[n] ? 0 : b === d.t[n] ? upd() : add(b, k.p, k.p, k.p);
+}
+/* the server's candles may be up to a minute old: what the connection has seen since stays */
+function csFeedMerge(d) {
+  const L = CS.d; if (!csFeedOk() || !L || !L.live || d.ysym !== L.ysym || d.tf !== L.tf) return d; const n = d.t.length - 1, a = d.t[n], j = L.t.lastIndexOf(a);
+  if (j >= L.live - 1 && j >= 0) { d.h[n] = Math.max(d.h[n], L.h[j]); d.l[n] = Math.min(d.l[n], L.l[j]); d.c[n] = L.c[j]; } L.t.forEach((t, i) => { if (t > a && i >= L.live - 1) ["t", "o", "h", "l", "c", "v"].forEach(x => d[x].push(L[x][i])); }); d.live = n + 1; return d;
+}
+function csFeedRe() {      /* draw everything again from the candles at hand, looking at the same place */
+  const W = CS.dw || {}, c = CS.charts[0]; if (!c || CF.down || W.tmp || W.drag || W.menu || document.querySelector(".csDtx")) return false; const n0 = c.a ? c.a.n : CS.d.t.length, add = CS.d.t.length - n0; let r = null; try { r = c.chart.timeScale().getVisibleLogicalRange(); } catch (e) {}
+  if (r && add > 0 && r.to >= n0 - 2) r = { from: r.from + add, to: r.to + add }; CF.drawn = Date.now(); csDraw(CS.d, r); return true;
+}
+function csFeedPrice(k) {
+  CF.last[k.s] = k; const W = CS.wl; if (W && W.q) { const m = W.m; W.list.forEach(s => { if (csFeedY(s, m) !== k.s) return; const q = W.q[s] = Object.assign({}, W.q[s], { p: k.p }, k.ch === null ? {} : { ch: k.ch }); delete q.err;
+    document.querySelectorAll("#csWl .csWlR").forEach(e => { if (e.dataset.s !== s) return; const x = e.querySelector(".csWlP"); if (!x || typeof q.ch !== "number") return; x.className = "csWlP " + (q.ch >= 0 ? "up" : "dn"); x.title = "Price " + q.p.toFixed(2); x.textContent = (q.ch > 0 ? "+" : "") + q.ch.toFixed(2) + "%"; }); }); }
+  const d = CS.d; if (!d || d.err || d.ysym !== k.s || !csMktOpen(CS.m)) return; CS.liveAt = Date.now(); const n0 = d.t.length, r = csFeedPut(d, k, CS.m); if (!r) return; if (!d.live) d.live = n0; const c = CS.charts[0]; if (!c || !c.s0 || !c.a) return;
+  if (d.t.length !== c.a.n0) { csFeedRe(); return; } const A = c.a, i = A.T.length - 1, n = d.t.length - 1; A.O[i] = d.o[n]; A.H[i] = d.h[n]; A.L[i] = d.l[n]; A.C[i] = d.c[n];
+  try { c.s0.update({ time: A.T[i], open: d.o[n], high: d.h[n], low: d.l[n], close: d.c[n] }); if (!CS.hov) csLeg(i, A.T, A.O, A.H, A.L, A.C, A.V); if (CS.dw && typeof csDwSched === "function") csDwSched(); } catch (e) {}
+}
+const csFeedY = (s, m) => /^[\^]|=|\.(NYB|NS|BO|SS|SZ|L|DE|T|HK)$/.test(s) ? s : m === "in" ? s.replace(/\.NS$/i, "") + ".NS" : s.replace(/\./g, "-");
+function csFeedStop() { const w = CF.ws; CF.ws = null; CF.open = 0; CF.subs = ""; if (w) { w.onclose = w.onmessage = w.onerror = w.onopen = null; try { w.close(); } catch (e) {} } }
+function csFeedRun() {
+  const ov = $("csOv"), now = Date.now(), want = ov && ov.style.display !== "none" && CS.d && !CS.d.err && CS.d.ysym && !document.hidden && csMktOpen(CS.m); if (!want) { if (CF.ws) csFeedStop(); return; }
+  const wl = CS.wl && $("csWl") && $("csWl").classList.contains("on") ? CS.wl.list.map(s => csFeedY(s, CS.wl.m)) : [], L = [...new Set([CS.d.ysym].concat(wl))];
+  if (!CF.ws) { if (now < CF.next) return; CF.tries++; CF.next = now + Math.min(300000, 5000 * Math.pow(2, Math.min(6, CF.tries - 1))); try { const w = CF.ws = new WebSocket("wss://streamer.finance.yahoo.com/?version=2"); CF.msg = now;
+      w.onopen = () => { if (CF.ws === w) CF.open = 1; csFeedRun(); }; w.onclose = w.onerror = () => { if (CF.ws === w) csFeedStop(); };
+      w.onmessage = e => { if (CF.ws !== w) return; let k = null; try { const x = String(e.data), j = x.charAt(0) === "{" ? JSON.parse(x) : { type: "pricing", message: x }; if (j.type === "pricing") k = csFeedDec(j.message); } catch (er) { k = null; } if (!k) return; CF.msg = Date.now(); CF.tries = 0; csFeedPrice(k); }; } catch (e) { CF.ws = null; } return; }
+  if (!CF.open) { if (now - CF.msg > 20000) csFeedStop(); return; } const key = L.join(); if (key !== CF.subs || now - CF.sent > 15000) { try { const old = CF.subs ? CF.subs.split(",").filter(s => !L.includes(s)) : []; if (old.length) CF.ws.send(JSON.stringify({ unsubscribe: old })); CF.ws.send(JSON.stringify({ subscribe: L })); CF.subs = key; CF.sent = now; } catch (e) { csFeedStop(); return; } }
+  if (now - CF.msg > 60000) { csFeedStop(); return; } if (csFeedOk() && CS.d.live && now - CF.drawn > 15000) csFeedRe(); csLiveMark();
+}
+document.addEventListener("pointerdown", () => { CF.down = 1; }, true); ["pointerup", "pointercancel"].forEach(n => document.addEventListener(n, () => { CF.down = 0; CF.drawn = Date.now(); }, true));
+setInterval(csFeedRun, 1000);
 /* ---- saved chart layouts (\u{1f4be}): indicators + their settings + colours + candle period, a list per person ---- */
 const csTfN = k => ({ "1d": "Daily", "1wk": "Weekly", "1mo": "Monthly" })[k] || (CS_TF.find(x => x[0] === k) || [0, k || ""])[1];
 function csTpl() {
