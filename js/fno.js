@@ -771,7 +771,7 @@
   // not counted. t as in the ⭐⭐⭐ Backtest: how far the average R a call is from zero, with the days as the unit (calls of one day move together). Under
   // MIN days no verdict; ✅ only from OK days on, because looking every day makes a lucky 2 likely. bt = the backtest: SL hit and in profit of 2025-26, and the
   // profit in % of the money bought (24-Jun to 23-Dec-2026) = the most that the bid-ask may cost.
-  const PROOF = { MIN: 20, OK: 60, bt: { 3: ONE ? [46, 44, 0.63] : [40, 50, 0.9], 4: [32, 46, 1.07], 5: [44, 51, 6.04] } };      // 5 = 🎯 Nifty strategy, 28-Dec-2021 to 24-Dec-2026, 258 calls
+  const PROOF = { MIN: 20, OK: 60, bt: { 3: ONE ? [46, 44, 0.72] : [40, 50, 0.9], 4: [32, 46, 1.07], 5: [50, 48, 4.75] } };      // 5 = 🎯 Nifty strategy, 28-Dec-2021 to 24-Dec-2026, 258 calls
   function proofOf(L) {
     const D = L.filter(isDone), V = D.map(e => [e, realOf(e)]).filter(x => x[1] != null), n = V.length, by = new Map(); let m = 0, r = 0, buy = 0, lost = 0;
     V.forEach(([e, v]) => { const q = v / ((e.entry - e.sl) * e.lot), g = by.get(e.day) || [0, 0]; g[0]++; g[1] += q; by.set(e.day, g); m += v; r += q; buy += e.entry * e.lot; lost += netOf(e) - v; });
@@ -786,9 +786,9 @@
       <div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Live</th><th>Backtest</th></tr></thead><tbody>${row("Days with calls", P.days, "-")}${row("Calls", P.n, "-")}${row("SL hit", x(p1(P.sl)), typeof B[0] === "string" ? B[0] : B[0] + " %")}${row("In profit", x(p1(P.win)), B[1] + " %")}${row("Lost to the bid–ask, % of the money bought", x(P.lost.toFixed(2) + " %"), "room " + B[2].toFixed(2) + " %")}${row("₹ / call", P.n ? `<span class="${P.m > 0 ? "fOk" : P.m < 0 ? "fNo" : ""}">${rs0(P.m / P.n)}</span>` : "-", "-")}${row("t (✅ from 2 on)", P.days > 1 ? P.t.toFixed(1) : "-", "-")}${P.ok === "luck" ? row("At this pace ✅ after about", P.need > 1000 ? "> 1,000 days" : P.need + " days", "-") : ""}</tbody></table></div>
       <small>A verdict comes after ${PROOF.MIN} days, ✅ after ${PROOF.OK} at the earliest.${P.nf ? ` NOT FOUND: the bid–ask of ${P.nf} closed call(s), not counted here.` : ""} ${k === 5 || ONE ? "Backtest: 5 years, without the bid–ask; room = its profit in % of the money bought" : "Backtest: 2025-26, without the bid–ask; room = its profit from 24-Jun to 23-Dec-2026"}, so the bid–ask must stay below it.</small></div>`;
   }
-  const stRule = () => ruleBox("Stocks · monthly option", [["Score", "10 of 10 checks"], ["Nifty today", "0.5 % or more with the call"], ["Share's index", "not against the call"], ["SL", "from the Greeks, never moved"], ["Sold", "1:2, SL or 15:15"]]);
+  const stRule = () => ruleBox("Stocks · monthly option", [["Score", "10 of 10 checks"], ["Nifty today", "0.5 % or more with the call"], ["Share's index", "not against the call"], ["SL", "auto 10–15 %, by the share's 15-min candles"], ["SL after the call", "not moved"], ["Sold", "1:2, SL or 15:15"]]);
   const ruleBox = (t, R) => `<div class="fBox"><div class="fHead">🎯 The rule <small>${t}</small></div>${R.map(([a, b]) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:12px"><span>${a}</span><b style="text-align:right">${b}</b></div>`).join("")}</div>`;
-  const nxRule = () => ruleBox("Nifty 50 · weekly option", [["Direction", "7 of 8 checks, EMA, Supertrend, RSI"], ["Yesterday", "closed with the call"], ["Today's range", "60 % or more of a usual day"], ["SL", "25 % wider, never moved"], ["Sold", "1:2, SL or 15:15"]]);
+  const nxRule = () => ruleBox("Nifty 50 · weekly option", [["Direction", "7 of 8 checks, EMA, Supertrend, RSI"], ["Yesterday", "closed with the call"], ["Today's range", "60 % or more of a usual day"], ["SL", "auto 5–15 %, by Nifty's 15-min candles"], ["SL after the call", "not moved"], ["Sold", "1:2, SL or 15:15"]]);
   // what became of every ⭐⭐⭐ call that was watched for the 5 minutes
   function hsBox(L) {
     const W = L.filter(e => e.hs), n = f => W.filter(f).length, row = (a, b) => `<div class="btR" style="display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:12px"><span>${a}</span><b>${b}</b></div>`; if (!W.length) return "";
@@ -877,7 +877,7 @@
     return `<div class="fBox">${head}${out.join("")}<small>Greyed rows: fewer than ${STUDY_MIN} closed calls - too few to judge. Target = ended at a target or on the raised SL. Avg R = average profit / risk, before charges; ₹ / call = 1 lot after charges, not the bid–ask. Left out: ${all0.length - closed.length} calls before 24-Dec-2026 (counted too well then) and calls not read till 15:00.</small></div>`;
   }
   function logRules() {
-    const end = `One exit for every call: everything booked at 1:2, the SL stays till then; 🎯 Nifty calls: SL 25 % wider, never moved, all booked at 1:2; 15:15 square-off. Calls before 24-Dec-2026 were counted the old way (T1 or T2, whichever came last) - "New rule" leaves them out. R = profit / risk. R is before brokerage and tax; the ₹ figures are after all charges on 1 lot. Saved on this device (included in Backup & Restore).`;
+    const end = `One exit for every call: everything booked at 1:2, the SL stays till then; 🎯 Nifty calls: SL 5–15 % by the market, not moved, all booked at 1:2; 15:15 square-off. Calls before 24-Dec-2026 were counted the old way (T1 or T2, whichever came last) - "New rule" leaves them out. R = profit / risk. R is before brokerage and tax; the ₹ figures are after all charges on 1 lot. Saved on this device (included in Backup & Restore).`;
     return `Option calls only: every Option chain BUY CE / PE and every F&O Screener BUY CE / PE is saved once per day per strike. ` +
       `NSE gives no premium candles here, so the premium is checked each time its option chain is read (this F&O screen, a Screener scan, ⟳ Update results, the background scan); SL / T1 / T2 are judged on those readings only. Calls not seen again are NOT WATCHED and not counted. Each scan reads again every open call of the day, the ones read longest ago first. ⭐⭐⭐ calls are kept beside the Screener call with their own target and result. ` + end;
   }
@@ -1304,7 +1304,7 @@
     let drop = FNO_CFG.SL_PCT, lv = "fixed";
     if (g && a && a.sl && spot) {
       const dS = a.sl - spot, est = p + g.delta * dS + 0.5 * g.gamma * dS * dS, d = (p - est) / p * 100;
-      if (isFinite(d)) { drop = Math.min(PICK.SL_MAX, Math.max(PICK.SL_MIN, d)); lv = "greeks"; }
+      if (isFinite(d)) { drop = Math.min(ONE ? PICK.SL_TOP : PICK.SL_MAX, Math.max(PICK.SL_MIN, d)); lv = "greeks"; }
     }
     const sl = tick(p * (1 - drop / 100)), r = p - sl;
     return { lv, sl, t1: tick(p + r), t2: tick(p + 2 * r) };
@@ -1313,7 +1313,7 @@
   // The user wants few calls a day, the surest ones. Starting values below are Claude's proposal (not from a study) -
   // the 📊 Study table "⭐ Pick" shows whether they work. Every other call is still made and logged as before.
   // 18-Dec-2026 (user): no daily limit - every call passing all checks is a ⭐ Pick (was at most 4 a day).
-  const PICK = { SCORE_MIN: 8, THETA_MAX_PCT: 5, IV_HV_MAX: 1.3, SPREAD_MAX_PCT: 3, SL_MIN: 10, SL_MAX: 35, FROM_DAY: "2026-12-18" };
+  const PICK = { SCORE_MIN: 8, THETA_MAX_PCT: 5, IV_HV_MAX: 1.3, SPREAD_MAX_PCT: 3, SL_MIN: 10, SL_MAX: 35, SL_TOP: 15, FROM_DAY: "2026-12-18" };
   const PK_SHORT = { ag: "TIME+RSI", tm: "TIME", sc: "8+", all: "ALL", room: "ROOM", th: "Θ", iv: "IV", spr: "B/A", lv: "SL", ix: "INDEX" };
   function pickChecks(S, r) {
     const a = r.a, o = r.opt, dn = r.q.side === -1, chk = [], add = (k, name, ok, txt) => chk.push({ k, name, ok, txt });
@@ -1410,13 +1410,18 @@
   // 8 checks without VWAP and Volume with EMA, Supertrend and RSI, no resistance / support before 1:1, IV at most 1.3 × HV 20, SL from the Greeks, the nearest weekly ATM
   // option (the next one when it expires today / tomorrow; no theta limit), SL to 1:1 / 1:2 / 1:3 there, all booked at 1:4, out at 15:15.
   // Added for real trading only: a buyer and a seller today and a bid-ask of at most 3 %, as for the shares. Own Log entry (nx, key …|5), own messages, own count.
-  const NX = { S: "NIFTY", MIN: 7, WIDE: 1.25 }, NXS = "nxSkip1";
+  const NX = { S: "NIFTY", MIN: 7, SL: [5, 15, 0.75], N: 14 }, NXS = "nxSkip1";
   // 🎯 Nifty strategy (26-Dec-2026, user; studied on 657 real calls of 5 years: 258 pass): yesterday's close moved with the call, and today's finished candles have used
   // 60 % or more of the average day's range (last 10 days). null = NOT FOUND = no call
   function nxFilter(P, fin, side) {
     if (P.length < 11 || !fin.length) return null; const n = P.length, y = side * (P[n - 1].c - P[n - 2].c), g = P.slice(-10).reduce((a, d) => a + d.h - d.l, 0) / 10; if (!(g > 0)) return null;
     const r = (Math.max(...fin.map(b => b.h)) - Math.min(...fin.map(b => b.l))) / g * 100; return { y: y > 0 ? 1 : 0, r: Math.round(r * 10) / 10, ok: y > 0 && r >= 60 ? 1 : 0 };
   }
+  // 26-Dec-2026 (user): the SL follows the market, 5 % to 15 % of the premium. A usual 15-minute candle (average true range of the last 14 finished ones) moves an at-the-money
+  // premium by about half of its points; the SL is ¾ of that: a wild market = wider, a calm one = tighter, a dear premium = tighter. Set at the call, not moved after it.
+  // On the 258 calls of 5 years against the way before (Greeks + 25 %): biggest fall ₹9,252 instead of ₹13,656, worst call −₹1,708 instead of −₹3,602, ₹436 a call instead of ₹554
+  function usual15(B) { const n = B.length; if (n < NX.N + 1) return null; let s = 0; for (let i = n - NX.N; i < n; i++) s += Math.max(B[i].h, B[i - 1].c) - Math.min(B[i].l, B[i - 1].c); return s / NX.N; }
+  function nxSl(p, u) { if (!(p > 0) || !(u > 0)) return null; const w = Math.min(NX.SL[1], Math.max(NX.SL[0], NX.SL[2] * 0.5 * u / p * 100)); return tick(p * (1 - w / 100)); }
   async function scanNx(S, bars, m) {
     const r = S.nx = { q: { symbol: NX.S, side: 0, idx: true, lp: null, ch: null }, a: null, opt: null, ok: false, why: "", at: Date.now() }, no = w => { r.why = w; return r; };
     if (!bars) return no("candles " + NF); const D = days(bars, m), T = D[D.length - 1], P = D[D.length - 2]; if (!P || T.d !== mDate(m)) return no("no candles of today");
@@ -1429,8 +1434,7 @@
     if (a.block) return no(`${c.side < 0 ? "support" : "resistance"} at ${f2(a.block)} before 1:1`); if (!(a.hv > 0) || !a.sl) return no("HV or SL " + NF);
     const E = await expsOf(NX.S), o = r.opt = await optAt(NX.S, c.side, E[firstExp(E)], a); if (!o.p || !o.sl) return no("premium " + NF); if (o.lv !== "greeks") return no("IV " + NF);
     if (o.iv > PICK.IV_HV_MAX * a.hv) return no(`IV too dear: ${o.iv.toFixed(1)}, HV ${a.hv.toFixed(1)}`); if (o.dead) return no(o.dead); if (o.spr != null && o.spr > PICK.SPREAD_MAX_PCT) return no(`bid–ask ${o.spr.toFixed(1)} %`);
-    // 26-Dec-2026 (user): SL a quarter wider than the Greeks' one, all booked at 1:2 of it, never moved (258 calls of 5 years: 51 % in profit)
-    if (ONE) o.sl = tick(o.p - (o.p - o.sl) * NX.WIDE); if (!(o.sl > 0)) return no("SL " + NF);
+    if (ONE) o.sl = nxSl(o.p, usual15(bars.filter(b => b.t + SCR_CFG.TF <= nowMs() / 1000))); if (!(o.sl > 0)) return no("SL " + NF);      // all booked at 1:2 of it
     const G = o.p - o.sl, V = ONE ? { t2: tick(o.p + 2 * G) } : { l1: tick(o.p + G), l2: tick(o.p + 2 * G), l3: tick(o.p + 3 * G), t2: tick(o.p + 4 * G) }; r.ok = true; r.lv = V;
     const key = `${istDate()}|opt|${NX.S}|${o.k}${o.type}|5`, was = logLoad().find(e => e.key === key); if (was) { r.why = "called at " + istHM(new Date(was.t * 1000)); r.lv = { l1: was.l1, l2: was.l2, l3: was.l3, t2: was.t2 }; Object.assign(o, { p: was.entry, sl: was.sl }); return r; }
     // 26-Dec-2026 (user): the strategy is the only live Nifty rule. As in its backtest the first signal of a strike decides for the day: one that does not pass is not called later either
@@ -1648,7 +1652,7 @@
       `Call = ≥ ${c.SIGNAL_SCORE}/10 with the 3 musts (RSI not above ${c.RSI_MAX} / not below ${c.RSI_MIN}), ${c.WINDOW[0]}–${c.WINDOW[1]}; WATCH = 4–5. ` +
       `F&O calls only: up side = BUY CE, down side = BUY PE - the ATM option of the nearest expiry (the next one when it expires today or tomorrow, or when its theta eats more than ${PICK.THETA_MAX_PCT} % of the premium a day), entry = its last price. ` +
           `Greeks (Δ delta, Γ gamma, Θ theta a day): Black-Scholes on NSE's IV of that strike, interest ${(RISK_FREE * 100).toFixed(2)} % (RBI repo rate, 04-Dec-2026), no dividend; HV 20 = the share's own yearly volatility from its last 20 days. ` +
-          `SL = the share's SL (${c.ATR_MULT} × ATR below / above the entry) turned into premium with delta + gamma, kept between −${PICK.SL_MIN} % and −${PICK.SL_MAX} %; book everything at 1:2, SL stays till then (fixed SL −${FNO_CFG.SL_PCT} % only when NSE gives no IV). Options are read for the first ${C.optTop} calls. Tap a call for its option chain. ` +
+          `SL = the share's SL (${c.ATR_MULT} × ATR below / above the entry) turned into premium with delta + gamma, kept between −${PICK.SL_MIN} % and −${ONE ? PICK.SL_TOP : PICK.SL_MAX} %; book everything at 1:2, SL stays till then (fixed SL −${FNO_CFG.SL_PCT} % only when NSE gives no IV). Options are read for the first ${C.optTop} calls. Tap a call for its option chain. ` +
           (ONE ? "" : `Indices (NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY) are checked in every scan too: the Option chain checklist all ✓ = BUY CE / PE on the ATM option (expiry and theta rule as above); the index's SL = spot ∓ ${c.ATR_MULT} × ATR(14) of 15-min candles. `) +
           `First step (every ⭐⭐⭐ call has passed it; on its own it is not shown or sent from 25-Dec-2026): shares = signal ${AG.FNO_FROM}–${AG.FNO_TO} with RSI ✓ + score ≥ ${PICK.SCORE_MIN}/10 + no resistance / support before the share's T1 + the share's own index not against the call + theta ≤ ${PICK.THETA_MAX_PCT} % a day + IV ≤ ${PICK.IV_HV_MAX}× HV 20 + bid–ask ≤ ${PICK.SPREAD_MAX_PCT} % and a price of today with a buyer and a seller + SL from the Greeks; indices = time ${AG.FNO_FROM}–${AG.FNO_TO} + checklist all ✓ + the same theta / IV / bid–ask / SL checks. ⭐⭐⭐ (stocks strategy): one of those shares with all 10 checks while Nifty has moved ${ST.NM} % or more with the call that day; SL never moved, all booked at 1:2. ⭐⭐⭐ and 🎯 Nifty calls get the phone notification; ⭐⭐⭐ go to Moltrix Edge, 🎯 Nifty to Moltrix Index. 🎯 Nifty strategy: only after a day that closed with the call and with 60 % or more of a usual day's range used today; ${AG.FNO_FROM}–${AG.FNO_TO}, at least 7 of 8 checks (no VWAP, no Volume) with EMA, Supertrend and RSI, clear till 1:1, IV ≤ ${PICK.IV_HV_MAX}× HV 20, bid–ask ≤ ${PICK.SPREAD_MAX_PCT} %, the weekly ATM option; the SL from the Greeks made 25 % wider and never moved, all booked at 1:2. ` +
       `Scan again every ${c.RESCAN_MIN} min while this tab is open; with 🔔 Background scan ON the app scans F&O every ${c.RESCAN_MIN} min ${c.WINDOW[0]}–${c.WINDOW[1]} on weekdays with the app closed (skipped when this tab scanned in the last 10 min) and adds the calls to the Log; a phone notification only for a new ⭐⭐⭐ call (once per option per day). ` +
@@ -1677,10 +1681,10 @@
     refresh() { if (relayMode()) { relayLoad(true); return; } if (state.tab === "scr") scan(SC.fno); else if (state.tab === "log") logUpdate(); else refresh(true); },
     bgScan,
     // for the backtest (js/fno-bt.js): the Screener's own rules, run at a past moment
-    _bt: { MNY, stockOf, ONE, expsOf, analyse, quoteOf, ltp, lotOf, expISO, chainOnly, mktOpen: marketOpen, half: HS_ICON, hsOn, netOf, isDone, s3: { points: x => s3Points(x), cut: S3.cut, g: S3.g }, native, callT, yahoo, listOf, logLoad: () => logLoad(), prefilter, hvMedian, optCost, greeks, nCdf, tick, optLevels, niftyBias: b => niftyBias(b, MK.in), nxFilter, NX, tenChecks: (b, nb, side) => tenChecks(b, nb, side, MK.in), indexChecks: (b, nb, side) => tenChecks(b.map(x => x.v ? Object.assign({}, x, { v: 0 }) : x), nb, side, MK.in, true),
+    _bt: { usual15, nxSl, slTop: PICK.SL_TOP, MNY, stockOf, ONE, expsOf, analyse, quoteOf, ltp, lotOf, expISO, chainOnly, mktOpen: marketOpen, half: HS_ICON, hsOn, netOf, isDone, s3: { points: x => s3Points(x), cut: S3.cut, g: S3.g }, native, callT, yahoo, listOf, logLoad: () => logLoad(), prefilter, hvMedian, optCost, greeks, nCdf, tick, optLevels, niftyBias: b => niftyBias(b, MK.in), nxFilter, NX, tenChecks: (b, nb, side) => tenChecks(b, nb, side, MK.in), indexChecks: (b, nb, side) => tenChecks(b.map(x => x.v ? Object.assign({}, x, { v: 0 }) : x), nb, side, MK.in, true),
       PICK, AG, RISK_FREE, PER: SCRS.fno.per, TOP: SCRS.fno.optTop, day: t => mDay(MK.in, t), hm: t => mSlot(MK.in, t), at: (t, f) => { clock = t * 1000; try { return f(); } finally { clock = 0; } },
       lots: async () => { try { await lotCsv(); } catch (e) {} return lotLoad().l; }, redraw: () => renderLog(), saved: () => relayQueue() },
-    _test: { stockOf, dayMove, secLog, secBars, nxRun, nxFilter, scanNx, NX, relayPack: s => relayPack(s), proofOf, proofBox, PROOF, sumRun, sumOnOpen, loadImg, SUM, quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
+    _test: { usual15, nxSl, stockOf, dayMove, secLog, secBars, nxRun, nxFilter, scanNx, NX, relayPack: s => relayPack(s), proofOf, proofBox, PROOF, sumRun, sumOnOpen, loadImg, SUM, quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
       indexTrend, pickChecks, scrChecks: (bars, nb, side) => tenChecks(bars, nb, side, MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); sumOnOpen(); });
