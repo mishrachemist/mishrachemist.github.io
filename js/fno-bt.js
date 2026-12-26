@@ -176,12 +176,16 @@
     let wd = "", w = null, w0 = 0;
     return { by, at: i => barAt(A, i), win(d, i0, j) { if (wd !== d || w0 !== i0) { const e = by.get(d).i1; w = []; for (let i = i0; i <= e; i++) w.push(barAt(A, i)); wd = d; w0 = i0; } return w.slice(0, j - i0); } };
   }
-  // id: a share's number (monthly options); "I" / "B" + the number of an index of NSE / BSE (weekly options, 25-Dec-2026; the same numbers are also shares)
+  // id: a share's number (monthly options); "I" / "B" + the number of an index of NSE / BSE (weekly options, 25-Dec-2026; the same numbers are also shares); "M" = an index of NSE, its monthly options
   // one day of 1-min premiums at a distance from the money ("ATM", "ATM-1"…): [timestamp, open, high, low, close, iv, strike, spot]
   const OF = ["timestamp", "open", "high", "low", "close", "iv", "strike", "spot"], cp = { ok: 0, bad: 0, last: "" };
-  async function prem(id, d, type, code, off, fresh) {
-    const k = `${px}o|${id}|${d}|${type}|${code}|${off}`, c = fresh ? null : await dbGet(k); if (c) return c;
-    const isIx = /^[IB]/.test(id), b = { exchangeSegment: id[0] === "B" ? "BSE_FNO" : "NSE_FNO", interval: "1", securityId: isIx ? id.slice(1) : id, instrument: isIx ? "OPTIDX" : "OPTSTK", expiryFlag: isIx ? "WEEK" : "MONTH", expiryCode: String(code), strike: off ? "ATM" + (off > 0 ? "+" : "") + off : "ATM", drvOptionType: type === "CE" ? "CALL" : "PUT",
+  // calls that run side by side want the same day of the same option: asked only once (26-Dec-2026)
+  const going = new Map(); function prem(id, d, type, code, off, fresh) {
+    const k = `${px}o|${id}|${d}|${type}|${code}|${off}`; if (fresh) return prem1(k, id, d, type, code, off, true); let q = going.get(k); if (!q) { q = prem1(k, id, d, type, code, off, false).finally(() => going.delete(k)); going.set(k, q); } return q;
+  }
+  async function prem1(k, id, d, type, code, off, fresh) {
+    const c = fresh ? null : await dbGet(k); if (c) return c;
+    const isIx = /^[IBM]/.test(id), b = { exchangeSegment: id[0] === "B" ? "BSE_FNO" : "NSE_FNO", interval: "1", securityId: isIx ? id.slice(1) : id, instrument: isIx ? "OPTIDX" : "OPTSTK", expiryFlag: isIx && id[0] !== "M" ? "WEEK" : "MONTH", expiryCode: String(code), strike: off ? "ATM" + (off > 0 ? "+" : "") + off : "ATM", drvOptionType: type === "CE" ? "CALL" : "PUT",
       requiredData: ["open", "high", "low", "close", "iv", "volume", "strike", "spot"], fromDate: d, toDate: add(d, 1) };
     let j; try { j = await dh("rollingoption", b); } catch (e) { if (e.fatal || e.message === "stopped") throw e; cp.bad++; cp.last = e.message; if (!cp.ok && cp.bad >= (px ? 400 : 12)) throw new Error(e.message + " - on every option request"); return null; }
     const g = (j.data || j)[type.toLowerCase()] || {}, t = g.timestamp || [], ix = []; t.forEach((x, i) => { if (day(x) === d) ix.push(i); });
@@ -366,7 +370,7 @@
     await step("Expired share options", async () => { cp.last = ""; for (let i = 0; i < 4; i++) { const A = await prem("2885", d, "CE", 1, 0, true); if (A && A[0].length) return `${A[0].length} minutes · ${d.split("-").reverse().join("-")}`; do d = add(d, -1); while ([0, 6].includes(new Date(d).getUTCDay())); } throw new Error(cp.last || "no premiums in the answer"); });
   });
   function dhan(a) {
-    if (a === "dhkey") { if (hasDhan()) MoltrixApp.dhanAsk(); } else if (a === "dhchk") checkD(); else if (a === "dhrun") runD(); else if (a === "dhrun5") run5(); else if (a === "dhprobe") probe5(); else if (a === "dhfill") fill5(); else if (a === "dhlive" && window.mzLive) mzLive.run(); else if (a === "dhidx" && window.mzIxBt) mzIxBt.run(); else if (a === "dhexp" && window.mzExp) mzExp.run();
+    if (a === "dhkey") { if (hasDhan()) MoltrixApp.dhanAsk(); } else if (a === "dhchk") checkD(); else if (a === "dhrun") runD(); else if (a === "dhrun5") run5(); else if (a === "dhprobe") probe5(); else if (a === "dhfill") fill5(); else if (a === "dhlive" && window.mzLive) mzLive.run(); else if (a === "dhidx" && window.mzIxBt) mzIxBt.run(); else if (a === "dhexp" && window.mzExp) mzExp.run(); else if (/^dhsel~/.test(a) && window.mzIxBt) mzIxBt.pick(a);
   }
   window.mzDhanSet = () => { S.chk = null; S.errD = ""; S.err5 = ""; S.errL = ""; S.errX = ""; F.redraw(); };
 
