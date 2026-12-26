@@ -942,9 +942,11 @@ function csFavBar() {
     const up = () => { W.drag = 0; ["pointermove", "pointerup", "pointercancel"].forEach((n, i) => window.removeEventListener(n, i ? up : mv)); csFavSave(); }; window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up); });
 }
 function csDwSched() { const W = CS.dw; if (!W.ctx || W.raf) return; W.raf = requestAnimationFrame(() => { W.raf = requestAnimationFrame(() => { W.raf = 0; csDwRender(); }); }); }
+/* width of the candle area. 26-Dec-2026: with RSI, MACD … below, this pane has no date line of its own and the library says its width is 0 - every drawing was cut away */
+function csPW(M) { const w = M.chart.timeScale().width(); if (w > 0) return w; let p = 0; try { p = M.chart.priceScale("right").width(); } catch (e) {} return Math.max(0, M.el.clientWidth - p); }
 function csDwRender() {
   const W = CS.dw, c = W.ctx; if (!c || !c.svg.isConnected) return;
-  const svg = c.svg, ts = c.M.chart.timeScale(), PW = ts.width(), PH = c.M.el.clientHeight - (c.M.chart.options().timeScale.visible ? ts.height() : 0);
+  const svg = c.svg, ts = c.M.chart.timeScale(), PW = csPW(c.M), PH = c.M.el.clientHeight - (c.M.chart.options().timeScale.visible ? ts.height() : 0);
   svg.setAttribute("width", c.M.el.clientWidth); svg.setAttribute("height", c.M.el.clientHeight);
   const NS = "http://www.w3.org/2000/svg";
   const E = (tag, a, par) => { const n = document.createElementNS(NS, tag); Object.keys(a).forEach(k => n.setAttribute(k, a[k])); (par || svg).appendChild(n); return n; };
