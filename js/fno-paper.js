@@ -6,6 +6,9 @@
    - SL and targets are the ones of the call (js/fno.js, logWatchOptions): at 1:1 / 1:2 / 1:3 the SL goes up, all booked at 1:4, out at 15:15;
    - one position at a time; no call whose SL would lose more than what is left of the day's loss limit; at the limit everything is sold and the day is over;
    - STOP sells at the bid and ends the day. A call seen more than 2 minutes late is not bought. Without an ask, a bid or a lot size: NOT FOUND, never guessed.
+   Second account "Expiry day 1:7" (26-Dec-2026, user), own store "fnoPaperX1", nothing shared with the first one: on Nifty's expiry day the same signals, but the
+   ATM option that expires THAT day (js/fno-exp.js: 5 years, 162 calls); 1 lot, every call (also several at once, as in the backtest), SL not moved, all booked at 1:7,
+   out at 15:15. 1:7 was fixed before the first live trade. These trades are in no Log, no message to the bots and no summary.
    sync() runs after every reading of the Nifty option chain, in the app and in its background page (scr-bg.html). Kept on the phone: "fnoPaper1". */
 (function () {
   const F = window.mzFno && mzFno._bt; if (!F) return;
@@ -38,7 +41,7 @@
     const p = { e: e.ask, q, sl0: e.sl }, left = c.loss + dayPl(B, d); if (risk(p) > left) return `Its SL would lose ${rp(risk(p))}, only ${rp(Math.max(0, left))} left for the day`; const m = c.money + allPl(B); if (e.ask * q > m) return `Needs ${rp(e.ask * q)}, only ${rp(m)} there`; return "";
   }
   function sync() {
-    if (!F.native()) return; const B = load(), L = F.logLoad().filter(e => e.nx && e.sym === SYM), by = new Map(L.map(e => [e.key, e])), was = JSON.stringify(B), d = today();
+    if (!F.native()) return; try { xpEnd(); } catch (e) {} const B = load(), L = F.logLoad().filter(e => e.nx && e.sym === SYM), by = new Map(L.map(e => [e.key, e])), was = JSON.stringify(B), d = today();
     B.p.filter(p => !p.done).forEach(p => follow(B, p, by.get(p.key)));
     const known = new Set(B.p.map(p => p.key).concat(B.s.map(s => s.key)));
     L.filter(e => e.day === d && !known.has(e.key)).sort((a, b) => a.t - b.t).forEach(e => {
@@ -48,6 +51,34 @@
     });
     if (JSON.stringify(B) !== was) save(B);
   }
+  // ---------- ⏳ expiry day, 1:7 ----------
+  const XKEY = "fnoPaperX1", XT = 7, SQ = "15:15";
+  function xLoad() { let B = null; try { B = JSON.parse(localStorage.getItem(XKEY) || "null"); } catch (e) {} return B && B.v === 1 ? B : { v: 1, p: [], s: [] }; }
+  function xSave(B) { B.p = B.p.slice(-KEEP); B.s = B.s.slice(-KEEP); try { localStorage.setItem(XKEY, JSON.stringify(B)); } catch (e) { if (typeof mzErrAdd === "function") mzErrAdd("Paper robot not saved", String(e && e.message || e)); } }
+  const xpOpen = () => { const p = xLoad().p.find(p => !p.done && p.day === today()); return p ? p.exp : ""; };
+  function bs(ce, s, k, T, v) { const q = Math.sqrt(T), a = (Math.log(s / k) + (F.RISK_FREE + v * v / 2) * T) / (v * q), b = a - v * q, d = k * Math.exp(-F.RISK_FREE * T); return ce ? s * F.nCdf(a) - d * F.nCdf(b) : d * F.nCdf(-b) - s * F.nCdf(-a); }
+  // the volatility in this premium with the hours that are left: [for the Greeks (calendar), in trading time (minutes till 15:30 of 375 a day, 252 days)]
+  function xIv(ce, s, k, sec, p) { const T = sec / 31536000; if (!(sec > 0) || !(bs(ce, s, k, T, 0.01) < p && bs(ce, s, k, T, 5) > p)) return null; let a = 0.01, b = 5; for (let i = 0; i < 60; i++) { const m = (a + b) / 2; if (bs(ce, s, k, T, m) < p) a = m; else b = m; } const v = (a + b) / 2; return [v * 100, v * Math.sqrt(T / (sec / 60 / 375 / 252)) * 100]; }
+  // r = the reading of the live INDEX rule with its signal; SL and target from the last price as in the backtest, bought at the ask
+  async function xpBuy(r) {
+    if (!F.native() || !r || !r.sig || !F.mktOpen()) return; const d = today(), E = await F.expsOf(SYM), exp = E[0]; if (F.expISO(exp) !== d) return;
+    const side = r.q.side, a = r.a, ch = await F.chainOnly(SYM, exp), an = F.analyse(ch); if (!an) return; const w = ch.rows[an.atmI], ce = side !== -1, y = ce ? "CE" : "PE", leg = ce ? w.ce : w.pe, key = `${d}|${w.k}${y}`, t = now();
+    const has = B => B.p.some(p => p.key === key) || B.s.some(s => s.key === key && s.h), not = (why, h) => { const B = xLoad(); if (has(B) || B.s.some(s => s.key === key && s.why === why)) return; B.s.push({ key, day: d, t, k: w.k, y, why, h: h ? 1 : 0 }); xSave(B); }; if (has(xLoad())) return;
+    const p = F.ltp(leg), Q = F.quoteOf(leg); if (!(p > 0)) return not("Premium NOT FOUND"); const iv = xIv(ce, ch.spot, w.k, Date.parse(d + "T10:00:00Z") / 1000 - t, p); if (!iv) return not("Volatility NOT FOUND"); if (iv[1] > F.PICK.IV_HV_MAX * a.hv) return not("IV too dear");
+    if (Q.dead) return not(Q.dead); if (!(Q.ask > 0)) return not("Ask price NOT FOUND"); if (!(Q.bid > 0)) return not("Bid price NOT FOUND"); if ((Q.ask - Q.bid) / p * 100 > F.PICK.SPREAD_MAX_PCT) return not("Bid–ask too wide");
+    const L = F.optLevels(p, F.greeks(y, ch.spot, w.k, exp, iv[0]), { sl: a.sl * ch.spot / r.q.lp }, ch.spot); if (L.lv !== "greeks" || !L.sl) return not("SL NOT FOUND"); const lot = await F.lotOf(SYM, exp).catch(() => null); if (!(lot > 0)) return not("Lot size NOT FOUND");
+    const A = load(); if (!A.c.on) return not("Robot was off", 1); if (A.stop === d && A.stopWhy !== "loss limit") return not("STOP was pressed", 1);
+    const B = xLoad(); if (has(B)) return; const n = { key, day: d, k: w.k, y, exp, q: lot, t, e: Q.ask, c: p, sl0: L.sl, sl: L.sl, tg: F.tick(p + XT * (p - L.sl)), bid: Q.bid, at: Date.now(), iv: Math.round(iv[1] * 10) / 10, o: [] }; n.o.push([t, "BUY", n.e, `${lot} pcs`], [t, "SL", n.sl, `target ${f2(n.tg)}`]); B.p.push(n); xSave(B);
+    tell(`🤖 PAPER · bought ${name(n)} · expiry day`, `${lot} × ${f2(n.e)} = ${rp(lot * n.e)} · SL ${f2(n.sl)} · 1:7 ${f2(n.tg)} · play money`);
+  }
+  function xpRead(ch) {
+    if (!F.native() || !F.mktOpen()) return; const d = today(), B = xLoad(), P = B.p.filter(p => !p.done && p.day === d && p.exp === ch.exp); if (!P.length) return; const sq = F.hm(now()) >= SQ; let moved = false;
+    P.forEach(p => { const w = ch.rows.find(r => r.k === p.k), leg = w && (p.y === "CE" ? w.ce : w.pe), x = leg ? F.ltp(leg) : null; if (!(x > 0)) return; moved = true; const b = F.quoteOf(leg).bid; if (b > 0) p.bid = b; else delete p.bid; p.at = Date.now();
+      if (x <= p.sl) close(p, b > 0 ? Math.min(p.sl, b) : null, "SL"); else if (x >= p.tg) close(p, p.tg, "1:7, all booked"); else if (sq) close(p, b > 0 ? b : null, "15:15"); });
+    if (moved) xSave(B);
+  }
+  // after the market: not read at 15:15 = the last bid if it is from 15:00 or later, else NOT FOUND
+  function xpEnd() { const B = xLoad(), d = today(), P = B.p.filter(p => !p.done && (p.day < d || F.hm(now()) >= "15:31")); if (!P.length) return; P.forEach(p => { const ok = p.at && F.day(p.at / 1000) === p.day && F.hm(p.at / 1000) >= "15:00" && p.bid > 0; close(p, ok ? p.bid : null, ok ? "15:15" : "Premium not read till 15:00"); }); xSave(B); }
   // STOP: the position is sold at the bid of a new reading, and nothing more is bought today
   let busy = false;
   async function stop() {
@@ -71,7 +102,7 @@
     const V = P.filter(p => p.done && p.pl != null), n = V.length, tot = V.reduce((a, p) => a + p.pl, 0), D = new Map(); let c = 0, pk = 0, dd = 0; V.slice().sort((a, b) => a.tx - b.tx).forEach(p => { c += p.pl; pk = Math.max(pk, c); dd = Math.max(dd, pk - c); D.set(p.day, (D.get(p.day) || 0) + p.pl); });
     return { n, tot, dd, win: V.filter(p => p.pl > 0).length, nf: P.filter(p => p.done && p.pl == null).length, worst: Math.min(0, ...D.values()), slip: V.reduce((a, p) => a + (p.e - p.c) * p.q, 0) };
   }
-  function tile() { if (!F.native()) return ""; const B = load(), d = today(), n = B.p.filter(p => p.day === d).length, o = B.p.some(p => !p.done), t = sums(B.p); return `<span>${!B.c.on ? "OFF" : o ? "1 position open" : t.n ? rs(t.tot) : "ON"}</span><small>play money · ${n} today · ${B.p.length} in all</small>`; }
+  function tile() { if (!F.native()) return ""; const B = load(), d = today(), n = B.p.filter(p => p.day === d).length, o = B.p.some(p => !p.done), t = sums(B.p); const xo = xLoad().p.some(p => !p.done); return `<span>${!B.c.on ? "OFF" : o || xo ? "1 position open" : t.n ? rs(t.tot) : "ON"}</span><small>play money · ${n} today · ${B.p.length} in all</small>`; }
   function page() {
     const B = load(), C = B.c, d = today(), hm = t => F.hm(t), op = B.p.find(p => !p.done), S = sums(B.p), dp = dayPl(B, d), stopped = B.stop === d, wk = F.day(now() - 6 * 86400), cl = v => v > 0 ? "fOk" : v < 0 ? "fNo" : "", dm = x => x.split("-").reverse().join("-");
     const li = (a, b, c) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:12px;border-top:1px dashed rgba(148,163,184,.2)"><span>${a}</span><b class="${c || ""}" style="text-align:right">${b}</b></div>`, bt = (a, t, x) => `<button type="button" data-act="${a}" class="scrGo ${x || ""}">${t}</button>`;
@@ -89,7 +120,19 @@
       ${S.n ? li("Biggest fall", rp(-S.dd), S.dd ? "fNo" : "") + li("Worst day", rp(S.worst), S.worst ? "fNo" : "") + li("Paid above the call's price", rp(S.slip), S.slip > 0 ? "fNo" : "") : ""}${S.nf ? li("Selling price NOT FOUND, not counted", S.nf) : ""}
       ${Object.keys(why).length ? `<div class="fSub">Calls not bought</div>${Object.entries(why).sort((a, b) => b[1] - a[1]).map(([w, n]) => li(esc(w), n)).join("")}` : ""}
       ${days.map((x, i) => { const P = B.p.filter(p => p.day === x), N = B.s.filter(s => s.day === x && !s.h), t = sums(P); return `<details class="fDay" ${i ? "" : "open"}><summary>${dm(x)} · ${P.length} trade(s)${t.n ? " · " + rs(t.tot) : ""}</summary>${P.slice().reverse().map(ord).join("")}${N.slice().reverse().map(s => li(`${hm(s.t)} ${SYM} ${s.k} ${s.y}`, esc(s.why))).join("")}</details>`; }).join("")}
-      <small>Bought at the ask, sold at the bid of the reading (about once a minute), so a fast market can be worse. The 1:4 target counts as filled at its price. Is it proven? See "📊 INDEX Calls".</small></div>`;
+      <small>Bought at the ask, sold at the bid of the reading (about once a minute), so a fast market can be worse. The 1:4 target counts as filled at its price. Is it proven? See "📊 INDEX Calls".</small></div>` + xBox(li, ord, cl, dm);
   }
-  window.mzPaper = { sync, tile, page, act, _test: { load, save, KEY, DEF, dayPl, allPl, sums, stop, plAt, UI } };
+  function xBox(li, ord, cl, dm) {
+    const B = xLoad(), P = B.p, op = P.filter(p => !p.done), V = P.filter(p => p.done && p.pl != null), S = sums(P), pc = (a, n) => n ? `${a} · ${Math.round(a / n * 100)} %` : "-", why = {}, days = [...new Set(P.map(p => p.day).concat(B.s.map(s => s.day)))].sort().reverse().slice(0, 60); B.s.forEach(s => { why[s.why] = (why[s.why] || 0) + 1; });
+    let bt = null; try { const E = window.mzExp && mzExp._test, D = E && E.data(); if (D && D.full && D.one[1].length) { const Z = E.far(D.one[1]), W = Z.way[XT - 2]; if (Z.n) bt = [Z.n, W.filter(x => x.w === "T").length, W.filter(x => x.w === "SL").length, W.reduce((a, x) => a + x.tr[1], 0) / Z.n]; } } catch (e) {}
+    const row = (n, a) => `<tr><td>${n}</td><td>${a[0]}</td><td>${pc(a[1], a[0])}</td><td>${pc(a[2], a[0])}</td>${a[0] ? `<td class="${cl(a[3])}">${rs(a[3])}</td>` : "<td>-</td>"}</tr>`;
+    return `<div class="fBox"><div class="fHead">⏳ Paper · expiry day 1:7 <small>own account · 1 lot · play money</small></div>
+      <div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Trades</th><th>1:7</th><th>SL</th><th>₹ / trade</th></tr></thead><tbody>${row("Live", [V.length, V.filter(p => p.why === "1:7, all booked").length, V.filter(p => p.why === "SL").length, V.length ? S.tot / V.length : 0])}${bt ? row("Backtest", bt) : ""}</tbody></table></div>
+      ${V.length ? li("Total", rs(S.tot), cl(S.tot)) + li("Biggest fall", rp(-S.dd), S.dd ? "fNo" : "") + li("Paid above the call's price", rp(S.slip), S.slip > 0 ? "fNo" : "") : ""}${S.nf ? li("Selling price NOT FOUND, not counted", S.nf) : ""}
+      ${op.map(p => `<div class="fSub">Open · ${name(p)}</div>${li("Bought " + F.hm(p.t), f2(p.e))}${li("Bid now" + (p.at ? " · " + F.hm(p.at / 1000) : ""), p.bid > 0 ? f2(p.bid) : "NOT FOUND")}${li("SL · target 1:7", f2(p.sl) + " · " + f2(p.tg))}${p.bid > 0 ? li("If sold now, after charges", rs(plAt(p, p.bid)), cl(plAt(p, p.bid))) : ""}`).join("")}
+      ${Object.keys(why).length ? `<div class="fSub">Not bought</div>${Object.entries(why).sort((a, b) => b[1] - a[1]).map(([w, n]) => li(esc(w), n)).join("")}` : ""}
+      ${days.map((x, i) => { const Q = P.filter(p => p.day === x), t = sums(Q); return `<details class="fDay" ${i ? "" : "open"}><summary>${dm(x)} · ${Q.length} trade(s)${t.n ? " · " + rs(t.tot) : ""}</summary>${Q.slice().reverse().map(ord).join("")}${B.s.filter(s => s.day === x).reverse().map(s => li(`${F.hm(s.t)} ${SYM} ${s.k} ${s.y}`, esc(s.why))).join("")}</details>`; }).join("")}
+      <small>Only on Nifty's expiry day: the option of that day, SL not moved, all booked at 1:7, else out at 15:15. Follows Robot ON / OFF; money and loss limit above are not for it. STOP: no new trades today, open ones here run on.</small></div>`;
+  }
+  window.mzPaper = { xpBuy, xpRead, xpOpen, sync, tile, page, act, _test: { xLoad, xSave, xIv, xpEnd, XKEY, load, save, KEY, DEF, dayPl, allPl, sums, stop, plAt, UI } };
 })();
