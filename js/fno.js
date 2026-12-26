@@ -711,10 +711,10 @@
       if (Date.now() - t0 > REFRESH_MAX_MS) break;
       try { await chainOnly(p.sym, p.exp); } catch (e) {}
     }
-    const xe = xpOpen(); if (xe && !pairs.some(p => p.sym === NX.S && p.exp === xe)) { try { await chainOnly(NX.S, xe); } catch (e) {} }
+    for (const xe of xpOpen()) if (!pairs.some(p => p.sym === NX.S && p.exp === xe)) { try { await chainOnly(NX.S, xe); } catch (e) {} }
   }
-  // the expiry of the paper robot's open expiry-day positions ("" = none): they are not in the Log, so they are read beside it
-  const xpOpen = () => { try { return marketOpen() && window.mzPaper && mzPaper.xpOpen ? mzPaper.xpOpen() : ""; } catch (e) { return ""; } };
+  // the expiries of the open positions of the paper robot's own accounts ([] = none): they are not in the Log, or still open when the Log's call has ended, so they are read beside it
+  const xpOpen = () => { try { return marketOpen() && window.mzPaper && mzPaper.xpOpen ? mzPaper.xpOpen() : []; } catch (e) { return []; } };
   const LV = { view: null, busy: false, page: "" };
   async function logUpdate() {
     const X = LV; renderLog();
@@ -802,7 +802,7 @@
       return `<div class="fBox"><div class="fHead">Calls</div>${[...m].map(([d, x], i) => `<details class="fDay" ${i ? "" : "open"}><summary>${esc(d.split("-").reverse().join("-"))} · ${x.length}</summary>${x.map(item).join("")}</details>`).join("") || "<small>-</small>"}</div>`; };
     const tile = K => { const t = K.filter(e => e.day === today); return `<span>${t.length} today</span><small>${K.length} in all</small>`; };
     const pages = {}; [["star3", 4, "⭐⭐⭐ Calls"], ["star35", 5, hsName(" Calls")], ["nx", 6, "📊 INDEX Calls"]].forEach(([k, i, name]) => { const K = L.filter(LOG_PARTS[i][1]); pages[k] = [name, tile(K), () => proofBox(K, i === 6 ? 5 : i === 5 ? 4 : 3) + part(LOG_PARTS[i]) + (i === 5 ? hsBox(L) : "") + (i > 1 ? netBox(K, today, wk) : "") + days(K)]; });
-    { const pt = !rm && window.mzPaper && mzPaper.tile(); if (pt) pages.paper = ["🤖 Paper robot", pt, () => mzPaper.page()]; }
+    { const pt = !rm && window.mzPaper && mzPaper.tile(); if (pt) { pages.paper = ["🤖 Paper robot", pt, () => mzPaper.page()]; pages.nf = ["🧭 Nifty 1:2 screener", mzPaper.tileF(), () => mzPaper.pageF()]; } }
     pages.study = ["📊 Study", "<span>What works</span><small>checks · scores · times</small>", () => studyHtml(logLoad())];
     if (bt) { const d = bt.tile(bd); if (d) pages.btd = ["🕰️ Dhan 6 months", d, () => bt.page(bd)]; const lv = window.mzLive && mzLive.tile(rm); if (lv) pages.live = ["🔍 Live or backtest?", lv, () => mzLive.page()]; const ixb = window.mzIxBt && mzIxBt.tile(rm); if (ixb) { pages.ix = ["📊 Index backtest", ixb, () => mzIxBt.page()]; pages.ixt = ["🎯 Index 1:2 · 1:3 · 1:4", mzIxBt.tileT(), () => mzIxBt.pageT()]; if (window.mzFind) pages.find = ["🧭 Index: make 1:2 pay", mzFind.tile(), () => mzFind.page()]; if (window.mzWhy) pages.why = ["🔬 Index: why SL, why target", mzWhy.tile(), () => mzWhy.page()]; if (window.mzExp) pages.exp = ["⏳ Index: expiry day", mzExp.tile(), () => mzExp.page()]; } const s3 = window.mzStar3 && mzStar3.tile(rm); if (s3) pages.s3 = ["⭐⭐⭐ Backtest", s3, () => mzStar3.page()]; }
     v.innerHTML = `<div class="fBar"><button type="button" data-act="logupd" class="scrGo" ${lb ? "disabled" : ""}>${lb ? "…" : rm ? "⟳ Reload" : "⟳ Update results"}</button>
@@ -875,18 +875,18 @@
   async function bgWatch() {
     secWatch();
     const before = new Map(watchList().map(e => [e.key, e.status])), xe = xpOpen();
-    if (!before.size && !xe && dueNow() && !watchBusy) { watchBusy = true; try { await sendCalls(); } catch (x) {} finally { watchBusy = false; } return { left: dueNow() && istHM() < WATCH_UNTIL ? 1 : 0, moved: 0 }; }
-    if ((!before.size && !xe) || watchBusy) return { left: before.size || (xe ? 1 : 0), moved: 0 };
+    if (!before.size && !xe.length && dueNow() && !watchBusy) { watchBusy = true; try { await sendCalls(); } catch (x) {} finally { watchBusy = false; } return { left: dueNow() && istHM() < WATCH_UNTIL ? 1 : 0, moved: 0 }; }
+    if ((!before.size && !xe.length) || watchBusy) return { left: before.size || (xe.length ? 1 : 0), moved: 0 };
     watchBusy = true;
     try {
       const pairs = new Map();
       logLoad().filter(e => before.has(e.key) && e.exp).forEach(e => pairs.set(e.sym + "\n" + e.exp, e));
       for (const e of pairs.values()) { try { await chainOnly(e.sym, e.exp); } catch (x) {} }   // logWatchOptions updates the Log
-      if (xe && !pairs.has(NX.S + "\n" + xe)) { try { await chainOnly(NX.S, xe); } catch (x) {} }
+      for (const q of xe) if (!pairs.has(NX.S + "\n" + q)) { try { await chainOnly(NX.S, q); } catch (x) {} }
       hsTell();
       const moved = logLoad().filter(e => before.has(e.key) && e.status !== before.get(e.key));
       if (moved.length || dueNow()) { try { await sendCalls(); } catch (x) { mzErrAdd("Live watch → bots", String(x && x.message || x)); } }
-      return { left: Math.max(watchList().length, dueNow() || xpOpen() ? 1 : 0), moved: moved.length, at: istHM() };
+      return { left: Math.max(watchList().length, dueNow() || xpOpen().length ? 1 : 0), moved: moved.length, at: istHM() };
     } finally { watchBusy = false; }
   }
   // the Moltrix Calls script's web app address + key: the script saves them in the OneDrive app folder (calls_ping.json)
@@ -1386,12 +1386,18 @@
   // option (the next one when it expires today / tomorrow; no theta limit), SL to 1:1 / 1:2 / 1:3 there, all booked at 1:4, out at 15:15.
   // Added for real trading only: a buyer and a seller today and a bid-ask of at most 3 %, as for the shares. Own Log entry (nx, key …|5), own messages, own count.
   const NX = { S: "NIFTY", MIN: 7 };
+  // 🧭 1:2 screener (26-Dec-2026, user; js/fno-find.js: chosen on the years before for 2025 and for 2026): yesterday's close moved with the call, and today's finished candles have
+  // used 60 % or more of the average day's range (last 10 days). It changes no INDEX call: only marks the ones the paper account of the 1:2 screener takes. null = NOT FOUND
+  function nxFilter(P, fin, side) {
+    if (P.length < 11 || !fin.length) return null; const n = P.length, y = side * (P[n - 1].c - P[n - 2].c), g = P.slice(-10).reduce((a, d) => a + d.h - d.l, 0) / 10; if (!(g > 0)) return null;
+    const r = (Math.max(...fin.map(b => b.h)) - Math.min(...fin.map(b => b.l))) / g * 100; return { y: y > 0 ? 1 : 0, r: Math.round(r * 10) / 10, ok: y > 0 && r >= 60 ? 1 : 0 };
+  }
   async function scanNx(S, bars, m) {
     const r = S.nx = { q: { symbol: NX.S, side: 0, idx: true, lp: null, ch: null }, a: null, opt: null, ok: false, why: "", at: Date.now() }, no = w => { r.why = w; return r; };
     if (!bars) return no("candles " + NF); const D = days(bars, m), T = D[D.length - 1], P = D[D.length - 2]; if (!P || T.d !== mDate(m)) return no("no candles of today");
     const fin = T.bs.filter(b => b.t + SCR_CFG.TF <= nowMs() / 1000), lp = T.bs[T.bs.length - 1].c; r.q.lp = lp; r.q.ch = (lp / P.c - 1) * 100; if (!fin.length) return no("first candle not finished");
     const c = prefilter([{ symbol: NX.S, lastPrice: lp, open: T.bs[0].o, dayHigh: Math.max(lp, ...fin.map(b => b.h)), dayLow: Math.min(lp, ...fin.map(b => b.l)), previousClose: P.c, pChange: r.q.ch }], 1)[0];
-    if (!c) return no("no clear side today"); r.q.side = c.side;
+    if (!c) return no("no clear side today"); r.q.side = c.side; r.f2 = nxFilter(D.slice(0, -1), fin, c.side);
     const a = r.a = tenChecks(bars.map(b => Object.assign({}, b, { v: 0 })), S.nifty, c.side, m, true); if (!a) return no("too few candles");
     a.chk = a.chk.filter(x => x.k !== "vwap" && x.k !== "rvol"); a.of = 8; const hm = mHM(m), rsi = a.chk.find(x => x.k === "rsi");
     if (a.score < NX.MIN) return no(`${a.score}/8, needs ${NX.MIN}`); if (!a.go || rsi.ok !== true) return no("EMA, Supertrend or RSI ✗"); if (a.go !== "now" || hm < AG.FNO_FROM || hm >= AG.FNO_TO) return no(`only ${AG.FNO_FROM}–${AG.FNO_TO}`);
@@ -1402,7 +1408,7 @@
     const key = `${istDate()}|opt|${NX.S}|${o.k}${o.type}|5`, was = logLoad().find(e => e.key === key); if (was) { r.why = "called at " + istHM(new Date(was.t * 1000)); r.lv = { l1: was.l1, l2: was.l2, l3: was.l3, t2: was.t2 }; Object.assign(o, { p: was.entry, sl: was.sl }); return r; }
     const lot = await lotOf(NX.S, o.exp).catch(() => null);
     logAdd({ kind: "opt", src: "scr", nx: true, sym: NX.S, idx: true, lot: lot || undefined, exp: o.exp, strike: o.k, type: o.type, t: o.at, entry: o.p, ask: o.ask || undefined, spr: o.spr != null ? Math.round(o.spr * 100) / 100 : undefined, sl: o.sl, t1: V.l2, t2: V.t2, l1: V.l1, l2: V.l2, l3: V.l3,
-      score: a.score, of: 8, ck: ckOf(a.chk), rsi: a.rsi, ch: r.q.ch, dte: dte(o.exp), iv: o.iv, hv: a.hv, dl: o.dl, gm: o.gm, th: o.th, thp: o.thp, lv: o.lv, sec: o.sec, cs: bars[bars.length - 1].sec });
+      score: a.score, of: 8, ck: ckOf(a.chk), rsi: a.rsi, ch: r.q.ch, dte: dte(o.exp), iv: o.iv, hv: a.hv, dl: o.dl, gm: o.gm, th: o.th, thp: o.thp, lv: o.lv, sec: o.sec, cs: bars[bars.length - 1].sec, f2: r.f2 || undefined });
     try { if (window.MoltrixApp && MoltrixApp.notify) MoltrixApp.notify(`📊 INDEX · BUY ${NX.S} ${o.k} ${o.type}`, `${f2(o.p)} · SL ${f2(o.sl)}${slPct(o.p, o.sl)} · ${[V.l1, V.l2, V.l3, V.t2].map(f2).join(" / ")} · exp ${o.exp}`); } catch (e) {}
     paper(); if (window.mzBgRun) secWatch(); sendCalls().catch(e => mzErrAdd("New call → bot", String(e && e.message || e)));
     return r;
@@ -1598,7 +1604,7 @@
     };
     const nxCard = r => { const a = r.a, o = r.opt, dn = r.q.side === -1; return `<div class="sHead">📊 INDEX · Nifty 50 weekly</div><div class="sCard" data-scrsym="NIFTY"><div class="sTop"><b>NIFTY</b><span>${r.q.lp == null ? NF : r.q.lp.toFixed(2)} <small class="${r.q.ch >= 0 ? "fOk" : "fNo"}">${r.q.ch == null ? "" : (r.q.ch >= 0 ? "+" : "") + r.q.ch.toFixed(2) + " %"}</small></span>
           <i class="${r.ok ? dn ? "fSell" : "fBuy" : "fNone"}">${r.ok ? "BUY " + (dn ? "PE" : "CE") : "No call"}${a ? ` · ${a.score}/8` : ""}</i></div>${a ? `<div class="sChips">${a.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${SHORT[x.k]}</span>`).join("")}</div>` : ""}
-        ${r.ok && o ? `<div class="fLv sCe"><span>${o.k} ${o.type} · ${esc(o.exp)}</span><span>${f2(o.p)}</span><span class="fNo">SL ${f2(o.sl)}${slPct(o.p, o.sl)}</span></div><div class="fLv sCe"><span class="fOk">1:1 ${f2(r.lv.l1)} · 1:2 ${f2(r.lv.l2)} · 1:3 ${f2(r.lv.l3)} · 1:4 ${f2(r.lv.t2)}</span></div>` : ""}${r.why ? `<div class="sMiss">${esc(r.why)}</div>` : ""}</div>`; };
+        ${r.ok && o ? `<div class="fLv sCe"><span>${o.k} ${o.type} · ${esc(o.exp)}</span><span>${f2(o.p)}</span><span class="fNo">SL ${f2(o.sl)}${slPct(o.p, o.sl)}</span></div><div class="fLv sCe"><span class="fOk">1:1 ${f2(r.lv.l1)} · 1:2 ${f2(r.lv.l2)} · 1:3 ${f2(r.lv.l3)} · 1:4 ${f2(r.lv.t2)}</span></div>` : ""}${r.why ? `<div class="sMiss">${esc(r.why)}</div>` : ""}${r.q.side ? `<div class="sMiss">🧭 1:2 screener: ${r.f2 ? `${r.f2.ok ? "✅" : "❌"} yesterday ${r.f2.y ? "with" : "against"} the call · range ${Math.round(r.f2.r)} % of a usual day${r.f2.ok ? "" : ", needs both"}` : NF}</div>` : ""}</div>`; };
     const idxHtml = (S.nx ? nxCard(S.nx) : "") + (S.idx && S.idx.length ? `<div class="sHead">INDICES · option chain (not sent)</div>` + S.idx.map(idxCard).join("") : "") + (S.nx || S.idx && S.idx.length ? `<div class="sHead">SHARES</div>` : "");
     const L = q1(S, "list");
     if (!S.at) { L.innerHTML = S.busy ? "" : `<div class="fnoMsg">${native() ? "🔎 Scan now" : relay.busy ? "…" : "📱 No scan from the phone yet"}</div>`; return; }
@@ -1631,7 +1637,7 @@
   window.mzMkt = { native, nativeOld, relayToken, nse, nseText, yahoo, listOf, marketOpen };
 
   window.mzFno = {
-    bgWatch, watchCount: () => watchList().length || (xpOpen() ? 1 : 0),
+    bgWatch, watchCount: () => watchList().length || (xpOpen().length ? 1 : 0),
     show() { const r = ensureRoot(); if (!r) return; state.open = true; r.classList.remove("hidden"); renderAll(); hsWatch(3000);
       if (relayMode()) { relayLoad(false); return; }
       if (!native()) return;
@@ -1644,7 +1650,7 @@
     _bt: { expsOf, analyse, quoteOf, ltp, lotOf, expISO, chainOnly, mktOpen: marketOpen, half: HS_ICON, hsOn, netOf, isDone, s3: { points: x => s3Points(x), cut: S3.cut, g: S3.g }, native, callT, yahoo, listOf, logLoad: () => logLoad(), prefilter, hvMedian, optCost, greeks, nCdf, tick, optLevels, niftyBias: b => niftyBias(b, MK.in), tenChecks: (b, nb, side) => tenChecks(b, nb, side, MK.in), indexChecks: (b, nb, side) => tenChecks(b.map(x => x.v ? Object.assign({}, x, { v: 0 }) : x), nb, side, MK.in, true),
       PICK, AG, RISK_FREE, PER: SCRS.fno.per, TOP: SCRS.fno.optTop, day: t => mDay(MK.in, t), hm: t => mSlot(MK.in, t), at: (t, f) => { clock = t * 1000; try { return f(); } finally { clock = 0; } },
       lots: async () => { try { await lotCsv(); } catch (e) {} return lotLoad().l; }, redraw: () => renderLog(), saved: () => relayQueue() },
-    _test: { secLog, secBars, nxRun, scanNx, NX, relayPack: s => relayPack(s), proofOf, proofBox, PROOF, sumRun, sumOnOpen, loadImg, SUM, quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
+    _test: { secLog, secBars, nxRun, nxFilter, scanNx, NX, relayPack: s => relayPack(s), proofOf, proofBox, PROOF, sumRun, sumOnOpen, loadImg, SUM, quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
       indexTrend, pickChecks, scrChecks: (bars, nb, side) => tenChecks(bars, nb, side, MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); sumOnOpen(); });
