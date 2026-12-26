@@ -59,7 +59,7 @@
   async function mark() { if (mbusy) return; mbusy = true; const s = sig(); merr = ""; try { const B = await W.candles(); if (!B.length) throw new Error("Nifty's candles on this phone: press ▶ Update"); markWith(I.data(), B); } catch (e) { merr = String(e && e.message || e); } finally { MK = s; mbusy = false; F.redraw(); } }
   function marked() { if (!Object.keys(I.G).length) return false; if (MK !== sig() || !merr && Object.values(I.G).some(g => g.rows.some(x => x.s === "NIFTY" && x.f2 === undefined))) { mark(); return false; } return !merr; }
   const markErr = () => MK === sig() ? merr : "";
-  function fixed(per) { const V = Object.keys(I.G).length ? I.view("NIFTY", per || "5", "f") : null; if (!V || V.wait || !V.L.length || !V.full) return null; const R = Q3.report(V.L); return { n: V.L.length, win: V.L.filter(x => x.tr[1] > 0).length, tot: R.tot, dd: R.dd }; }
+  function fixed(per, way) { const V = Object.keys(I.G).length ? I.view("NIFTY", per || "5", way || "f") : null; if (!V || V.wait || !V.L.length || !V.full) return null; const R = Q3.report(V.L); return { n: V.L.length, win: V.L.filter(x => x.tr[1] > 0).length, tot: R.tot, dd: R.dd }; }
   let D = null, busy = false, err = ""; const sig = () => Object.entries(I.G).map(([k, g]) => k + g.rows.length).sort().join(), rest = () => new Promise(q => setTimeout(q, 0));
   function rows(A, B) {
     const at = new Map(B.map((b, i) => [b.t, i])), by = new Map(), sess = [], V = indi(B), nd = {}, L = []; let nc = 0, nf = 0; B.forEach((b, i) => { const d = day(b.t), r = by.get(d); if (r) r[1] = i; else { by.set(d, [i, i, sess.length]); sess.push(d); } });

@@ -14,6 +14,7 @@
    only once a minute. For seconds in which the connection was not there, or without the feed, the once-a-minute reading decides as before.
    Third account "🧭 Nifty 1:2 screener" (26-Dec-2026, user), own store "fnoPaperF1": the 📊 INDEX calls that also pass nxFilter (js/fno.js); 1 lot, every one of them; the SL stays at its
    first place until 1:2 is touched, then it goes to 1:2, at 1:3 to 1:3, all booked at 1:4, out at 15:15. In no message to the bots and no summary.
+   Fourth account "🎯 Strategy" (26-Dec-2026, from the study of his data file), own store "fnoPaperG1": exactly the same calls, but the SL goes up from 1:1 on as in the live INDEX calls.
    sync() runs after every reading of the Nifty option chain, in the app and in its background page (scr-bg.html). Kept on the phone: "fnoPaper1". */
 (function () {
   const F = window.mzFno && mzFno._bt; if (!F) return;
@@ -29,7 +30,7 @@
   const allPl = B => B.p.reduce((a, p) => a + (p.done && p.pl != null ? p.pl : 0), 0);
   function close(p, x, why, at) {
     const v = x > 0 ? Math.round(x * 100) / 100 : null; Object.assign(p, { done: 1, x: v, tx: at || now(), why, pl: v == null ? null : Math.round(plAt(p, v) * 100) / 100 }); p.o.push([p.tx, "SELL", v, why]);
-    tell(`🤖 PAPER · sold ${name(p)}`, `${why} · ${v == null ? "price NOT FOUND" : f2(p.e) + " → " + f2(v) + " · " + rs(p.pl) + " after charges"}`);
+    if (!p.q0) tell(`🤖 PAPER · sold ${name(p)}`, `${why} · ${v == null ? "price NOT FOUND" : f2(p.e) + " → " + f2(v) + " · " + rs(p.pl) + " after charges"}`);
   }
   // ---------- 📡 seconds ----------
   const iso = x => !x ? "" : /^\d{4}-/.test(x) ? x : F.expISO(x), sod = t => Math.floor(t + 19800) % 86400, END = 15 * 3600 + 15 * 60, SHUT = 15 * 3600 + 30 * 60, hasLv = () => { try { return typeof MoltrixApp.liveSecs === "function" && typeof MoltrixApp.liveInfo === "function"; } catch (e) { return false; } };
@@ -87,19 +88,20 @@
     if (JSON.stringify(B) !== was) save(B);
   }
   // ---------- ⏳ expiry day, 1:7 ----------
-  const XKEY = "fnoPaperX1", FKEY = "fnoPaperF1", XT = 7, SQ = "15:15";
+  const XKEY = "fnoPaperX1", FKEY = "fnoPaperF1", GKEY = "fnoPaperG1", XT = 7, SQ = "15:15";
   function xLoad(K) { let B = null; try { B = JSON.parse(localStorage.getItem(K || XKEY) || "null"); } catch (e) {} return B && B.v === 1 ? B : { v: 1, p: [], s: [] }; }
   function xSave(B, K) { B.p = B.p.slice(-KEEP); B.s = B.s.slice(-KEEP); try { localStorage.setItem(K || XKEY, JSON.stringify(B)); } catch (e) { if (typeof mzErrAdd === "function") mzErrAdd("Paper robot not saved", String(e && e.message || e)); } }
   // both own accounts: [store, levels at which the SL goes up, what the target is called]
-  const ACC = [[XKEY, () => [], "1:7, all booked"], [FKEY, p => p.L, "1:4, all booked"]], xpOpen = () => [...new Set(ACC.flatMap(([K]) => xLoad(K).p.filter(p => !p.done && p.day === today()).map(p => p.exp)))];
+  const ACC = [[XKEY, () => [], "1:7, all booked"], [FKEY, p => p.L, "1:4, all booked"], [GKEY, p => p.L, "1:4, all booked"]], xpOpen = () => [...new Set(ACC.flatMap(([K]) => xLoad(K).p.filter(p => !p.done && p.day === today()).map(p => p.exp)))];
   // 🧭 a new INDEX call that passes the filter is bought like the first account does, but always, with 1 lot
-  function fSync(L, d) {
-    const B = xLoad(FKEY), has = new Set(B.p.map(p => p.key).concat(B.s.map(s => s.key))), N = L.filter(e => e.day === d && !has.has(e.key)).sort((a, b) => a.t - b.t); if (!N.length) return; const A = load();
+  const fSync = (L, d) => { fBuy(L, d, GKEY); fBuy(L, d, FKEY); };
+  function fBuy(L, d, KY) {
+    const G = KY === GKEY, B = xLoad(KY), has = new Set(B.p.map(p => p.key).concat(B.s.map(s => s.key))), N = L.filter(e => e.day === d && !has.has(e.key)).sort((a, b) => a.t - b.t); if (!N.length) return; const A = load();
     N.forEach(e => { const f = e.f2, not = why => B.s.push({ key: e.key, day: d, t: e.t, k: e.strike, y: e.type, why }), la = now() - e.t <= LATE ? askNow(e.exp, e.strike, e.type) : null, ask = la || e.ask;
       if (!f) return not("Filter NOT FOUND"); if (!f.ok) return not(!f.y ? "Yesterday against the call" : "Less than 60 % of a usual day's range used"); if (!A.c.on) return not("Robot was off"); if (A.stop === d && A.stopWhy !== "loss limit") return not("STOP was pressed"); if (now() - e.t > LATE) return not("Seen too late"); if (e.final) return not("Call already over");
       if (!(e.lot > 0)) return not("Lot size NOT FOUND"); if (!(ask > 0)) return not("Ask price NOT FOUND"); if (!(e.l2 > 0 && e.l3 > 0 && e.t2 > 0)) return not("Targets NOT FOUND");
-      const p = { key: e.key, a: "f", day: d, k: e.strike, y: e.type, exp: e.exp, q: e.lot, t: now(), e: ask, c: e.entry, sl0: e.sl, sl: e.sl, L: [null, e.l2, e.l3], tg: e.t2, f: [f.y, f.r], sec: la ? 1 : undefined, o: [] }; if (e.bid > 0) p.bid = e.bid; p.o.push([p.t, "BUY", p.e, `${p.q} pcs`], [p.t, "SL", p.sl, `stays till 1:2, ${f2(e.l2)}`]); B.p.push(p);
-      tell(`🧭 PAPER · bought ${name(p)} · 1:2 screener`, `${p.q} × ${f2(p.e)} = ${rp(p.q * p.e)} · SL ${f2(p.sl)} till ${f2(e.l2)} · 1:4 ${f2(p.tg)} · play money`); }); xSave(B, FKEY);
+      if (G && !(e.l1 > 0)) return not("Targets NOT FOUND"); const p = { key: e.key, a: G ? "g" : "f", q0: G ? undefined : 1, day: d, k: e.strike, y: e.type, exp: e.exp, q: e.lot, t: now(), e: ask, c: e.entry, sl0: e.sl, sl: e.sl, L: [G ? e.l1 : null, e.l2, e.l3], tg: e.t2, f: [f.y, f.r], sec: la ? 1 : undefined, o: [] }; if (e.bid > 0) p.bid = e.bid; p.o.push([p.t, "BUY", p.e, `${p.q} pcs`], [p.t, "SL", p.sl, G ? "first SL" : `stays till 1:2, ${f2(e.l2)}`]); B.p.push(p);
+      if (G) tell(`🎯 PAPER · bought ${name(p)} · strategy`, `${p.q} × ${f2(p.e)} = ${rp(p.q * p.e)} · SL ${f2(p.sl)} · 1:1 ${f2(e.l1)} · 1:4 ${f2(p.tg)} · play money`); }); xSave(B, KY);
   }
   function bs(ce, s, k, T, v) { const q = Math.sqrt(T), a = (Math.log(s / k) + (F.RISK_FREE + v * v / 2) * T) / (v * q), b = a - v * q, d = k * Math.exp(-F.RISK_FREE * T); return ce ? s * F.nCdf(a) - d * F.nCdf(b) : d * F.nCdf(-b) - s * F.nCdf(-a); }
   // the volatility in this premium with the hours that are left: [for the Greeks (calendar), in trading time (minutes till 15:30 of 375 a day, 252 days)]
@@ -138,7 +140,7 @@
     const B = load();
     if (a === "pplive") { if (hasLv()) { MoltrixApp.liveSet(!lvInfo().on); UI.msg = ""; setTimeout(() => F.redraw(), 1500); } return; }
     else if (a === "ppchart") { chart(); return; }
-    else if (/^ppc~/.test(a)) { const [, w, key] = a.split("~"), p = (w === "x" ? xLoad() : w === "f" ? xLoad(FKEY) : load()).p.find(q => q.key === key); if (p) chart(p); return; }
+    else if (/^ppc~/.test(a)) { const [, w, key] = a.split("~"), p = (w === "x" ? xLoad() : w === "f" ? xLoad(FKEY) : w === "g" ? xLoad(GKEY) : load()).p.find(q => q.key === key); if (p) chart(p); return; }
     else if (a === "ppkey") { try { MoltrixApp.dhanAsk(); } catch (e) {} return; }
     else if (a === "ppon") { B.c.on = !B.c.on; save(B); } else if (a === "ppstop") { if (confirm("STOP: sell the paper position now and buy nothing more today?")) stop(); return; }
     else if (a === "ppgo") { B.stop = ""; B.stopWhy = ""; save(B); }
@@ -202,17 +204,17 @@
       <small>Only on Nifty's expiry day: the option of that day, SL not moved, all booked at 1:7, else out at 15:15. Follows Robot ON / OFF; money and loss limit above are not for it. STOP: no new trades today, open ones here run on.</small></div>`;
   }
   // 🧭 the 1:2 screener's own page: live trades beside the same way in the backtest
-  function tileF() { const P = xLoad(FKEY).p, t = sums(P), d = today(); return `<span>${P.some(p => !p.done) ? "Position open" : t.n ? rs(t.tot) : "Waiting"}</span><small>play money · ${P.filter(p => p.day === d).length} today · ${P.length} in all</small>`; }
+  function tileF() { const P = xLoad(GKEY).p, t = sums(P), d = today(); return `<span>${P.some(p => !p.done) ? "Position open" : t.n ? rs(t.tot) : "Waiting"}</span><small>play money · ${P.filter(p => p.day === d).length} today · ${P.length} in all</small>`; }
   function pageF() {
-    const B = xLoad(FKEY), P = B.p, S = sums(P), why = {}, days = [...new Set(P.map(p => p.day).concat(B.s.map(s => s.day)))].sort().reverse().slice(0, 60), wk = F.day(now() - 6 * 86400), d = today(); B.s.forEach(s => { why[s.why] = (why[s.why] || 0) + 1; }); let bk = null, b6 = null; try { bk = window.mzFind && mzFind.fixed("5"); b6 = window.mzFind && mzFind.fixed("6"); } catch (e) {}
+    const B = xLoad(GKEY), P = B.p, S = sums(P), PF = xLoad(FKEY).p, why = {}, days = [...new Set(P.map(p => p.day).concat(B.s.map(s => s.day)))].sort().reverse().slice(0, 60), wk = F.day(now() - 6 * 86400), d = today(); B.s.forEach(s => { why[s.why] = (why[s.why] || 0) + 1; }); let bk = null, b6 = null, f5 = null, f6 = null; try { if (window.mzFind) { bk = mzFind.fixed("5", "g"); b6 = mzFind.fixed("6", "g"); f5 = mzFind.fixed("5"); f6 = mzFind.fixed("6"); } } catch (e) {}
     const row = (n, s) => `<tr><td>${n}</td><td>${s.n}</td>${s.n ? `<td>${Math.round(s.win / s.n * 100)} %</td><td class="${cl(s.tot)}">${rs(s.tot / s.n)}</td><td class="${cl(s.tot)}">${rs(s.tot)}</td><td>${rp(-s.dd)}</td>` : "<td>-</td>".repeat(4)}</tr>`;
-    return `<div class="fBox"><div class="fHead">🧭 Nifty 1:2 screener <small>Nifty 50 · paper only · 1 lot</small></div>${load().c.on ? "" : '<div class="fWarn">Robot is OFF: nothing is bought</div>'}
-      ${li("1 · Call", "📊 INDEX call of Nifty 50")}${li("2 · Yesterday", "closed with the call")}${li("3 · Today's range", "60 % or more of a usual day")}${li("SL", "not moved till 1:2")}${li("At 1:2 · at 1:3", "SL to 1:2 · to 1:3")}${li("Sold", "1:4, SL or 15:15")}
-      <div class="fSub">Result · after charges</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Trades</th><th>Profit</th><th>₹ / trade</th><th>₹ total</th><th>Biggest fall</th></tr></thead><tbody>${row("Today", sums(P.filter(p => p.day === d)))}${row("7 days", sums(P.filter(p => p.day >= wk)))}${row("Live, all", S)}${b6 ? row("Backtest, 6 months", b6) : ""}${bk ? row("Backtest, 5 years", bk) : ""}</tbody></table></div>${S.n ? li("Paid above the call's price", rp(S.slip), S.slip > 0 ? "fNo" : "") : ""}${S.nf ? li("Selling price NOT FOUND, not counted", S.nf) : ""}
-      ${P.filter(p => !p.done).map(p => `<div class="fSub">Open · ${name(p)}</div>${li("Bought " + F.hm(p.t), f2(p.e))}${li("Bid now" + (p.at ? " · " + F.hm(p.at / 1000) : ""), p.bid > 0 ? f2(p.bid) : "NOT FOUND")}${li("SL now", f2(p.sl) + (p.tk ? " (1:" + p.tk + ")" : ""))}${li("1:2 · 1:3 · 1:4", [p.L[1], p.L[2], p.tg].map(f2).join(" · "))}${p.bid > 0 ? li("If sold now, after charges", rs(plAt(p, p.bid)), cl(plAt(p, p.bid))) : ""}`).join("")}
+    return `<div class="fBox"><div class="fHead">🎯 Nifty strategy <small>Nifty 50 · paper only · 1 lot</small></div>${load().c.on ? "" : '<div class="fWarn">Robot is OFF: nothing is bought</div>'}
+      ${li("1 · Call", "📊 INDEX call of Nifty 50")}${li("2 · Yesterday", "closed with the call")}${li("3 · Today's range", "60 % or more of a usual day")}${li("At 1:1 · 1:2 · 1:3", "SL to 1:1 · 1:2 · 1:3")}${li("Sold", "1:4, SL or 15:15")}
+      <div class="fSub">Result · after charges</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Trades</th><th>Profit</th><th>₹ / trade</th><th>₹ total</th><th>Biggest fall</th></tr></thead><tbody>${row("Today", sums(P.filter(p => p.day === d)))}${row("7 days", sums(P.filter(p => p.day >= wk)))}${row("Live, all", S)}${b6 ? row("Backtest, 6 months", b6) : ""}${bk ? row("Backtest, 5 years", bk) : ""}</tbody></table></div><div class="fSub">Same calls, SL only from 1:2 on</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Trades</th><th>Profit</th><th>₹ / trade</th><th>₹ total</th><th>Biggest fall</th></tr></thead><tbody>${row("Live, all", sums(PF))}${f6 ? row("Backtest, 6 months", f6) : ""}${f5 ? row("Backtest, 5 years", f5) : ""}</tbody></table></div>${S.n ? li("Paid above the call's price", rp(S.slip), S.slip > 0 ? "fNo" : "") : ""}${S.nf ? li("Selling price NOT FOUND, not counted", S.nf) : ""}
+      ${P.filter(p => !p.done).map(p => `<div class="fSub">Open · ${name(p)}</div>${li("Bought " + F.hm(p.t), f2(p.e))}${li("Bid now" + (p.at ? " · " + F.hm(p.at / 1000) : ""), p.bid > 0 ? f2(p.bid) : "NOT FOUND")}${li("SL now", f2(p.sl) + (p.tk ? " (1:" + p.tk + ")" : ""))}${li("1:1 · 1:2 · 1:3 · 1:4", p.L.concat(p.tg).map(f2).join(" · "))}${p.bid > 0 ? li("If sold now, after charges", rs(plAt(p, p.bid)), cl(plAt(p, p.bid))) : ""}`).join("")}
       ${Object.keys(why).length ? `<div class="fSub">Calls not taken</div>${Object.entries(why).sort((a, b) => b[1] - a[1]).map(([w, n]) => li(esc(w), n)).join("")}` : ""}
       ${days.map((x, i) => { const Q = P.filter(p => p.day === x), t = sums(Q); return `<details class="fDay" ${i ? "" : "open"}><summary>${dm(x)} · ${Q.length} trade(s)${t.n ? " · " + rs(t.tot) : ""}</summary>${Q.slice().reverse().map(ord).join("")}${B.s.filter(s => s.day === x).reverse().map(s => li(`${F.hm(s.t)} ${SYM} ${s.k} ${s.y}`, esc(s.why))).join("")}</details>`; }).join("")}
-      <small>Follows Robot ON / OFF; the money and loss limit of the Paper robot are not for it. STOP: no new trades today, open ones here run on. More: “📊 Index backtest” → 🧭 1:2 screener.</small></div>`;
+      <small>Follows Robot ON / OFF; the money and loss limit of the Paper robot are not for it. STOP: no new trades today, open ones here run on. More: “📊 Index backtest” → 🎯 Strategy.</small></div>`;
   }
-  window.mzPaper = { live: { secs, walk, info: lvInfo, now: lvNow }, xpSec, xpBuy, xpRead, xpOpen, sync, tile, page, tileF, pageF, act, _test: { xLoad, xSave, xIv, xpEnd, XKEY, FKEY, load, save, KEY, DEF, dayPl, allPl, sums, stop, plAt, UI } };
+  window.mzPaper = { live: { secs, walk, info: lvInfo, now: lvNow }, xpSec, xpBuy, xpRead, xpOpen, sync, tile, page, tileF, pageF, act, _test: { xLoad, xSave, xIv, xpEnd, XKEY, FKEY, GKEY, load, save, KEY, DEF, dayPl, allPl, sums, stop, plAt, UI } };
 })();
