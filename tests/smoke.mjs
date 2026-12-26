@@ -532,7 +532,7 @@ const NATIVE_MOCK = (today) => {
   console.log(`B app: gamma toggle ${gw}, option chain ${chain ? "PCR " + chain.pcr.toFixed(2) + " · max pain " + chain.mp + " · " + chain.sig : "none"}, screener ${sc.n}/${sc.u}, log ${lg}, widget ${wm ? wm.n + " indices" : "none"} / prod ${wp ? wp.mt + " MT " + wp.heats + " heats" : "none"}, ${errs.length} page errors`);
   await ctx.close();
 }
-// B2. as it is for the user (26-Dec-2026): F&O has only Nifty 50 - no share is asked for, no other index, only Nifty's tiles; the data file is a right zip
+// B2. as it is for the user (26-Dec-2026): F&O has the shares and Nifty 50, no other index; the data file is a right zip
 {
   const { p, errs, ctx } = await newPage(NATIVE_MOCK, true);
   await p.evaluate(() => { account = { username: ALLOWED_EMAILS[0], homeAccountId: "test" }; document.body.classList.add("isOwner"); window.canMarket = () => true;
@@ -540,11 +540,11 @@ const NATIVE_MOCK = (today) => {
   await p.evaluate(() => { localStorage.setItem("fnoTab", "chain"); document.querySelector('#marketSubNav [data-submkt="fno"]').click(); });
   await p.waitForTimeout(3000);
   const o = await p.evaluate(async () => { const T = mzFno._test, S = T.scr, w = m => new Promise(r => setTimeout(r, m)); let asked = []; const f = MoltrixApp.httpGet; MoltrixApp.httpGet = (i, u) => { asked.push(u); return f.call(MoltrixApp, i, u); }; 
-    const cards = [...document.querySelectorAll("#fnoCards [data-fsym]")].map(x => x.dataset.fsym).join(), inp = document.getElementById("fnoStk").classList.contains("hidden"); document.querySelector('#fnoRoot [data-ftab="scr"]').click(); await w(4000);
-    const heads = [...document.querySelectorAll("#fnoScrView .sHead")].map(x => x.textContent).join("|"), sh = asked.filter(u => /[A-Z&-]+\.NS/.test(u)).length, r = [cards, inp, S.at > 0, S.busy, S.err, S.list.length, (S.idx || []).length, sh, heads]; document.querySelector('#fnoRoot [data-ftab="log"]').click(); await w(800);
+    const cards = [...document.querySelectorAll("#fnoCards [data-fsym]")].map(x => x.dataset.fsym).join(), inp = document.getElementById("fnoStk").classList.contains("hidden"); document.querySelector('#fnoRoot [data-ftab="scr"]').click(); await w(7000);
+    const heads = [...document.querySelectorAll("#fnoScrView .sHead")].map(x => x.textContent).join("|"), sh = asked.filter(u => /[A-Z&-]+\.NS/.test(u)).length, r = [cards, inp, S.at > 0, S.busy, S.err, S.list.length > 0, (S.idx || []).map(x => x.q.symbol).join(), S.list.some(x => x.a), /SHARES/.test(heads)]; document.querySelector('#fnoRoot [data-ftab="log"]').click(); await w(800);
     r.push([...document.querySelectorAll("#fnoRoot .fLogTile")].map(x => x.dataset.log).join()); const h = document.createElement("div"); h.innerHTML = mzIxBt.page(); r.push(h.querySelectorAll('[data-act^="dhsel~s"]').length, /Sensex|Bank Nifty|Fin Nifty/.test(h.textContent), h.querySelectorAll('[data-act="dhsend"]').length);
     const z = await mzSend._test.zip("a.json", '{"a":"₹ é"}'); return { r: r.join(";"), z: Array.from(z) }; });
-  if (o.r !== "NIFTY;true;true;false;;0;0;0;📊 INDEX · Nifty 50 weekly;nx,paper,nf,ix,ixt,exp;0;false;1") fails.push("B2: only Nifty " + o.r);
+  if (o.r !== "NIFTY;false;true;false;;true;NIFTY;true;true;star3,star35,nx,paper,nf,ix,ixt,exp;0;false;1") fails.push("B2: only Nifty " + o.r);
   { const z = Buffer.from(o.z), n = z.readUInt16LE(26), c = z.readUInt32LE(18), t = zlib.inflateRawSync(z.subarray(30 + n, 30 + n + c)).toString("utf8"); if (t !== '{"a":"₹ é"}' || z.readUInt32LE(z.length - 22) !== 0x06054b50 || z.readUInt32LE(z.length - 6) !== 30 + n + c) fails.push("B2: data file"); }
   errs.forEach(e => fails.push("B2: " + e)); await ctx.close();
 }
