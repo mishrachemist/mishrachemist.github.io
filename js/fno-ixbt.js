@@ -135,5 +135,5 @@
       <small>After charges, 1 lot (${Z.lot}). The same calls in every row. The best of several ways on old data looks better than it will be; the live INDEX calls keep their rule. Not checked: bid–ask.${Z.nf ? ` NOT FOUND: ${Z.nf} call(s) with minutes missing.` : ""}</small></div>`;
   }
   (async () => { await null; try { await load(); if (Object.keys(G).length) F.redraw(); } catch (e) {} })();
-  window.mzIxBt = { run, tile, page, tile6, page6, tileT, pageT, _test: { six, fixed, expiries, signals, result, money, data, judge, G, IX, setExp: x => { EXP = x; }, load } };
+  window.mzIxBt = { run, tile, page, tile6, page6, tileT, pageT, _test: { gaps, six, fixed, expiries, signals, result, money, data, judge, G, IX, setExp: x => { EXP = x; }, load } };
 })();
