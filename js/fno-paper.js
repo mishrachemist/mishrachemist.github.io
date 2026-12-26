@@ -9,15 +9,17 @@
    📡 Live seconds (26-Dec-2026, user: "accuracy"): with the Android app's Dhan feed (LiveService, only prices) the trades are played second by second: walk() goes
    through every recorded second since the last look, so an SL or a target is seen at its own second and sold at the bid of that second, also when this page looks
    only once a minute. For seconds in which the connection was not there, or without the feed, the once-a-minute reading decides as before.
+   26-Dec-2026 (user): also the ⭐⭐⭐ calls of the stocks strategy (no seconds for them, only the readings), and as many lots as "💰 My money" can buy (js/fno.js MNY). Nifty and the
+   stocks have the whole amount each, as in their two backtests. The day's loss limit is off (0) unless he sets one.
    sync() runs after every reading of the Nifty option chain, in the app and in its background page (scr-bg.html). Kept on the phone: "fnoPaper1". */
 (function () {
   const F = window.mzFno && mzFno._bt; if (!F) return;
-  const KEY = "fnoPaper1", DEF = { on: true, money: 50000, lots: 1, loss: 5000 }, LATE = 120, KEEP = 1500, SYM = "NIFTY";
+  const KEY = "fnoPaper1", DEF = { on: true, loss: 0 }, LATE = 120, KEEP = 1500, SYM = "NIFTY";
   const now = () => Date.now() / 1000, today = () => F.day(now()), f2 = v => (+v).toFixed(2), esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  function load() { let B = null; try { B = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) {} B = B && B.v === 1 ? B : { v: 1, p: [], s: [], stop: "" }; B.c = Object.assign({}, DEF, B.c); return B; }
+  function load() { let B = null; try { B = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) {} B = B && B.v === 1 ? B : { v: 1, p: [], s: [], stop: "" }; B.c = Object.assign({}, DEF, B.c); if (B.c.mv !== 1) { B.c.mv = 1; B.c.loss = 0; } return B; }
   function save(B) { B.p = B.p.slice(-KEEP); B.s = B.s.slice(-KEEP); try { localStorage.setItem(KEY, JSON.stringify(B)); } catch (e) { if (typeof mzErrAdd === "function") mzErrAdd("Paper robot not saved", String(e && e.message || e)); } }
   const tell = (t, x) => { try { if (window.MoltrixApp && MoltrixApp.notify) MoltrixApp.notify(t, x); } catch (e) {} };
-  const name = p => `${SYM} ${p.k} ${p.y}`, rs = v => (v < 0 ? "−₹" : v > 0 ? "+₹" : "₹") + Math.abs(Math.round(v)).toLocaleString("en-IN"), rp = v => (v < 0 ? "−₹" : "₹") + Math.abs(Math.round(v)).toLocaleString("en-IN");
+  const sy = p => p.s || SYM, name = p => `${sy(p)} ${p.k} ${p.y}`, M_ = F.MNY, over = (B, d) => B.c.loss > 0 && dayPl(B, d) <= -B.c.loss, rs = v => (v < 0 ? "−₹" : v > 0 ? "+₹" : "₹") + Math.abs(Math.round(v)).toLocaleString("en-IN"), rp = v => (v < 0 ? "−₹" : "₹") + Math.abs(Math.round(v)).toLocaleString("en-IN");
   const plAt = (p, x) => (x - p.e) * p.q - F.optCost(p.e, x, p.q), risk = p => -plAt(p, p.sl0);
   // the day's result for the loss limit: a sale whose price is NOT FOUND counts as a full SL there; an open position at its last bid
   const dayPl = (B, d) => B.p.filter(p => p.day === d).reduce((a, p) => a + (p.done ? p.pl == null ? -risk(p) : p.pl : p.bid > 0 ? plAt(p, p.bid) : 0), 0);
@@ -54,29 +56,31 @@
   // the ask of this moment (at most 5 seconds old); null = take NSE's
   function askNow(exp, k, y) { const t = sod(now()), W = secs({ day: today(), exp, k, y }, Math.max(0, t - 5)); if (!W || t - W.to > 4) return null; const r = W.R[W.R.length - 1]; if (r) return r[5] > 0 ? r[5] : null; const Z = secs({ day: today(), exp, k, y }, Math.max(0, t - 120)), q = Z && Z.R[Z.R.length - 1]; return q && q[5] > 0 ? q[5] : null; }
   function follow(B, p, e) {
-    if (e && e.b2) p.L = []; else if (e && e.l2) p.L = [e.l1 || null, e.l2, e.l3]; const bk = p.L && !p.L.length ? "1:2, all booked" : "1:4, all booked"; if (p.L && walk(p, p.t4, p.L, bk)) { if (!p.done && p.bid > 0 && dayPl(B, p.day) <= -B.c.loss) { close(p, p.bid, "Day's loss limit"); B.stop = p.day; B.stopWhy = "loss limit"; } return; } if (p.done) return; const wasSec = p.sec && p.ls;
+    if (e && e.b2) p.L = []; else if (e && e.l2) p.L = [e.l1 || null, e.l2, e.l3]; const bk = p.L && !p.L.length ? "1:2, all booked" : "1:4, all booked"; if (p.L && !p.s && walk(p, p.t4, p.L, bk)) { if (!p.done && p.bid > 0 && over(B, p.day)) { close(p, p.bid, "Day's loss limit"); B.stop = p.day; B.stopWhy = "loss limit"; } return; } if (p.done) return; const wasSec = p.sec && p.ls;
     if (!e) { if (p.day < today()) close(p, null, "Call no longer in the Log"); return; }
     if (e.bid > 0) p.bid = e.bid; else delete p.bid; if (e.lastP > 0) p.last = e.lastP; if (e.seenAt) p.at = e.seenAt;
     if (e.tsl && e.tsl !== p.sl) { p.sl = e.tsl; p.tk = e.tk; p.o.push([now(), "SL", e.tsl, "1:" + e.tk + " reached"]); }
     delete p.pk; delete p.pm; if (p.day === today()) p.ls = sod(now());      // no seconds for this stretch: this reading stands for it
     if (F.isDone(e)) { const b = e.bid > 0 && !(wasSec && now() - (e.seenAt || 0) / 1000 > 180) ? e.bid : null, s = e.status; close(p, s === "T2" ? e.t2 : b == null ? null : s === "SL" ? Math.min(e.sl, b) : s === "TRAIL" ? Math.min(e.tsl, b) : b, s === "T2" ? bk : s === "SL" ? "SL" : s === "TRAIL" ? "SL at 1:" + e.tk : "15:15"); }
     else if (e.final) close(p, null, "Premium not read till 15:00");
-    else if (p.day === today() && p.bid > 0 && dayPl(B, p.day) <= -B.c.loss) { close(p, p.bid, "Day's loss limit"); B.stop = p.day; B.stopWhy = "loss limit"; }
+    else if (p.day === today() && p.bid > 0 && over(B, p.day)) { close(p, p.bid, "Day's loss limit"); B.stop = p.day; B.stopWhy = "loss limit"; }
   }
+  // the money that may go into the next call; Nifty and the stocks each have the whole amount
+  const pool = (B, sym) => B.p.filter(p => (sy(p) === SYM) === (sym === SYM)), room = (B, sym) => { const m = M_.get(), P = pool(B, sym); return M_.free(m.m, m.s, P.reduce((a, p) => a + (p.done && p.pl != null ? p.pl : 0), 0), P.reduce((a, p) => a + (p.done ? 0 : M_.pay(p.e, p.q)), 0)); };
   // why this call is not bought ("" = buy it)
   function no(B, e, q) {
     const c = B.c, d = e.day; if (!c.on) return "Robot was off"; if (B.stop === d) return B.stopWhy === "loss limit" ? "Day's loss limit reached" : "STOP was pressed"; if (now() - e.t > LATE) return "Seen too late"; if (e.final) return "Call already over";
     if (!(e.lot > 0)) return "Lot size NOT FOUND"; if (!(e.ask > 0)) return "Ask price NOT FOUND"; 
-    const p = { e: e.ask, q, sl0: e.sl }, left = c.loss + dayPl(B, d); if (risk(p) > left) return `Its SL would lose ${rp(risk(p))}, only ${rp(Math.max(0, left))} left for the day`; const m = c.money + allPl(B) - B.p.reduce((a, p) => a + (p.done ? 0 : p.e * p.q), 0); if (e.ask * q > m) return `Needs ${rp(e.ask * q)}, only ${rp(m)} there`; return "";
+    if (!q) return `1 lot needs ${rp(e.ask * e.lot)}, only ${rp(room(B, e.sym))} free`; const p = { e: e.ask, q, sl0: e.sl }, left = c.loss + dayPl(B, d); if (c.loss > 0 && risk(p) > left) return `Its SL would lose ${rp(risk(p))}, only ${rp(Math.max(0, left))} left for the day`; return "";
   }
   function sync() {
-    if (!F.native()) return; const B = load(), L = F.logLoad().filter(e => e.nx && e.sym === SYM), by = new Map(L.map(e => [e.key, e])), was = JSON.stringify(B), d = today();
+    if (!F.native()) return; const B = load(), L = F.logLoad().filter(e => e.nx && e.sym === SYM || F.ONE && e.ts && e.b2), by = new Map(L.map(e => [e.key, e])), was = JSON.stringify(B), d = today();
     B.p.filter(p => !p.done).forEach(p => follow(B, p, by.get(p.key)));
     const known = new Set(B.p.map(p => p.key).concat(B.s.map(s => s.key)));
     L.filter(e => e.day === d && !known.has(e.key)).sort((a, b) => a.t - b.t).forEach(e0 => {
-      const la = now() - e0.t <= LATE ? askNow(e0.exp, e0.strike, e0.type) : null, e = la ? Object.assign({}, e0, { ask: la }) : e0;
-      const q = (e.lot || 0) * B.c.lots, why = no(B, e, q); if (why) { B.s.push({ key: e.key, day: e.day, t: e.t, k: e.strike, y: e.type, why }); return; }
-      const p = { key: e.key, day: e.day, k: e.strike, y: e.type, exp: e.exp, q, t: now(), e: e.ask, c: e.entry, sl0: e.sl, sl: e.sl, t4: e.t2, L: e.b2 ? [] : e.l2 ? [e.l1 || null, e.l2, e.l3] : undefined, sec: la ? 1 : undefined, o: [] }; p.o.push([p.t, "BUY", p.e, `${q} pcs`], [p.t, "SL", p.sl, "first SL"]); B.p.push(p);
+      const la = e0.nx && now() - e0.t <= LATE ? askNow(e0.exp, e0.strike, e0.type) : null, e = la ? Object.assign({}, e0, { ask: la }) : e0;
+      const q = (e.lot || 0) * M_.lots(room(B, e.sym), e.ask, e.lot), why = no(B, e, q); if (why) { B.s.push({ key: e.key, day: e.day, t: e.t, k: e.strike, y: e.type, s: e.nx ? undefined : e.sym, why }); return; }
+      const p = { key: e.key, s: e.nx ? undefined : e.sym, n: q / e.lot, day: e.day, k: e.strike, y: e.type, exp: e.exp, q, t: now(), e: e.ask, c: e.entry, sl0: e.sl, sl: e.sl, t4: e.t2, L: e.b2 ? [] : e.l2 ? [e.l1 || null, e.l2, e.l3] : undefined, sec: la ? 1 : undefined, o: [] }; p.o.push([p.t, "BUY", p.e, `${p.n} lot(s), ${q} pcs`], [p.t, "SL", p.sl, "first SL"]); B.p.push(p);
       tell(`🤖 PAPER · bought ${name(p)}`, `${q} × ${f2(p.e)} = ${rp(q * p.e)} · SL ${f2(p.sl)} · play money`);
     });
     if (JSON.stringify(B) !== was) save(B);
@@ -86,7 +90,7 @@
   async function stop() {
     if (busy) return; busy = true; UI.msg = ""; { const B = load(); B.stop = today(); B.stopWhy = "STOP"; save(B); } F.redraw();
     try { let B = load(); const O = B.p.filter(x => !x.done); if (O.length) { if (!F.mktOpen()) UI.msg = "The market is closed: the open position could not be sold";
-        else { const t0 = Date.now(); for (const x of new Set(O.map(p => p.exp))) { try { await F.chainOnly(SYM, x); } catch (e) {} } sync(); B = load(); let left = 0; B.p.filter(x => !x.done).forEach(p => { if (p.bid > 0 && p.at >= t0) close(p, p.bid, "STOP"); else left++; }); save(B); if (left) UI.msg = `⚠️ No buying price from NSE: ${left} still open. Press STOP again.`; } } } finally { busy = false; F.redraw(); }
+        else { const t0 = Date.now(); for (const x of new Set(O.map(p => sy(p) + "\n" + p.exp))) { try { await F.chainOnly(...x.split("\n")); } catch (e) {} } sync(); B = load(); let left = 0; B.p.filter(x => !x.done).forEach(p => { if (p.bid > 0 && p.at >= t0) close(p, p.bid, "STOP"); else left++; }); save(B); if (left) UI.msg = `⚠️ No buying price from NSE: ${left} still open. Press STOP again.`; } } } finally { busy = false; F.redraw(); }
   }
   const UI = { msg: "", set: false, d: {} };
   function act(a) {
@@ -98,12 +102,12 @@
     else if (a === "ppon") { B.c.on = !B.c.on; save(B); } else if (a === "ppstop") { if (confirm("STOP: sell the paper position now and buy nothing more today?")) stop(); return; }
     else if (a === "ppgo") { B.stop = ""; B.stopWhy = ""; save(B); }
     else if (a === "ppset") { UI.set = !UI.set; UI.d = {}; }
-    else if (a === "ppsave") { const g = id => { const x = document.getElementById(id), v = x ? Number(x.value) : NaN; return isFinite(v) ? v : NaN; }, m = Math.round(g("ppMoney")), l = g("ppLots"), s = Math.round(g("ppLoss"));
-      if (!(m >= 1000 && m <= 1e8) || !(l >= 1 && l <= 20 && l === Math.round(l)) || !(s >= 500 && s <= m)) { UI.msg = "Money from ₹1,000, lots 1 to 20, loss limit from ₹500 up to the money"; } else { Object.assign(B.c, { money: m, lots: l, loss: s }); save(B); UI.msg = "Saved: for the next call"; UI.set = false; UI.d = {}; } }
+    else if (a === "ppsave") { const g = id => { const x = document.getElementById(id), v = x ? Number(x.value) : NaN; return isFinite(v) ? v : NaN; }, s = Math.round(g("ppLoss"));
+      if (!(s === 0 || s >= 500 && s <= 1e8)) { UI.msg = "0 = no limit, else from ₹500"; } else { Object.assign(B.c, { loss: s }); save(B); UI.msg = "Saved: for the next call"; UI.set = false; UI.d = {}; } }
     else if (a === "ppnew") { if (B.p.some(p => !p.done)) UI.msg = "First sell the open position (STOP)"; else if (confirm("Start the paper account again? All its trades on this phone are deleted.")) { const n = load(); save({ v: 1, c: n.c, p: [], s: n.s.concat(n.p.map(p => ({ key: p.key, day: p.day, t: p.t, k: p.k, y: p.y, why: "Account started again", h: 1 }))).filter(s => s.day === today()).map(s => Object.assign(s, { h: 1 })), stop: n.stop, stopWhy: n.stopWhy }); } }
     F.redraw();
   }
-  document.addEventListener("input", e => { if (e.target && /^pp(Money|Lots|Loss)$/.test(e.target.id || "")) UI.d[e.target.id] = e.target.value; });
+  document.addEventListener("input", e => { if (e.target && /^ppLoss$/.test(e.target.id || "")) UI.d[e.target.id] = e.target.value; });
   function sums(P) {
     const V = P.filter(p => p.done && p.pl != null), n = V.length, tot = V.reduce((a, p) => a + p.pl, 0), D = new Map(); let c = 0, pk = 0, dd = 0; V.slice().sort((a, b) => a.tx - b.tx).forEach(p => { c += p.pl; pk = Math.max(pk, c); dd = Math.max(dd, pk - c); D.set(p.day, (D.get(p.day) || 0) + p.pl); });
     return { n, tot, dd, win: V.filter(p => p.pl > 0).length, nf: P.filter(p => p.done && p.pl == null).length, worst: Math.min(0, ...D.values()), slip: V.reduce((a, p) => a + (p.e - p.c) * p.q, 0) };
@@ -114,22 +118,22 @@
   function page() {
     const B = load(), C = B.c, d = today(), hm = t => F.hm(t), OP = B.p.filter(p => !p.done), S = sums(B.p), dp = dayPl(B, d), stopped = B.stop === d, wk = F.day(now() - 6 * 86400);
     const bt = (a, t, x) => `<button type="button" data-act="${a}" class="scrGo ${x || ""}">${t}</button>`;
-    let bk = null, b6 = null; try { if (window.mzFind) { bk = mzFind.fixed("5"); b6 = mzFind.fixed("6"); } } catch (e) {}
+    let bk = null, b6 = null; try { if (window.mzFind) { bk = mzFind.fixed("5"); } if (window.mzStBt && mzStBt.ready()) b6 = mzIxBt.fixed("S", "5"); } catch (e) {}
     const row = (n, P) => rowS(n, sums(P)), rowS = (n, s) => { return `<tr><td>${n}</td><td>${s.n}</td>${s.n ? `<td>${Math.round(s.win / s.n * 100)} %</td><td class="${cl(s.tot)}">${rs(s.tot / s.n)}</td><td class="${cl(s.tot)}">${rs(s.tot)}</td>` : "<td>-</td><td>-</td><td>-</td>"}</tr>`; };
     const inp = (id, t, v) => `<label style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:5px 0;font-size:12px"><span>${t}</span><input id="${id}" type="number" inputmode="numeric" value="${esc(UI.d[id] != null ? UI.d[id] : v)}" style="width:120px;margin:0;padding:7px 8px;border-radius:8px;border:1px solid #475569;background:#0b1220;color:#fff;text-align:right"></label>`;
     const days = [...new Set(B.p.map(p => p.day).concat(B.s.filter(s => !s.h).map(s => s.day)))].sort().reverse().slice(0, 60), why = {}; B.s.filter(s => !s.h).forEach(s => { const w = s.why.replace(/₹[\d,]+/g, "₹…"); why[w] = (why[w] || 0) + 1; });
-    return `<div class="fBox"><div class="fHead">🤖 Paper robot <small>🎯 Nifty strategy · play money</small></div>
+    return `<div class="fBox"><div class="fHead">🤖 Paper robot <small>Nifty and stocks · play money</small></div>
       <div class="fBar">${bt("ppon", C.on ? "Robot: ON" : "Robot: OFF", C.on ? "on" : "")}${stopped ? bt("ppgo", "▶ Trade again today") : bt("ppstop", busy ? "…" : "■ STOP")}${bt("ppset", "⚙️")}</div>${UI.msg ? `<div class="fWarn">${esc(UI.msg)}</div>` : ""}
-      ${UI.set ? `<div style="padding:4px 0 8px">${inp("ppMoney", "Play money ₹", C.money)}${inp("ppLots", "Lots a call", C.lots)}${inp("ppLoss", "Most to lose in a day ₹", C.loss)}<div class="fBar">${bt("ppsave", "Save")}${bt("ppnew", "Start again")}</div></div>` : ""}
+      ${UI.set ? `<div style="padding:4px 0 8px">${inp("ppLoss", "Most to lose in a day ₹ (0 = no limit)", C.loss)}<div class="fBar">${bt("ppsave", "Save")}${bt("ppnew", "Start again")}</div></div>` : ""}
       ${stopped ? `<div class="fWarn">${B.stopWhy === "loss limit" ? "The day's loss limit is reached" : "Stopped"}: nothing more is bought today</div>` : ""}
-      <div class="fSub">Today</div>${li("Result, open position at the bid", rs(dp), cl(dp))}${li("Loss limit left", rp(Math.max(0, C.loss + dp)))}${li("Money now", rp(C.money + S.tot))}
-      ${OP.map(op => `<div class="fSub">Open position</div>${li(name(op) + " · exp " + esc(op.exp), `${op.q} pcs`)}${li("Bought " + hm(op.t), f2(op.e))}${li("Bid now" + (op.at ? " · " + hm(op.at / 1000) : ""), op.bid > 0 ? f2(op.bid) : "NOT FOUND")}${li("SL now", f2(op.sl) + (op.tk ? " (1:" + op.tk + ")" : ""))}${li("Target " + (op.L && !op.L.length ? "1:2" : "1:4"), f2(op.t4))}${op.bid > 0 ? li("If sold now, after charges", rs(plAt(op, op.bid)), cl(plAt(op, op.bid))) : ""}`).join("")}
-      <div class="fSub">Result · after charges</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Trades</th><th>Profit</th><th>₹ / trade</th><th>₹ total</th></tr></thead><tbody>${row("Today", B.p.filter(p => p.day === d))}${row("7 days", B.p.filter(p => p.day >= wk))}${row("All", B.p)}${bk ? rowS("5 years, backtest", bk) : ""}${b6 ? rowS("6 months, backtest", b6) : ""}</tbody></table></div>
+      <div class="fSub">Today</div>${li("Result, open position at the bid", rs(dp), cl(dp))}${C.loss > 0 ? li("Loss limit left", rp(Math.max(0, C.loss + dp))) : ""}${li("Money now · Nifty", rp(M_.get().m + sums(pool(B, SYM)).tot))}${li("Money now · stocks", rp(M_.get().m + sums(pool(B, "")).tot))}
+      ${OP.map(op => `<div class="fSub">Open position</div>${li(name(op) + " · exp " + esc(op.exp), `${op.n ? op.n + " lot(s) · " : ""}${op.q} pcs`)}${li("Bought " + hm(op.t), f2(op.e))}${li("Bid now" + (op.at ? " · " + hm(op.at / 1000) : ""), op.bid > 0 ? f2(op.bid) : "NOT FOUND")}${li("SL now", f2(op.sl) + (op.tk ? " (1:" + op.tk + ")" : ""))}${li("Target " + (op.L && !op.L.length ? "1:2" : "1:4"), f2(op.t4))}${op.bid > 0 ? li("If sold now, after charges", rs(plAt(op, op.bid)), cl(plAt(op, op.bid))) : ""}`).join("")}
+      <div class="fSub">Result · after charges</div><div class="fChainWrap"><table class="fChain lStat"><thead><tr><th></th><th>Trades</th><th>Profit</th><th>₹ / trade</th><th>₹ total</th></tr></thead><tbody>${row("Today", B.p.filter(p => p.day === d))}${row("7 days", B.p.filter(p => p.day >= wk))}${row("Nifty, all", pool(B, SYM))}${row("Stocks, all", pool(B, ""))}${bk ? rowS("Nifty, 5 years backtest", bk) : ""}${b6 ? rowS("Stocks, 5 years backtest", b6) : ""}</tbody></table></div>
       ${S.n ? li("Biggest fall", rp(-S.dd), S.dd ? "fNo" : "") + li("Worst day", rp(S.worst), S.worst ? "fNo" : "") + li("Paid above the call's price", rp(S.slip), S.slip > 0 ? "fNo" : "") : ""}${S.nf ? li("Selling price NOT FOUND, not counted", S.nf) : ""}
       ${Object.keys(why).length ? `<div class="fSub">Calls not bought</div>${Object.entries(why).sort((a, b) => b[1] - a[1]).map(([w, n]) => li(esc(w), n)).join("")}` : ""}
-      ${days.map((x, i) => { const P = B.p.filter(p => p.day === x), N = B.s.filter(s => s.day === x && !s.h), t = sums(P); return `<details class="fDay" ${i ? "" : "open"}><summary>${dm(x)} · ${P.length} trade(s)${t.n ? " · " + rs(t.tot) : ""}</summary>${P.slice().reverse().map(ord).join("")}${N.slice().reverse().map(s => li(`${hm(s.t)} ${SYM} ${s.k} ${s.y}`, esc(s.why))).join("")}</details>`; }).join("")}
+      ${days.map((x, i) => { const P = B.p.filter(p => p.day === x), N = B.s.filter(s => s.day === x && !s.h), t = sums(P); return `<details class="fDay" ${i ? "" : "open"}><summary>${dm(x)} · ${P.length} trade(s)${t.n ? " · " + rs(t.tot) : ""}</summary>${P.slice().reverse().map(ord).join("")}${N.slice().reverse().map(s => li(`${hm(s.t)} ${s.s || SYM} ${s.k} ${s.y}`, esc(s.why))).join("")}</details>`; }).join("")}
       ${lvBox(li, bt)}
-      <small>Bought at the ask, sold at the bid of the reading (every second with 📡, else about once a minute). The target counts as filled at its price. Is it proven? See "🎯 Nifty strategy".</small></div>`;
+      <small>Bought at the ask, sold at the bid of the reading (Nifty every second with 📡, else about once a minute). The target counts as filled at its price. Is it proven? See "🎯 Nifty strategy".</small></div>`;
   }
   // 📡 the feed: switch, token, what it does now
   // the dashboards' chart on the recorded seconds (sec-chart.html), on the whole screen

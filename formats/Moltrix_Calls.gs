@@ -7,7 +7,7 @@
  *  Moltrix Edge (F&O)       : ⭐ and ⭐⭐ F&O Screener option calls (BUY CE / PE) + T1 / T2 / SL / close updates
  *  Moltrix Orbit (Swing)    : stocks newly in the V5 PRO "V&T breakout screen" list with CAR Rating "Buy…" (alert only, no SL / target)
  *
- *  26-Dec-2026: Nifty calls (ag5) that are booked at 1:2 with an SL that is never moved (e.bx = 2): "Book full at" one price instead of the levels 1:2 / 1:3 / 1:4.
+ *  26-Dec-2026: Nifty (ag5) and ⭐⭐⭐ share calls (ag3) that are booked at 1:2 with an SL that is never moved (e.bx = 2): "Book full at" one price instead of the levels 1:2 / 1:3 / 1:4.
  *  25-Dec-2026 (7): 📊 INDEX calls (ag5) in a bot of their own, Moltrix Index (user): NIFTY 50 weekly options, the rule tested on 5 years; SL and targets like ⭐⭐⭐;
  *    own summary (callsum_fno5.jpg). New bot: put its token in TG_INDEX, then run addIndexBot once (never setup again: that would make a new link code and stop the instant replies).
  *  25-Dec-2026 (6): ⭐⭐⭐ calls: already at 1:1 the SL goes up to 1:1 (calls with the price l1); ⭐⭐⭐½ calls as before, from 1:2 on.
@@ -401,7 +401,7 @@ const callTitle = e => "BUY " + e.sym + " " + e.strike + " " + e.type;
 // 23-Dec-2026: ag = ⭐ call, ag2 = ⭐⭐ call (the same option with T1 1:2, T2 1:3); two = the ⭐⭐ twin when one message covers both
 const stars = (e, two) => e.ag5 ? "🎯 " : e.ag4 ? "⭐⭐⭐½ " : e.ag3 ? "⭐⭐⭐ " : two ? "⭐ + ⭐⭐ " : e.ag2 ? "⭐⭐ " : "⭐ ";
 function newCallText(e, b, two) {
-  if (e.ag3 || e.ag4 || (e.ag5 && e.bx !== 2)) return "📋 " + stars(e) + "<b>" + esc(callTitle(e)) + "</b>" + (b ? chartIcon(b, callChart(b, e)) : "") + (e.exp ? " · exp " + esc(e.exp) : "") +
+  if ((e.ag3 || e.ag4 || e.ag5) && e.bx !== 2) return "📋 " + stars(e) + "<b>" + esc(callTitle(e)) + "</b>" + (b ? chartIcon(b, callChart(b, e)) : "") + (e.exp ? " · exp " + esc(e.exp) : "") +
     "\nPremium: " + n2(e.entry) + (e.ag4 ? " (⭐⭐⭐ call at " + n2(e.ref) + ", no fall below it in 5 minutes)" : "") + "\nSL: " + n2(e.sl) + slPct(e) + (e.l1 ? "\n🎯 1:1 at " + n2(e.l1) + " → SL up to " + n2(e.l1) : "") + "\n🎯 1:2 at " + n2(e.l2) + " → SL up to " + n2(e.l2) + "\n🎯 1:3 at " + n2(e.l3) + " → SL up to " + n2(e.l3) +
     "\n🎯 1:4 at <b>" + n2(e.t2) + "</b> → book full\nElse square-off 15:15\n🕒 " + hmOfUnix(e.t) + " IST" + FOOT;
   const ic = b ? chartIcon(b, callChart(b, e)) : "", t = x => "T1: " + n2(x.t1) + " · T2: " + n2(x.t2);
