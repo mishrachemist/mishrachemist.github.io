@@ -13,10 +13,10 @@ for (const f of files) {
   if (!own(f) || !/\.(js|mjs|gs|html|css|json|yml|java|gradle|xml|py|md|txt|macro)$/.test(f)) continue;
   const t = read(f);
   for (const [n, re] of Object.entries(KEYS)) if (re.test(t)) bad.push(`${f}: ${n}`);
-  if (/^(js\/|erpfill\.js|index\.html|scr-bg\.html|service-worker\.js|tools\/tg-chart-shell)/.test(f) && /\beval\(|\bnew Function\(/.test(t)) bad.push(`${f}: eval / new Function`);
+  if (/^(js\/|erpfill\.js|index\.html|scr-bg\.html|service-worker\.js|tools\/tg-chart-shell|tools\/sec-chart-shell)/.test(f) && /\beval\(|\bnew Function\(/.test(t)) bad.push(`${f}: eval / new Function`);
   if (f.endsWith(".java") && /setWebContentsDebuggingEnabled\(\s*true/.test(t)) bad.push(`${f}: web debugging is on`);
 }
-for (const f of ["index.html", "scr-bg.html", "tg-chart.html"]) {
+for (const f of ["index.html", "scr-bg.html", "tg-chart.html", "sec-chart.html"]) {
   const m = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(read(f));
   if (!m) { bad.push(`${f}: no Content-Security-Policy`); continue; }
   if (/'unsafe-eval'/.test(m[1])) bad.push(`${f}: CSP allows eval`);

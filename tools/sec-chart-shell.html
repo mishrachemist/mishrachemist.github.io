@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<title>Moltrix seconds chart</title>
+<!-- 26-Dec-2026: the dashboards' chart on Dhan's live prices, second by second. Opened inside the Moltrix Android app only; everything shown is read from
+     the phone (LiveService), nothing is loaded from the internet. Made by tools/tg-chart-build.py. -->
+<style>
+:root{--mute:#94a3b8}
+html,body{margin:0;height:100%;background:#0b1220;color:#e5e9f2;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:13px;overscroll-behavior:none}
+.src{color:var(--mute);font-size:11px}
+#scBar{position:fixed;left:0;right:0;top:0;height:40px;box-sizing:border-box;display:flex;gap:6px;align-items:center;padding:4px 48px 4px 6px;background:#0f172a;z-index:10001}
+#scBar select{min-width:0;flex:1;height:30px;background:#0b1220;color:#e5e9f2;border:1px solid #334155;border-radius:6px;font-size:13px}
+#scSt{font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#csOv{padding:0!important;background:#0b1220!important;top:40px!important;height:auto!important;bottom:0!important}
+#csCard{width:100%!important;height:100%!important;max-height:none!important;border-radius:0!important;border:0!important;box-shadow:none!important}
+#csWlB,#csTpB,#csRsr,#csWl,#csX{display:none!important}
+#scMsg{position:fixed;inset:40px 0 0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;line-height:1.5;color:#cbd5e1}
+</style>
+</head>
+<body>
+<div id="scBar"><select id="scDay" aria-label="Day"></select><select id="scSym" aria-label="Nifty or option"></select><span id="scSt"></span></div>
+<div id="scMsg">Loading…</div>
+<script>
+(function () {
+  window.$ = id => document.getElementById(id);
+  window.lgEsc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  window.lg = () => ""; window.DASH2_KEY = "";
+  let A = null; try { A = window.MoltrixApp && typeof MoltrixApp.liveSecs === "function" ? MoltrixApp : parent.MoltrixApp; } catch (e) {} if (!A || typeof A.liveSecs !== "function") A = null;
+  const OPEN = 33300, SHUT = 55800, base = d => Date.parse(d + "T00:00:00+05:30") / 1000, today = () => new Date(Date.now() + 198e5).toISOString().slice(0, 10), addD = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+  const info = d => { try { return JSON.parse(A.liveInfo(d || "")) || {}; } catch (e) { return {}; } }, raw = (d, s, from) => { try { return A.liveSecs(d, s.exp, s.k, s.y, from) || ""; } catch (e) { return ""; } };
+  // recorded seconds [second, last, high, low] of a day; for today only what is new is read (the running second is left out till it is over)
+  const M = new Map(); function recs(d, s) {
+    const k = d + "|" + s.id, t = d === today() ? Math.floor(Date.now() / 1000) - base(d) : 99999; let c = M.get(k); if (!c) { if (M.size > 6) M.clear(); M.set(k, c = []); } else if (t === 99999) return c;
+    const x = raw(d, s, c.length ? c[c.length - 1][0] + 1 : OPEN), i = x.indexOf("|"); if (i > 0) x.slice(i + 1).split(";").forEach(r => { const v = r.split(","); if (v.length > 3 && +v[0] >= OPEN && +v[0] < Math.min(SHUT, t) && +v[1] > 0) c.push([+v[0], +v[1] / 20, +v[2] / 20, +v[3] / 20]); }); return c;
+  }
+  // candles: open = the first second of the candle (1s: the price before it), high / low / close from all its seconds; a time without a price has no candle
+  function candles(R, n, live) {
+    const o = { t: [], o: [], h: [], l: [], c: [], v: [] }; let b = -1, j = -1; const r2 = v => Math.round(v * 100) / 100, from = live && n === 1 ? Math.max(0, R.length - 6000) : 0;
+    for (let i = from; i < R.length; i++) { const [s, c, h, l] = R[i], k = Math.floor((s - OPEN) / n); if (k !== b) { b = k; j++; const op = n === 1 && i ? R[i - 1][1] : c; o.t.push(OPEN + k * n); o.o.push(r2(op)); o.h.push(r2(Math.max(h, op))); o.l.push(r2(Math.min(l, op))); o.c.push(r2(c)); o.v.push(0); } else { if (h > o.h[j]) o.h[j] = r2(h); if (l < o.l[j]) o.l[j] = r2(l); o.c[j] = r2(c); } }
+    return o;
+  }
+  const secOf = tf => parseInt(tf, 10) * (/m$/.test(tf) ? 60 : 1), SC = window.SC = { day: "", sym: null, S: [], candles, recs, full: 0 };
+  SC.data = (name, tf) => { const s = SC.S.find(x => x.id === name) || SC.sym, d = SC.day; if (!A || !s) return { err: "no recorded seconds", sym: name, tf }; const R = recs(d, s), o = candles(R, secOf(tf), d === today()), b0 = base(d); if (!o.t.length) return { err: "no recorded seconds of " + name, sym: name, tf }; o.t = o.t.map(x => x + b0); return Object.assign(o, { sym: name, tf, name: d.split("-").reverse().join("-"), gmtoff: 19800, intra: true }); };
+  const call = (n, a, ok, fail) => { if (n === "getChartData") ok(SC.data(a[1], a[3])); else if (n === "getChartDrawings") ok({ list: [], ro: true }); else fail(new Error("not in the seconds chart")); };
+  const chain = () => { let ok = () => {}, fail = () => {}; const p = new Proxy({}, { get(_, n) { if (n === "withSuccessHandler") return f => { ok = f || ok; return p; }; if (n === "withFailureHandler") return f => { fail = f || fail; return p; }; if (n === "withUserObject") return () => p; return (...a) => setTimeout(() => call(String(n), a, ok, fail), 0); } }); return p; };
+  window.google = { script: { run: new Proxy({}, { get(_, n) { return chain()[n]; } }) } };
+  // days on the phone, and what was recorded on a day (Nifty and the options of its strikes)
+  SC.days = () => { if (!A) return []; const L = [], I = info(""), t = today(); if (I.alive) L.push(t); for (let i = 1, d = t; i < 200 && L.length < (I.days || 0) + (I.alive ? 1 : 0) + 1; i++) { d = addD(d, -1); if (/^(0|6)$/.test(new Date(d + "T00:00:00Z").getUTCDay())) continue; if (info(d).alive) L.push(d); } return L; };
+  SC.syms = d => { const S = [{ id: "NIFTY", exp: "", k: 0, y: "", t: "Nifty 50" }]; const R = recs(d, S[0]); if (!R.length) return S; const at = Math.round(R[R.length - 1][1] / 50) * 50, has = (e, k, y) => raw(d, { exp: e, k, y }, 99998).indexOf("|") > 0;
+    const E = (d === today() && info("").exps || "").split(",").filter(Boolean); if (!E.length) for (let i = 0, e = d; i < 16; i++, e = addD(e, 1)) if (has(e, at, "CE") || has(e, at + 100, "CE") || has(e, at - 100, "CE")) E.push(e);
+    E.forEach(e => { const K = []; for (let i = -16; i <= 16; i++) K.push(at + i * 50); K.forEach(k => ["CE", "PE"].forEach(y => { if (has(e, k, y)) S.push({ id: `NIFTY ${k} ${y} ${e.slice(8)}-${e.slice(5, 7)}`, exp: e, k, y, t: `${k} ${y} · ${e.slice(8)}-${e.slice(5, 7)}` }); })); }); return S; };
+  SC.ok = !!A;
+})();
+</script>
+<script>
+/*__CHART_CODE__*/
+</script>
+<script>
+(function () {
+  const Q = new URLSearchParams(location.hash.slice(1)), fmt = d => d.split("-").reverse().join("-"), day0 = Q.get("d") || "", want = Q.get("s") || "", lv = Q.get("lv") ? Q.get("lv").split(",").map(x => x === "" || isNaN(x) ? null : Number(x)) : null;
+  const say = t => { $("scMsg").textContent = t; $("scMsg").style.display = "flex"; const o = $("csOv"); if (o) o.style.display = "none"; };
+  const isTd = () => SC.day === new Date(Date.now() + 198e5).toISOString().slice(0, 10), mk0 = csMktOpen; window.csMktOpen = csMktOpen = m => isTd() && mk0(m);
+  function show(first) { const s = SC.S.find(x => x.id === $("scSym").value) || SC.S[0]; if (!s || !SC.recs(SC.day, s).length) return say("No recorded seconds yet"); SC.sym = s; $("scMsg").style.display = "none"; csOpen(s.id, "in", first && lv && s.id !== "NIFTY" ? lv : null); }
+  function pickDay(first) { SC.day = $("scDay").value; const was = first ? want : SC.sym && SC.sym.id; SC.S = SC.syms(SC.day); const o = SC.S.find(x => x.id === was || x.exp + "|" + x.k + x.y === was); $("scSym").innerHTML = SC.S.map(x => `<option value="${lgEsc(x.id)}">${lgEsc(x.t)}</option>`).join(""); if (o) $("scSym").value = o.id; show(first); }
+  // every second: only the last candles are changed; the indicators are worked out again every 5 seconds, not while a finger is on the chart
+  document.addEventListener("pointerdown", () => { SC.down = 1; }, true); ["pointerup", "pointercancel"].forEach(n => document.addEventListener(n, () => { SC.down = 0; SC.full = Date.now(); }, true));
+  window.scTick = () => { if (!SC.sym) return; const st = $("scSt"), R = SC.recs(SC.day, SC.sym), l = R[R.length - 1]; if (!isTd()) { st.textContent = ""; return; } if (!csMktOpen("in")) { st.textContent = ""; return; } const now = Math.floor(Date.now() / 1000 + 19800) % 86400, N = SC.S[0], n = N ? SC.recs(SC.day, N) : [], z = n.length ? now - n[n.length - 1][0] : 999;
+    st.innerHTML = z > 15 ? "⚠️ no price" : `<b style="color:#22c55e">●</b> ${l ? l[1].toFixed(2) : ""}`; const D = CS.d, c0 = CS.charts[0]; if (document.hidden || !D || D.err || !c0 || !c0.s0) return; const d = SC.data(CS.sym, CS.tf); if (d.err || d.tf !== D.tf || d.sym !== D.sym) return; const more = d.t.length - D.t.length, a = D.t[D.t.length - 1];
+    if (!SC.down && Date.now() - SC.full > 5000 || more < 0) { SC.full = Date.now(); csLiveTick(); return; } let ch = false; for (let i = Math.max(0, d.t.length - 1 - Math.max(0, more) - 1); i < d.t.length; i++) if (d.t[i] >= a) { try { c0.s0.update({ time: d.t[i] + 19800, open: d.o[i], high: d.h[i], low: d.l[i], close: d.c[i] }); ch = true; } catch (e) {} } if (ch) { SC.last = [d.t.length, d.c[d.c.length - 1]]; if (typeof csDwSched === "function") csDwSched(); } };
+  if (!SC.ok) return say("Only in the Moltrix Android app"); if (!CS_TF.some(x => x[0] === CS.tf)) CS.tf = "5s"; try { const t = localStorage.getItem("scTf"); CS.tf = CS_TF.some(x => x[0] === t) ? t : "5s"; } catch (e) {} const sv = csSave; window.csSave = csSave = () => { let t = null; try { t = localStorage.getItem("csTf2"); } catch (e) {} sv(); try { localStorage.setItem("scTf", CS.tf); if (t) localStorage.setItem("csTf2", t); else localStorage.removeItem("csTf2"); } catch (e) {} };
+  const D = SC.days(); if (!D.length) return say("No recorded seconds yet. Switch on 📡 Live seconds; the first day appears here as soon as prices come."); $("scDay").innerHTML = D.map(d => `<option value="${d}">${fmt(d)}</option>`).join(""); if (D.includes(day0)) $("scDay").value = day0; $("scDay").onchange = () => pickDay(false); $("scSym").onchange = () => show(false); pickDay(true);
+})();
+</script>
+</body>
+</html>

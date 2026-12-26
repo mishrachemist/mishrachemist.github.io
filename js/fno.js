@@ -600,10 +600,35 @@
   const stale = e => e.status === "SQ OFF" && !e.endAt && !!e.seenAt && !lastOk(e), isDone = e => CLOSED.test(e.status || "") && !stale(e);
   const tgt = e => e.t2, tgtR = e => e.ts || e.hs || e.nx ? 4 : e.ds ? 3 : 2;
   const rOf = (e, n) => e.ds ? n + 1 : n;   // profit in R at T1 (n = 1) / T2 (n = 2)
+  // ---------- 📡 seconds for the INDEX calls (26-Dec-2026, user): Dhan's live feed of the Android app (js/fno-paper.js reads it), the rule itself is not changed ----------
+  const secApi = () => !clock && window.mzPaper && mzPaper.live && mzPaper.live.now ? mzPaper.live : null;
+  // one open INDEX call through the seconds since the last look: true = they decided, NSE's reading is not used. The SL goes up at the end of the minute, as in the tested rule
+  function secLog(e) {
+    const V = secApi(); if (!V || !e.nx || !e.l1 || !e.exp || e.day !== istDate()) return false; const w = e.sw || {}, p = { day: e.day, exp: e.exp, k: e.strike, y: e.type, sl: e.tsl || e.sl, tk: e.tk, t: e.t, ls: w.ls, pk: w.pk, pm: w.pm, bid: e.bid, last: e.lastP, at: e.seenAt, o: [] };
+    const ok = V.walk(p, e.t2, [e.l1, e.l2, e.l3], "T2"); if (!p.sec) return false; if (!p.done && !(p.last > 0)) return false; e.sw = { ls: p.ls, pk: p.pk, pm: p.pm }; e.sec = 1; e.lastP = p.last; e.seenAt = p.at; e.bid = p.bid; if ((p.tk || 0) > (e.tk || 0)) Object.assign(e, { tk: p.tk, tsl: p.sl, status: "ACTIVE · 1:" + p.tk });
+    if (p.done) { const [st, r] = p.why === "SL" ? ["SL", -1] : p.why === "T2" ? ["T2", 4] : p.why === "15:15" ? ["SQ OFF", Math.round((p.last - e.entry) / (e.entry - e.sl) * 100) / 100] : ["TRAIL", p.tk]; Object.assign(e, { status: st, r, final: true, endAt: istHM(new Date(p.tx * 1000)) }); return true; }
+    if (!ok) { const s = Math.floor(Date.now() / 1000) - Date.parse(e.day + "T00:00:00+05:30") / 1000; e.sw = { ls: s }; } return ok;
+  }
+  // while an INDEX call is open: every 5 seconds in the app's background page (only what the phone already has is read, nothing is loaded)
+  let secT = null, secSeen = 0; function secWatch() {
+    secSeen = Date.now(); if (secT || !secApi()) return; secT = setInterval(async () => {
+      if (Date.now() - secSeen > 600000 || !marketOpen()) { clearInterval(secT); secT = null; return; } if (watchBusy) return; const L = logLoad(), N = L.filter(e => e.nx && !e.final && e.day === istDate()); let mv = false; N.forEach(e => { const was = e.status; secLog(e); if (e.status !== was) mv = true; });
+      try { if (mv) logSave(L); if (N.length) paper(); if (mzPaper.xpSec) mzPaper.xpSec(); } catch (x) { mzErrAdd("Seconds watch", String(x && x.message || x)); }
+      if (mv && !watchBusy) { watchBusy = true; try { await sendCalls(); } catch (x) { mzErrAdd("Seconds watch → bots", String(x && x.message || x)); } finally { watchBusy = false; } } }, 5000);
+  }
+  // Nifty's 15-minute candles with the last finished one and the running one made from Dhan's seconds: Yahoo's may still be missing its last minutes right after the end of a candle
+  const NC = "nxCmp"; function secBars(B) {
+    const V = secApi(); if (!V || !B || !B.length || !marketOpen()) return B; const d = istDate(), d0 = Date.parse(d + "T00:00:00+05:30") / 1000, s = Math.floor(Date.now() / 1000) - d0, O = 33300, cur = O + Math.floor((s - O) / 900) * 900; if (s < O || s >= 55800) return B;
+    const mk = (a, full) => { const W = V.secs({ day: d, exp: "", k: 0, y: "" }, a); if (!W || (full ? W.to < a + 899 : s - W.to > 10)) return null; const R = W.R.filter(r => r[0] < a + 900); return R.length ? { t: d0 + a, o: R[0][1], h: Math.max(...R.map(r => r[2])), l: Math.min(...R.map(r => r[3])), c: R[R.length - 1][1], v: 0, sec: 1 } : null; };
+    const fin = cur > O ? mk(cur - 900, true) : null, run = mk(cur, false); if (cur > O && !fin) return B; let out = B.filter(b => b.t < d0 + (fin ? cur - 900 : cur)); if (fin) { const y = B.filter(b => b.t >= fin.t && b.t < fin.t + 900), z = y.length ? y[y.length - 1] : null; out.push(fin);
+      try { const C = JSON.parse(localStorage.getItem(NC) || "[]"); if (!C.some(x => x.t === fin.t)) { C.push({ t: fin.t, at: s - cur, y: z ? [z.o, z.h, z.l, z.c] : null, d: [fin.o, fin.h, fin.l, fin.c] }); localStorage.setItem(NC, JSON.stringify(C.slice(-300))); } } catch (e) {} }
+    return out.concat(run ? [run] : B.filter(b => b.t >= d0 + cur));
+  }
   function logWatchOptions(sym, ch) {
     const L = logLoad(); let changed = false;
     L.filter(e => e.kind === "opt" && !e.final && e.sym === sym).forEach(e => {
       if (e.day !== istDate() || (e.exp && ch.exp && e.exp !== ch.exp)) return;    // same strike of another expiry is another option
+      if (e.nx && marketOpen() && secLog(e)) { e.seen = (e.seen || 0) + 1; changed = true; return; }
       const row = ch.rows.find(r => r.k === e.strike), lp = row ? ltp(e.type === "CE" ? row.ce : row.pe) : null;
       if (lp === null || !marketOpen()) return;
       const qt = quoteOf(e.type === "CE" ? row.ce : row.pe); e.bid = qt.bid || undefined;      // at the end this is what a buyer paid at that moment
@@ -848,6 +873,7 @@
   }
   let watchBusy = false;
   async function bgWatch() {
+    secWatch();
     const before = new Map(watchList().map(e => [e.key, e.status])), xe = xpOpen();
     if (!before.size && !xe && dueNow() && !watchBusy) { watchBusy = true; try { await sendCalls(); } catch (x) {} finally { watchBusy = false; } return { left: dueNow() && istHM() < WATCH_UNTIL ? 1 : 0, moved: 0 }; }
     if ((!before.size && !xe) || watchBusy) return { left: before.size || (xe ? 1 : 0), moved: 0 };
@@ -1242,11 +1268,12 @@
     return o;
   }
   async function optAt(sym, side, exp, a) {
-    const ch = await chainOnly(sym, exp), an = analyse(ch); if (!an) throw new Error("empty option chain");
-    const row = ch.rows[an.atmI], type = side === -1 ? "PE" : "CE", leg = type === "PE" ? row.pe : row.ce, p = ltp(leg);
+    const ch = await chainOnly(sym, exp), V = sym === NX.S ? secApi() : null, sp = V && V.now("", 0, ""); if (sp) ch.spot = sp.last;      // 📡 this second's Nifty, premium, bid and ask; the IV is NSE's
+    const an = analyse(ch); if (!an) throw new Error("empty option chain");
+    const row = ch.rows[an.atmI], type = side === -1 ? "PE" : "CE", leg = type === "PE" ? row.pe : row.ce, lv0 = sp ? V.now(exp, row.k, type) : null, p = lv0 ? lv0.last : ltp(leg);
     const iv = leg ? num(leg.impliedVolatility) : null, g = p ? greeks(type, ch.spot, row.k, exp, iv) : null;
-    const { bid, ask, dead } = quoteOf(leg);
-    const o = { exp, k: row.k, type, p, oi: oi(leg), iv: iv > 0 ? iv : null, spot: ch.spot, spr: bid > 0 && ask >= bid && p ? (ask - bid) / p * 100 : null, bid, ask, dead, at: Math.floor(Date.now() / 1000), lv: "fixed" };
+    const Q0 = quoteOf(leg), dead = Q0.dead, two = lv0 && lv0.bid > 0 && lv0.ask > 0, bid = two ? lv0.bid : Q0.bid, ask = two ? lv0.ask : Q0.ask;
+    const o = { sec: lv0 ? 1 : undefined, exp, k: row.k, type, p, oi: oi(leg), iv: iv > 0 ? iv : null, spot: ch.spot, spr: bid > 0 && ask >= bid && p ? (ask - bid) / p * 100 : null, bid, ask, dead, at: Math.floor(Date.now() / 1000), lv: "fixed" };
     if (g) Object.assign(o, { dl: g.delta, gm: g.gamma, th: g.theta, vg: g.vega, thp: -g.theta / p * 100 });
     if (!p) return Object.assign(o, { sl: null, t1: null, t2: null });
     return Object.assign(o, optLevels(p, g, a, ch.spot));
@@ -1375,10 +1402,17 @@
     const key = `${istDate()}|opt|${NX.S}|${o.k}${o.type}|5`, was = logLoad().find(e => e.key === key); if (was) { r.why = "called at " + istHM(new Date(was.t * 1000)); r.lv = { l1: was.l1, l2: was.l2, l3: was.l3, t2: was.t2 }; Object.assign(o, { p: was.entry, sl: was.sl }); return r; }
     const lot = await lotOf(NX.S, o.exp).catch(() => null);
     logAdd({ kind: "opt", src: "scr", nx: true, sym: NX.S, idx: true, lot: lot || undefined, exp: o.exp, strike: o.k, type: o.type, t: o.at, entry: o.p, ask: o.ask || undefined, spr: o.spr != null ? Math.round(o.spr * 100) / 100 : undefined, sl: o.sl, t1: V.l2, t2: V.t2, l1: V.l1, l2: V.l2, l3: V.l3,
-      score: a.score, of: 8, ck: ckOf(a.chk), rsi: a.rsi, ch: r.q.ch, dte: dte(o.exp), iv: o.iv, hv: a.hv, dl: o.dl, gm: o.gm, th: o.th, thp: o.thp, lv: o.lv });
+      score: a.score, of: 8, ck: ckOf(a.chk), rsi: a.rsi, ch: r.q.ch, dte: dte(o.exp), iv: o.iv, hv: a.hv, dl: o.dl, gm: o.gm, th: o.th, thp: o.thp, lv: o.lv, sec: o.sec, cs: bars[bars.length - 1].sec });
     try { if (window.MoltrixApp && MoltrixApp.notify) MoltrixApp.notify(`📊 INDEX · BUY ${NX.S} ${o.k} ${o.type}`, `${f2(o.p)} · SL ${f2(o.sl)}${slPct(o.p, o.sl)} · ${[V.l1, V.l2, V.l3, V.t2].map(f2).join(" / ")} · exp ${o.exp}`); } catch (e) {}
-    paper(); sendCalls().catch(e => mzErrAdd("New call → bot", String(e && e.message || e)));
+    paper(); if (window.mzBgRun) secWatch(); sendCalls().catch(e => mzErrAdd("New call → bot", String(e && e.message || e)));
     return r;
+  }
+  // the INDEX part of a scan; first of all, right at the end of the candle
+  async function nxRun(S, m) {
+    if (secApi() && secApi().now("", 0, "")) { const s = Date.now() / 1000 % 900; if (s < 2) await new Promise(r => setTimeout(r, (2.2 - s) * 1000)); }
+    const nb = secBars(await yahoo(m.bias, "15m", "1mo")); S.nifty = niftyBias(nb, m);
+    try { await scanNx(S, nb, m); } catch (e) { S.nx = Object.assign(S.nx || {}, { ok: false, why: String(e && e.message || e) }); mzErrAdd("📊 INDEX call", S.nx.why); }
+    if (S.nx && S.nx.sig && window.mzPaper && mzPaper.xpBuy) { try { await mzPaper.xpBuy(S.nx); } catch (e) { mzErrAdd("Paper robot, expiry day", String(e && e.message || e)); } }
   }
   const callName = r => "BUY " + (r.q.side === -1 ? "PE" : "CE");
   // a phone notification for every NEW ⭐⭐⭐ call - once per option per day; every call still goes in the Log
@@ -1413,12 +1447,9 @@
     S.busy = true; S.err = ""; S.done = 0; S.total = 0; renderScr(S);
     try { localStorage.setItem(S.w + "ScanAt", String(Date.now())); } catch (e) {}
     try {
+      const m = MK[C.mk]; await nxRun(S, m);
       const all = await universe(S); S.universe = all.length;
       const cands = prefilter(all, C.per); S.total = cands.length; renderScr(S);
-      const m = MK[C.mk];
-      const nb15 = await yahoo(m.bias, "15m", "1mo"); S.nifty = niftyBias(nb15, m);
-      try { await scanNx(S, nb15, m); } catch (e) { S.nx = Object.assign(S.nx || {}, { ok: false, why: String(e && e.message || e) }); mzErrAdd("📊 INDEX call", S.nx.why); }
-      if (S.nx && S.nx.sig && window.mzPaper && mzPaper.xpBuy) { try { await mzPaper.xpBuy(S.nx); } catch (e) { mzErrAdd("Paper robot, expiry day", String(e && e.message || e)); } }
            // first: one option chain only, the shares take minutes
       const out = []; let i = 0;
       await Promise.all(Array.from({ length: C.parallel || SCR_CFG.PARALLEL }, async () => {
@@ -1491,7 +1522,8 @@
     if (!marketOpen() || hm < SCR_CFG.WINDOW[0] || hm > SCR_CFG.WINDOW[1]) return { skip: "outside " + SCR_CFG.WINDOW.join("–") };
     const S = SC.fno;
     let last = 0; try { last = +localStorage.getItem("fnoScanAt") || 0; } catch (e) {}
-    if (Date.now() - last < 10 * 60000) return { skip: "F&O: scanned in the app at " + istHM(new Date(last)) };
+    if (Date.now() - last < 10 * 60000) { try { await nxRun(S, MK[SCRS[S.w].mk]); } catch (e) { mzErrAdd("📊 INDEX call", String(e && e.message || e)); }      // the INDEX rule is looked at at the end of every candle, also then
+      return { skip: "F&O: scanned in the app at " + istHM(new Date(last)) }; }
     S.bg = true;
     await scan(S);
     // (new ⭐⭐⭐ calls go to the bot at once, from scan())
@@ -1612,7 +1644,7 @@
     _bt: { expsOf, analyse, quoteOf, ltp, lotOf, expISO, chainOnly, mktOpen: marketOpen, half: HS_ICON, hsOn, netOf, isDone, s3: { points: x => s3Points(x), cut: S3.cut, g: S3.g }, native, callT, yahoo, listOf, logLoad: () => logLoad(), prefilter, hvMedian, optCost, greeks, nCdf, tick, optLevels, niftyBias: b => niftyBias(b, MK.in), tenChecks: (b, nb, side) => tenChecks(b, nb, side, MK.in), indexChecks: (b, nb, side) => tenChecks(b.map(x => x.v ? Object.assign({}, x, { v: 0 }) : x), nb, side, MK.in, true),
       PICK, AG, RISK_FREE, PER: SCRS.fno.per, TOP: SCRS.fno.optTop, day: t => mDay(MK.in, t), hm: t => mSlot(MK.in, t), at: (t, f) => { clock = t * 1000; try { return f(); } finally { clock = 0; } },
       lots: async () => { try { await lotCsv(); } catch (e) {} return lotLoad().l; }, redraw: () => renderLog(), saved: () => relayQueue() },
-    _test: { scanNx, NX, relayPack: s => relayPack(s), proofOf, proofBox, PROOF, sumRun, sumOnOpen, loadImg, SUM, quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
+    _test: { secLog, secBars, nxRun, scanNx, NX, relayPack: s => relayPack(s), proofOf, proofBox, PROOF, sumRun, sumOnOpen, loadImg, SUM, quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
       indexTrend, pickChecks, scrChecks: (bars, nb, side) => tenChecks(bars, nb, side, MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); sumOnOpen(); });

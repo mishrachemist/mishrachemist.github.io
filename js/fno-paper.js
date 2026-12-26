@@ -30,7 +30,7 @@
     tell(`🤖 PAPER · sold ${name(p)}`, `${why} · ${v == null ? "price NOT FOUND" : f2(p.e) + " → " + f2(v) + " · " + rs(p.pl) + " after charges"}`);
   }
   // ---------- 📡 seconds ----------
-  const iso = x => /^\d{4}-/.test(x || "") ? x : F.expISO(x), sod = t => Math.floor(t + 19800) % 86400, END = 15 * 3600 + 15 * 60, SHUT = 15 * 3600 + 30 * 60, hasLv = () => { try { return typeof MoltrixApp.liveSecs === "function" && typeof MoltrixApp.liveInfo === "function"; } catch (e) { return false; } };
+  const iso = x => !x ? "" : /^\d{4}-/.test(x) ? x : F.expISO(x), sod = t => Math.floor(t + 19800) % 86400, END = 15 * 3600 + 15 * 60, SHUT = 15 * 3600 + 30 * 60, hasLv = () => { try { return typeof MoltrixApp.liveSecs === "function" && typeof MoltrixApp.liveInfo === "function"; } catch (e) { return false; } };
   const lvInfo = d => { try { return hasLv() ? JSON.parse(MoltrixApp.liveInfo(d || "")) || {} : {}; } catch (e) { return {}; } };
   const rng = s => String(s || "").split(";").filter(Boolean).map(x => x.split("-").map(Number));
   // the seconds of one option from second a on: { R: [[second, last, high, low, bid, ask] in ₹, 0 = not known], to: the last second up to which the connection was surely there without a hole since a; null = the feed cannot be used from a on }
@@ -52,6 +52,8 @@
     if (W.to >= END) { close(p, p.bid > 0 ? p.bid : null, "15:15", T(END)); return true; }
     p.ls = Math.max(p.ls, W.to); return p.day === today() && sod(now()) - W.to <= 20;      // the feed is up to date
   }
+  // the last price, bid and ask of this moment (the connection must be alive, the last change at most 2 minutes ago); k = 0: Nifty itself
+  function lvNow(exp, k, y) { const t = sod(now()), W = secs({ day: today(), exp, k, y }, Math.max(0, t - 120)) || secs({ day: today(), exp, k, y }, Math.max(0, t - 15)); if (!W || t - W.to > 6 || !W.R.length) return null; const r = W.R[W.R.length - 1]; return r[1] > 0 ? { last: r[1], bid: r[4], ask: r[5], s: r[0] } : null; }
   // the ask of this moment (at most 5 seconds old); null = take NSE's
   function askNow(exp, k, y) { const t = sod(now()), W = secs({ day: today(), exp, k, y }, Math.max(0, t - 5)); if (!W || t - W.to > 4) return null; const r = W.R[W.R.length - 1]; if (r) return r[5] > 0 ? r[5] : null; const Z = secs({ day: today(), exp, k, y }, Math.max(0, t - 120)), q = Z && Z.R[Z.R.length - 1]; return q && q[5] > 0 ? q[5] : null; }
   function follow(B, p, e) {
@@ -121,6 +123,8 @@
   function act(a) {
     const B = load();
     if (a === "pplive") { if (hasLv()) { MoltrixApp.liveSet(!lvInfo().on); UI.msg = ""; setTimeout(() => F.redraw(), 1500); } return; }
+    else if (a === "ppchart") { chart(); return; }
+    else if (/^ppc~/.test(a)) { const [, w, key] = a.split("~"), p = (w === "x" ? xLoad() : load()).p.find(q => q.key === key); if (p) chart(p); return; }
     else if (a === "ppkey") { try { MoltrixApp.dhanAsk(); } catch (e) {} return; }
     else if (a === "ppon") { B.c.on = !B.c.on; save(B); } else if (a === "ppstop") { if (confirm("STOP: sell the paper position now and buy nothing more today?")) stop(); return; }
     else if (a === "ppgo") { B.stop = ""; B.stopWhy = ""; save(B); }
@@ -141,7 +145,7 @@
     const li = (a, b, c) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:12px;border-top:1px dashed rgba(148,163,184,.2)"><span>${a}</span><b class="${c || ""}" style="text-align:right">${b}</b></div>`, bt = (a, t, x) => `<button type="button" data-act="${a}" class="scrGo ${x || ""}">${t}</button>`;
     const row = (n, P) => { const s = sums(P); return `<tr><td>${n}</td><td>${s.n}</td>${s.n ? `<td>${Math.round(s.win / s.n * 100)} %</td><td class="${cl(s.tot)}">${rs(s.tot / s.n)}</td><td class="${cl(s.tot)}">${rs(s.tot)}</td>` : "<td>-</td><td>-</td><td>-</td>"}</tr>`; };
     const inp = (id, t, v) => `<label style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:5px 0;font-size:12px"><span>${t}</span><input id="${id}" type="number" inputmode="numeric" value="${esc(UI.d[id] != null ? UI.d[id] : v)}" style="width:120px;margin:0;padding:7px 8px;border-radius:8px;border:1px solid #475569;background:#0b1220;color:#fff;text-align:right"></label>`;
-    const E = { BUY: "fOk", SELL: "fNo", SL: "" }, ord = p => `<div style="padding:7px 0;border-top:1px solid rgba(148,163,184,.25)"><div style="display:flex;justify-content:space-between;gap:10px"><b>${name(p)}</b><b class="${p.done ? cl(p.pl) : ""}">${!p.done ? "open" : p.pl == null ? "NOT FOUND" : rs(p.pl)}</b></div>${p.o.map(o => `<div style="display:flex;gap:10px;font-size:12px;padding:2px 0"><span style="width:${p.sec ? 62 : 44}px">${hm(o[0])}${p.sec ? ":" + String(Math.floor(o[0]) % 60).padStart(2, "0") : ""}</span><b class="${E[o[1]]}" style="width:36px">${o[1]}</b><span style="width:62px;text-align:right">${o[2] == null ? "-" : f2(o[2])}</span><span>${esc(o[3])}</span></div>`).join("")}</div>`;
+    const E = { BUY: "fOk", SELL: "fNo", SL: "" }, ord = p => `<div style="padding:7px 0;border-top:1px solid rgba(148,163,184,.25)"><div style="display:flex;justify-content:space-between;gap:10px"><b>${name(p)}${p.sec ? ` <button type="button" class="mBtn" data-act="ppc~${p.L ? "i" : "x"}~${esc(p.key)}" aria-label="Chart" style="padding:2px 8px">📈</button>` : ""}</b><b class="${p.done ? cl(p.pl) : ""}">${!p.done ? "open" : p.pl == null ? "NOT FOUND" : rs(p.pl)}</b></div>${p.o.map(o => `<div style="display:flex;gap:10px;font-size:12px;padding:2px 0"><span style="width:${p.sec ? 62 : 44}px">${hm(o[0])}${p.sec ? ":" + String(Math.floor(o[0]) % 60).padStart(2, "0") : ""}</span><b class="${E[o[1]]}" style="width:36px">${o[1]}</b><span style="width:62px;text-align:right">${o[2] == null ? "-" : f2(o[2])}</span><span>${esc(o[3])}</span></div>`).join("")}</div>`;
     const days = [...new Set(B.p.map(p => p.day).concat(B.s.filter(s => !s.h).map(s => s.day)))].sort().reverse().slice(0, 60), why = {}; B.s.filter(s => !s.h).forEach(s => { const w = s.why.replace(/₹[\d,]+/g, "₹…"); why[w] = (why[w] || 0) + 1; });
     return `<div class="fBox"><div class="fHead">🤖 Paper robot <small>Nifty 50 · play money · no real orders</small></div>
       <div class="fBar">${bt("ppon", C.on ? "Robot: ON" : "Robot: OFF", C.on ? "on" : "")}${stopped ? bt("ppgo", "▶ Trade again today") : bt("ppstop", busy ? "…" : "■ STOP")}${bt("ppset", "⚙️")}</div>${UI.msg ? `<div class="fWarn">${esc(UI.msg)}</div>` : ""}
@@ -157,11 +161,18 @@
       <small>Bought at the ask, sold at the bid of the reading (every second with 📡, else about once a minute). The 1:4 target counts as filled at its price. Is it proven? See "📊 INDEX Calls".</small></div>` + xBox(li, ord, cl, dm);
   }
   // 📡 the feed: switch, token, what it does now
+  // the dashboards' chart on the recorded seconds (sec-chart.html), on the whole screen
+  function chart(p) {
+    const old = document.getElementById("scOverlay"); if (old) old.remove(); const o = document.createElement("div"); o.id = "scOverlay"; o.style.cssText = "position:fixed;inset:0;z-index:100000;background:#0b1220;padding-top:env(safe-area-inset-top)"; const h = p ? "#d=" + p.day + "&s=" + encodeURIComponent(iso(p.exp) + "|" + p.k + p.y) + "&lv=" + [p.e, p.sl0, null, p.t4 || p.tg].map(v => v == null ? "" : v).join() : "";
+    o.innerHTML = `<iframe title="Seconds chart" style="border:0;width:100%;height:100%;display:block"></iframe><button type="button" id="scClose" aria-label="Close" style="position:absolute;right:4px;top:calc(4px + env(safe-area-inset-top));width:40px;height:32px;border:0;border-radius:6px;background:#1e293b;color:#fff;font-size:16px;z-index:2">✕</button>`; o.querySelector("iframe").src = "sec-chart.html?t=" + Math.floor(Date.now() / 6e5) + h; o.querySelector("button").onclick = () => o.remove(); document.body.appendChild(o);
+  }
+  // Yahoo's candle right after its end against the one from the seconds
   function lvBox(li, bt) {
+    const nc = () => { let C = []; try { C = JSON.parse(localStorage.getItem("nxCmp") || "[]"); } catch (e) {} if (!C.length) return ""; const D = C.filter(x => x.y).map(x => Math.abs(x.y[3] - x.d[3])).sort((a, b) => a - b), no = C.length - D.length; return li("Yahoo's last candle, close off by", D.length ? `${f2(D[D.length >> 1])} · most ${f2(D[D.length - 1])} · ${D.length} candles` : "NOT FOUND") + (no ? li("Yahoo's last candle missing", `${no} of ${C.length}`) : ""); };
     if (!hasLv()) return `<div class="fSub">📡 Live seconds (Dhan)</div><div class="fBar"><span class="fStatus">Update the Moltrix app (☰ → Download Android App)</span></div>`; const I = lvInfo(), A = rng(I.alive), hms = s => [s / 3600, s / 60 % 60, s % 60].map(v => String(Math.floor(v)).padStart(2, "0")).join(":"), t = sod(now()), open = F.mktOpen(), old = I.at ? Math.round(now() - I.at / 1000) : null;
     const inDay = A.filter(x => x[1] >= 33300 && x[0] < SHUT), got = inDay.reduce((a, x) => a + Math.min(x[1], SHUT) - Math.max(x[0], 33300), 0), due = I.day === today() && open ? Math.max(1, t - 33300) : SHUT - 33300, P = load().p.concat(xLoad().p), n = P.filter(p => p.sec).length;
     const st = !I.on ? "OFF" : I.err ? "⚠️ " + esc(I.err) : !I.tok ? "⚠️ No valid token: press 🔑" : I.run ? (I.at && open && old > 60 ? "⚠️ No price for " + old + " s" : esc(I.state || "Starting…")) : "Starts by itself at 09:08 on trading days";
-    return `<div class="fSub">📡 Live seconds (Dhan)</div><div class="fBar">${bt("pplive", I.on ? "Seconds: ON" : "Seconds: OFF", I.on ? "on" : "")}${bt("ppkey", "🔑 Token")}</div>${li("State", st)}${I.run && I.spot ? li("Nifty · options followed", f2(I.spot) + " · " + (I.n || 0)) : ""}${I.on && inDay.length ? li("Connection today", `${Math.min(100, got / due * 100).toFixed(1)} % · ${inDay.length - 1} break(s)`) + li("Last second", hms(inDay[inDay.length - 1][1])) : ""}${I.mb ? li("Data used today", I.mb.toFixed(1) + " MB") : ""}${I.days ? li("Days kept", `${I.days} · ${(I.kb / 1024).toFixed(0)} MB`) : ""}${P.length ? li("Trades with seconds", `${n} of ${P.length}`) : ""}`;
+    return `<div class="fSub">📡 Live seconds (Dhan)</div><div class="fBar">${bt("pplive", I.on ? "Seconds: ON" : "Seconds: OFF", I.on ? "on" : "")}${bt("ppkey", "🔑 Token")}${bt("ppchart", "📈 Seconds chart")}</div>${li("State", st)}${I.run && I.spot ? li("Nifty · options followed", f2(I.spot) + " · " + (I.n || 0)) : ""}${I.on && inDay.length ? li("Connection today", `${Math.min(100, got / due * 100).toFixed(1)} % · ${inDay.length - 1} break(s)`) + li("Last second", hms(inDay[inDay.length - 1][1])) : ""}${I.mb ? li("Data used today", I.mb.toFixed(1) + " MB") : ""}${I.days ? li("Days kept", `${I.days} · ${(I.kb / 1024).toFixed(0)} MB`) : ""}${nc()}${P.length ? li("Trades with seconds", `${n} of ${P.length}`) : ""}`;
   }
   function xBox(li, ord, cl, dm) {
     const B = xLoad(), P = B.p, op = P.filter(p => !p.done), V = P.filter(p => p.done && p.pl != null), S = sums(P), pc = (a, n) => n ? `${a} · ${Math.round(a / n * 100)} %` : "-", why = {}, days = [...new Set(P.map(p => p.day).concat(B.s.map(s => s.day)))].sort().reverse().slice(0, 60); B.s.forEach(s => { why[s.why] = (why[s.why] || 0) + 1; });
@@ -175,5 +186,5 @@
       ${days.map((x, i) => { const Q = P.filter(p => p.day === x), t = sums(Q); return `<details class="fDay" ${i ? "" : "open"}><summary>${dm(x)} · ${Q.length} trade(s)${t.n ? " · " + rs(t.tot) : ""}</summary>${Q.slice().reverse().map(ord).join("")}${B.s.filter(s => s.day === x).reverse().map(s => li(`${F.hm(s.t)} ${SYM} ${s.k} ${s.y}`, esc(s.why))).join("")}</details>`; }).join("")}
       <small>Only on Nifty's expiry day: the option of that day, SL not moved, all booked at 1:7, else out at 15:15. Follows Robot ON / OFF; money and loss limit above are not for it. STOP: no new trades today, open ones here run on.</small></div>`;
   }
-  window.mzPaper = { live: { secs, walk, info: lvInfo }, xpBuy, xpRead, xpOpen, sync, tile, page, act, _test: { xLoad, xSave, xIv, xpEnd, XKEY, load, save, KEY, DEF, dayPl, allPl, sums, stop, plAt, UI } };
+  window.mzPaper = { live: { secs, walk, info: lvInfo, now: lvNow }, xpSec: () => { const B = xLoad(), P = B.p.filter(p => !p.done && p.day === today()); if (!P.length) return; P.forEach(p => walk(p, p.tg, [], "1:7, all booked")); xSave(B); }, xpBuy, xpRead, xpOpen, sync, tile, page, act, _test: { xLoad, xSave, xIv, xpEnd, XKEY, load, save, KEY, DEF, dayPl, allPl, sums, stop, plAt, UI } };
 })();
