@@ -51,7 +51,7 @@ final class DhanData {
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         e.setHint("Access Token");
         AlertDialog d = new AlertDialog.Builder(a).setTitle("Dhan Access Token")
-            .setMessage("Kept encrypted on this phone only. Used only to read past prices.").setView(e)
+            .setMessage("Kept encrypted on this phone only. Used only to read prices.").setView(e)
             .setPositiveButton("Save", (x, w) -> { String t = e.getText().toString().trim(); if (!t.isEmpty()) store.save("dhan", t); done.run(); })
             .setNeutralButton("Remove", (x, w) -> { store.clear(); done.run(); })
             .setNegativeButton("Cancel", null).create();

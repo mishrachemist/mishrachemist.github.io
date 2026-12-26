@@ -188,6 +188,7 @@ public class MoltrixActivity extends FragmentActivity {
         if (web.getUrl() == null) web.loadUrl(startUrl(getIntent())); else pageReady = true;
         new Handler(Looper.getMainLooper()).postDelayed(() -> { if (!pageReady) { pageReady = true; maybeHideCover(); } }, 25_000);   // a very slow / no network: the page itself (it says what is wrong)
         if (prefs(this).getBoolean("notify", false)) NotifyWorker.schedule(this);
+        if (LiveService.on(this)) { LiveService.Alarm.schedule(this); LiveService.ensure(this); }      // 📡 live seconds
         if (GammaAlarm.on(this)) GammaAlarm.schedule(this);   // keep the gamma watch's alarm booked
         if (ScrAlarm.on(this)) ScrAlarm.schedule(this);       // and the background Screener's
         if (lockOn()) cover.post(this::askFingerprint);
@@ -556,7 +557,11 @@ public class MoltrixActivity extends FragmentActivity {
         /** F&O Backtest: Dhan Data API, read-only (DhanData); answer like httpGet. The token never comes to the page. */
         @JavascriptInterface public void dhanGet(String id, String what, String body) { dhan.get(id, what, body); }
         @JavascriptInterface public String dhanStatus() { return dhan.status(); }
-        @JavascriptInterface public void dhanAsk() { runOnUiThread(() -> { if (!isFinishing()) dhan.ask(MoltrixActivity.this, () -> jsCall("mzDhanSet", "1")); }); }
+        @JavascriptInterface public void dhanAsk() { runOnUiThread(() -> { if (!isFinishing()) dhan.ask(MoltrixActivity.this, () -> { jsCall("mzDhanSet", "1"); LiveService.err = ""; LiveService.ensure(MoltrixActivity.this); }); }); }
+        /** 📡 live seconds of Nifty and its options (LiveService): the state and the recorded prices, nothing else */
+        @JavascriptInterface public String liveInfo(String day) { return LiveService.json(MoltrixActivity.this, day); }
+        @JavascriptInterface public String liveSecs(String day, String exp, int k, String y, int from) { return LiveService.secs(MoltrixActivity.this, day, exp, k, y, from); }
+        @JavascriptInterface public void liveSet(boolean on) { runOnUiThread(() -> { if (on) askNotifyPermission(); LiveService.set(MoltrixActivity.this, on); }); }
         @JavascriptInterface public String mkTake(String id) { return market.take(id); }
         @JavascriptInterface public void saveFile(String name, String mime, String b64) {
             try { MoltrixActivity.this.saveFile(name, mime, Base64.decode(b64, Base64.DEFAULT)); }

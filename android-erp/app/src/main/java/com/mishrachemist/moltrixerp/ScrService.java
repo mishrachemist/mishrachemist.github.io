@@ -104,6 +104,7 @@ public class ScrService extends Service {
             return START_NOT_STICKY;
         }
         running = true;
+        LiveService.ensure(this);      // 📡 should be running by now: start it again if Android ended it
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Moltrix:scr");
         wl.setReferenceCounted(false);
@@ -136,6 +137,9 @@ public class ScrService extends Service {
         @JavascriptInterface public void httpGet(String id, String url) { market.yahoo(id, url); }
         /** 18-Dec-2026: plain https download (NSE's F&O lot-size file for the day-end summary) */
         @JavascriptInterface public void webGet(String id, String url) { market.web(id, url); }
+        /** 📡 live seconds of Nifty and its options (LiveService): the state and the recorded prices, nothing else */
+        @JavascriptInterface public String liveInfo(String day) { return LiveService.json(ScrService.this, day); }
+        @JavascriptInterface public String liveSecs(String day, String exp, int k, String y, int from) { return LiveService.secs(ScrService.this, day, exp, k, y, from); }
         @JavascriptInterface public String mkTake(String id) { return market.take(id); }
         @JavascriptInterface public void notify(String title, String body) {
             MoltrixActivity.notifyNow(ScrService.this, "app", "Moltrix", (int) (System.currentTimeMillis() & 0xffffff), title, body, null);
