@@ -20,6 +20,7 @@ html,body{margin:0;height:100%;background:#0b1220;color:#e5e9f2;font-family:Inte
 #csOv{padding:0!important;background:#0b1220!important;top:40px!important;height:auto!important;bottom:0!important}
 #csCard{width:100%!important;height:100%!important;max-height:none!important;border-radius:0!important;border:0!important;box-shadow:none!important}
 #csWlB,#csTpB,#csRsr,#csWl,#csX{display:none!important}
+#csTitle{pointer-events:none}#csRg{display:none!important}
 #scMsg{position:fixed;inset:40px 0 0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;line-height:1.5;color:#cbd5e1}
 </style>
 </head>
@@ -140,12 +141,41 @@ function csLib(cb) {
 }
 /* 22-Dec-2026: day / night chart (☀️ / 🌙 in the header), remembered on this device */
 let CS_DAY = false; try { CS_DAY = localStorage.getItem("csDay2") === "1"; } catch (e) {}
-function csTheme() { const ov = $("csOv"); if (ov) ov.classList.toggle("csDay", CS_DAY); const b = $("csDn"); if (b) { b.textContent = CS_DAY ? "\u{1f319}" : "\u2600\ufe0f"; b.title = CS_DAY ? "Night chart" : "Day chart"; }
-  if (ov) ov.classList.toggle("csPlain", CS_PLAIN); const p = $("csPl"), h = $("csHa"); if (p) { p.classList.toggle("on", CS_PLAIN); p.title = CS_PLAIN ? "Graph paper on" : "Plain black page (no graph paper)"; }
+function csTheme() { const ov = $("csOv"); if (ov) { ov.classList.toggle("csDay", CS_DAY); ov.classList.toggle("csPlain", CS_BG === "plain"); ov.classList.toggle("csPaper", CS_BG === "paper"); } const b = $("csDn"); if (b) { b.innerHTML = csSvg(CS_DAY ? CS_IC.moon : CS_IC.sun); b.title = CS_DAY ? "Night chart" : "Day chart"; }
+  const p = $("csPl"), h = $("csHa"); if (p) { p.innerHTML = csSvg(CS_IC.page); p.title = "Page: " + ({ grid: "fine lines (next: plain)", plain: "plain (next: graph paper)", paper: "graph paper (next: fine lines)" })[CS_BG]; }
   if (h) { h.innerHTML = CS_OFF ? CS_ICO.off : CS_ICO.eye; h.classList.toggle("on", CS_OFF); h.title = CS_OFF ? "Show the indicators again" : "Hide all indicators (only candles and drawings stay)"; } }
 /* 26-Dec-2026: plain page (black at night, white by day) instead of the graph paper; one button that takes every indicator off the chart (nothing is unticked) */
 let CS_PLAIN = false, CS_OFF = false; try { CS_PLAIN = localStorage.getItem("csPlain1") === "1"; CS_OFF = localStorage.getItem("csOff1") === "1"; } catch (e) {}
-function csPlainToggle() { CS_PLAIN = !CS_PLAIN; if (CS_PLAIN && CS_DAY) { CS_DAY = false; try { localStorage.setItem("csDay2", "0"); } catch (e) {} } try { localStorage.setItem("csPlain1", CS_PLAIN ? "1" : "0"); } catch (e) {} csTheme(); csRedraw(); }
+function csPlainToggle() { CS_BG = ({ grid: "plain", plain: "paper", paper: "grid" })[CS_BG]; CS_PLAIN = CS_BG === "plain"; if (CS_PLAIN && CS_DAY) { CS_DAY = false; try { localStorage.setItem("csDay2", "0"); } catch (e) {} } try { localStorage.setItem("csBg1", CS_BG); localStorage.setItem("csPlain1", CS_PLAIN ? "1" : "0"); } catch (e) {} csTheme(); csRedraw(); }
+
+/* own line icons of the chart window (24 × 24) */
+const csSvg = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const CS_IC = {
+  cur: '<path d="M12 3v7M12 14v7M3 12h7M14 12h7"/>', trend: '<path d="M6.6 17.4 17.4 6.6"/><circle cx="5" cy="19" r="2.1"/><circle cx="19" cy="5" r="2.1"/>', fib: '<path d="M3 5h18M3 10h18M3 14h18M3 19h18"/><path d="m7 19 10-14" stroke-dasharray="1.5 2.5"/>',
+  xabcd: '<path d="m4 18 4-11 4 7 4-9 4 12"/><circle cx="8" cy="7" r="1.4"/><circle cx="16" cy="5" r="1.4"/>', long: '<rect x="4" y="4" width="16" height="7"/><rect x="4" y="13.5" width="16" height="6"/><path d="M12 9.300V6M10.500 7.300 12 5.800l1.500 1.500"/>', brush: '<path d="M4 20c3.500.300 5-1 5-3.200a2.300 2.300 0 0 0-4.500-.500C4 18 4 19 4 20z"/><path d="M8.700 14.700 18.500 4.900a1.500 1.500 0 0 1 2.100 2.100l-9.800 9.800"/>', text: '<path d="M5 7V5h14v2M12 5v14M9.500 19h5"/>', emoji: '<circle cx="12" cy="12" r="8.500"/><path d="M8.500 14c1 1.500 2.200 2.200 3.500 2.200s2.500-.700 3.500-2.200M9.200 9.500v.200M14.800 9.500v.200"/>',
+  measure: '<path d="M3.500 15.500 15.500 3.500l5 5-12 12z"/><path d="m7 12 2 2M10 9l2.500 2.500M13 6l2 2"/>', zoom: '<circle cx="10.500" cy="10.500" r="6.500"/><path d="m15.500 15.500 5 5M10.500 8v5M8 10.500h5"/>', zoomout: '<path d="M4 9V4h5M20 15v5h-5M4 4l6 6M20 20l-6-6"/>', mag: '<path d="M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0zM5 8h4M15 8h4"/>', mag2: '<path d="M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0zM5 8h4M15 8h4" fill="currentColor" fill-opacity=".35"/>', stay: '<path d="M4 11a8 8 0 0 1 14-4.500L20 9M20 4v5h-5M20 13a8 8 0 0 1-14 4.500L4 15M4 20v-5h5"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="1.500"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', unlock: '<rect x="5" y="11" width="14" height="9" rx="1.500"/><path d="M8 11V7a4 4 0 0 1 7.700-1.500"/>', tree: '<path d="m12 4 8.500 4.500L12 13 3.500 8.500zM4 13l8 4.200 8-4.200"/>', newf: '<rect x="4" y="5.500" width="16" height="14" rx="1.500"/><path d="M4 10h16M8.500 3.500v4M15.500 3.500v4"/>', undo: '<path d="M8 5 4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11h-3"/>', clr: '<path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 13h9l1-13M10.500 11v5.500M13.500 11v5.500"/>',
+  fx: '<path d="M3 17l5-6 4 3.500L20 6"/><path d="M3 20.500h18" opacity=".55"/>', lay: '<rect x="4" y="4" width="16" height="16" rx="1.500"/><path d="M4 10h16M13 10v10"/>', draw: '<path d="m5 19 1-4L16.500 4.500l3 3L9 18z"/><path d="m14 7 3 3"/>', list: '<path d="M8.500 6.500H20M8.500 12H20M8.500 17.500H20M4 6.500h.500M4 12h.500M4 17.500h.500"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M5.600 18.400 7 17M17 7l1.400-1.400"/>', moon: '<path d="M19.500 14A8 8 0 0 1 10 4.500a8 8 0 1 0 9.500 9.500z"/>', page: '<rect x="4" y="4" width="16" height="16" rx="1.500"/><path d="M4 9.300h16M4 14.700h16M9.300 4v16M14.700 4v16" opacity=".6"/>',
+  full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>', x: '<path d="m6 6 12 12M18 6 6 18"/>', gear: '<circle cx="12" cy="12" r="3.200"/><path d="M12 3.500v2.700M12 17.800v2.700M3.500 12h2.700M17.800 12h2.700M6 6l1.900 1.900M16.100 16.100 18 18M6 18l1.900-1.900M16.100 7.900 18 6"/>' };
+/* the page behind the candles: fine lines on dark / white (usual), plain black, or graph paper */
+let CS_BG = CS_PLAIN ? "plain" : "grid"; try { const v = localStorage.getItem("csBg1"); if (/^(grid|plain|paper)$/.test(v || "")) CS_BG = v; } catch (e) {} CS_PLAIN = CS_BG === "plain";
+/* buttons 1D … All below the chart: the candle period and how many days are looked at (0 = everything, "y" = this year) */
+const CS_RG = [["1D", "1m", 1], ["5D", "5m", 5], ["1M", "30m", 31], ["3M", "1h", 92], ["6M", "1d", 183], ["YTD", "1d", "y"], ["1Y", "1d", 366], ["5Y", "1wk", 1827], ["All", "1mo", 0]];
+function csRgFrom(k, T) {      /* first candle to look at; 1D and 5D = trading days that have candles */
+  const r = CS_RG.find(x => x[0] === k), n = T.length - 1, s = t => typeof t === "number" ? t : Date.parse(t + "T00:00:00Z") / 1000, dy = t => Math.floor(s(t) / 86400); if (!r || r[2] === 0) return 0;
+  if (r[2] === 1 || r[2] === 5) { let i = n, c = 1; while (i > 0) { if (dy(T[i - 1]) !== dy(T[i]) && ++c > r[2]) break; i--; } return i; }
+  const a = r[2] === "y" ? Date.UTC(new Date(s(T[n]) * 1000).getUTCFullYear(), 0, 1) / 1000 : s(T[n]) - r[2] * 86400; let i = n; while (i > 0 && s(T[i - 1]) >= a) i--; return i;
+}
+function csRange(k) { const r = CS_RG.find(x => x[0] === k); if (!r || !CS.sym) return; CS.rg = k; CS.rgOn = k; if (CS.d && !CS.d.err && CS.tf === r[1]) { csRedraw(); csRgMark(); return; } CS.tf = r[1]; csSave(); csOpen(CS.sym, CS.m, CS.lv); }
+function csRgMark() { document.querySelectorAll("#csRg button").forEach(b => b.classList.toggle("on", b.dataset.r === CS.rgOn)); }
+let CS_LOG = false; try { CS_LOG = localStorage.getItem("csLog1") === "1"; } catch (e) {}
+function csClock() { const c = $("csClk"), ov = $("csOv"); if (!c || !ov || ov.style.display === "none") return; const us = CS.m === "us"; try { c.textContent = new Date().toLocaleTimeString("en-GB", { timeZone: us ? "America/New_York" : "Asia/Kolkata" }) + (us ? " New York" : " IST"); } catch (e) {} const a = $("csAu"); try { if (a && CS.charts[0]) a.classList.toggle("on", !!CS.charts[0].chart.priceScale("right").options().autoScale); } catch (e) {} }
+setInterval(csClock, 1000);
+/* on a wide screen the watchlist, day / night and page buttons stand in the column on the right, else in the top bar */
+function csPlace() { const r = $("csRail"), h = $("csHead"); if (!r || !h) return; const w = window.innerWidth >= 900, L = ["csWlB", "csDn", "csPl"].map($); if (w === (L[0].parentElement === r)) return; L.forEach(b => w ? r.appendChild(b) : h.insertBefore(b, $("csFs"))); }
+function csSymGo() { const s = $("csSyI").value.trim().toUpperCase().replace(/\.NS$/, ""); if (!/^[A-Z0-9&.\-^]{1,20}$/.test(s)) { $("csSyI").value = ""; return; } $("csSy").style.display = "none"; $("csSyI").value = ""; csOpen(s, CS.m, null); }
+/* name + value of a lower indicator, the value in the colour of its line */
+function csPl(B, i) { const k = B.s0 && B.s0.__sk; B.lab.innerHTML = lgEsc(B.base) + ` <b style="color:${k ? csSt(k)[0] : "inherit"}">${lgEsc(B.get(i))}</b>`; }
 function csOffToggle(v) { CS_OFF = v === undefined ? !CS_OFF : !!v; try { localStorage.setItem("csOff1", CS_OFF ? "1" : "0"); } catch (e) {} csTheme(); csRedraw(); }
 function csDayToggle() { CS_DAY = !CS_DAY; try { localStorage.setItem("csDay2", CS_DAY ? "1" : "0"); } catch (e) {} csTheme(); csRedraw(); }
 function csOpen(sym, m, lv) {
@@ -153,22 +183,26 @@ function csOpen(sym, m, lv) {
   let ov = $("csOv");
   if (!ov) {
     ov = document.createElement("div"); ov.id = "csOv";
-    ov.innerHTML = `<div id="csCard"><div id="csHead"><span id="csTitle"></span><span id="csTfW"><button id="csTfB" title="Candle period"></button><div id="csTfs"></div></span><button id="csDn" title="Day / night chart"></button><button id="csPl" title="Plain black page (no graph paper)">&#9632;</button><button id="csHa" title="Hide all indicators"></button><button id="csDwB" title="Drawing tools: lines, channels, pitchforks, Fibonacci, Gann, patterns, positions, shapes, text">&#9999;&#65039;<span class="csBt"> Draw</span></button><button id="csTpB" title="Saved chart layouts (indicators + settings)">&#128190;<span class="csBt"> Layouts</span></button><button id="csFx" title="Indicators">ƒx<span class="csBt"> Indicators</span></button><button id="csWlB" title="Watchlist">☰<span class="csBt"> Watchlist</span></button><button id="csX" title="Close (Esc)">✕</button></div>` +
-      `<div id="csMsg" class="src"></div><div id="csWrap"><div id="csBox"></div><div id="csInd"></div><div id="csCfg"></div><div id="csWl"></div></div><div id="csFoot" class="src"></div></div>`;
+    ov.innerHTML = `<div id="csCard"><div id="csHead"><span id="csTitle" title="Open another symbol"></span><i class="csVl"></i><span id="csTfQ"></span><span id="csTfW"><button id="csTfB" title="Candle period"></button></span><i class="csVl"></i><button id="csFx" title="Indicators">${csSvg(CS_IC.fx)}<span class="csBt">Indicators</span></button><button id="csTpB" title="Saved chart layouts (indicators + settings)">${csSvg(CS_IC.lay)}<span class="csBt">Layouts</span></button><button id="csDwB" title="Drawing tools: lines, channels, pitchforks, Fibonacci, Gann, patterns, positions, shapes, text">${csSvg(CS_IC.draw)}</button><button id="csHa" title="Hide all indicators"></button><i class="csSp"></i><button id="csFs" title="Full window">${csSvg(CS_IC.full)}</button><button id="csX" title="Close (Esc)">${csSvg(CS_IC.x)}</button></div>` +
+      `<div id="csTfs"></div><div id="csSy"><input id="csSyI" maxlength="20" placeholder="Symbol" autocapitalize="characters" aria-label="Symbol"><button type="button" id="csSyB">Open</button></div><div id="csMsg" class="src"></div><div id="csWrap"><div id="csTool"></div><div id="csBox"></div><div id="csInd"></div><div id="csCfg"></div><div id="csWl"></div><div id="csRail" class="csRail"><button id="csWlB" title="Watchlist">${csSvg(CS_IC.list)}</button><button id="csDn" title="Day / night chart"></button><button id="csPl"></button></div></div>` +
+      `<div id="csBot"><span id="csRg">${CS_RG.filter(r => CS_TF.some(t => t[0] === r[1])).map(r => `<button type="button" data-r="${r[0]}" title="${r[1]} candles">${r[0]}</button>`).join("")}</span><div id="csFoot" class="src"></div><span id="csClk"></span><button type="button" id="csLg" title="Logarithmic price scale">log</button><button type="button" id="csAu" title="Fit the price scale to the candles">auto</button></div></div>`;
     document.body.appendChild(ov);
-    ov.addEventListener("click", e => { if (e.target === ov) csClose(); });
+    ov.addEventListener("click", e => { if (e.target === ov) csClose(); const s = $("csSy"); if (s && !e.composedPath().includes(s) && !e.composedPath().includes($("csTitle"))) s.style.display = "none"; });
+    $("csTitle").onclick = () => { const s = $("csSy"), on = s.style.display !== "flex"; s.style.display = on ? "flex" : "none"; if (on) $("csSyI").focus(); }; $("csSyB").onclick = csSymGo; $("csSyI").onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") csSymGo(); else if (e.key === "Escape") $("csSy").style.display = "none"; };
+    $("csRg").querySelectorAll("button").forEach(b => b.onclick = () => csRange(b.dataset.r)); $("csFs").onclick = () => { ov.classList.toggle("csFull"); setTimeout(csFit, 30); };
+    $("csLg").classList.toggle("on", CS_LOG); $("csLg").onclick = () => { CS_LOG = !CS_LOG; try { localStorage.setItem("csLog1", CS_LOG ? "1" : "0"); } catch (e) {} $("csLg").classList.toggle("on", CS_LOG); csRedraw(); }; $("csAu").onclick = () => { try { CS.charts[0].chart.priceScale("right").applyOptions({ autoScale: true }); } catch (e) {} csClock(); };
     $("csX").onclick = () => csClose();
     { let off = false; try { off = localStorage.getItem("cs_nolab") === "1"; } catch (e) {} $("csWrap").classList.toggle("csNoLab", off); }
     $("csFx").onclick = () => { const p = $("csInd"); p.style.display = p.style.display === "block" ? "none" : "block"; $("csCfg").style.display = "none"; if (p.style.display === "block") csPanel(); };
     $("csWlB").onclick = () => csWlShow(!$("csWl").classList.contains("on"), true);
     $("csDwB").onclick = () => csDwToggle(); $("csDn").onclick = () => csDayToggle(); $("csPl").onclick = () => csPlainToggle(); $("csHa").onclick = () => csOffToggle(); csTheme();
     $("csTpB").onclick = () => { const p = $("csCfg"); if (p.style.display === "block" && $("csTpL")) p.style.display = "none"; else csTpl(); };
-    document.addEventListener("keydown", e => { if (e.key === "Escape" && $("csOv") && $("csOv").style.display !== "none") { if ($("csCfg").style.display === "block") { const c = $("csCfgC"); if (c) c.click(); else $("csCfg").style.display = "none"; } else if ($("csInd").style.display === "block") $("csInd").style.display = "none"; else csClose(); } });
-    window.addEventListener("resize", csFit);
-    $("csTfB").onclick = e => { e.stopPropagation(); const m = $("csTfs"); m.style.display = m.style.display === "block" ? "none" : "block"; };
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && $("csOv") && $("csOv").style.display !== "none") { if ($("csCfg").style.display === "block") { const c = $("csCfgC"); if (c) c.click(); else $("csCfg").style.display = "none"; } else if ($("csInd").style.display === "block") $("csInd").style.display = "none"; else if (ov.classList.contains("csFull")) { ov.classList.remove("csFull"); csFit(); } else csClose(); } });
+    window.addEventListener("resize", () => { csPlace(); csFit(); });
+    $("csTfB").onclick = e => { e.stopPropagation(); const m = $("csTfs"); m.style.display = m.style.display === "block" ? "none" : "block"; m.style.left = Math.max(4, Math.min($("csTfB").getBoundingClientRect().left - $("csCard").getBoundingClientRect().left, $("csCard").clientWidth - 170)) + "px"; };
     document.addEventListener("click", e => { const m = $("csTfs"); if (m && m.style.display === "block" && !e.composedPath().includes($("csTfW"))) m.style.display = "none"; });
   }
-  { const host = CS.tab ? $("chHost") : document.body; if (ov.parentElement !== host) host.appendChild(ov); ov.classList.toggle("csTab", !!CS.tab); }
+  { const host = CS.tab ? $("chHost") : document.body; if (ov.parentElement !== host) host.appendChild(ov); ov.classList.toggle("csTab", !!CS.tab); if (!CS.tab) ov.classList.remove("csFull"); csPlace(); }
   try { localStorage.setItem("chLast_" + (m === "us" ? "us" : "in"), sym); } catch (e) {}
   ov.style.display = "flex"; $("csInd").style.display = "none"; $("csCfg").style.display = "none";
   { let w = null; try { w = localStorage.getItem("csWl2"); } catch (e) {} csWlShow(w === null ? window.innerWidth >= 900 : w === "1", false); }
@@ -181,10 +215,11 @@ function csOpen(sym, m, lv) {
     if (m === "in") rr.getRsRating(window.DASH2_KEY || "", sym); else rr.getUsRsRating(window.DASH2_KEY || "", sym); }
   const tfName = k => { const x = k.match(/^(\d+)(m|h)$/); return x ? x[1] + (x[2] === "m" ? " min" : (x[1] === "1" ? " hour" : " hours")) : { "1d": "Daily", "1wk": "Weekly", "1mo": "Monthly" }[k] || k; };
   const grp = [["Seconds", CS_TF.filter(t => /s$/.test(t[0]))], ["Minutes", CS_TF.filter(t => /m$/.test(t[0]))], ["Hours", CS_TF.filter(t => /h$/.test(t[0]))], ["Day / Week / Month", CS_TF.filter(t => /^1(d|wk|mo)$/.test(t[0]))]];
-  $("csTfB").textContent = tfName(CS.tf) + " ▾";
+  { const Q = ["1s", "5s", "15s", "1m", "5m", "15m", "1h", "1d", "1wk", "1mo"].filter(k => CS_TF.some(t => t[0] === k)), sh = k => ({ "1d": "D", "1wk": "W", "1mo": "M" })[k] || k, wide = window.innerWidth > 600; $("csTfQ").innerHTML = Q.map(k => `<button type="button" data-tf="${k}" class="${k === CS.tf ? "on" : ""}" title="${tfName(k)}">${sh(k)}</button>`).join("");
+    $("csTfQ").querySelectorAll("button").forEach(b => b.onclick = () => { if (b.dataset.tf === CS.tf) return; CS.tf = b.dataset.tf; CS.rgOn = ""; csSave(); csOpen(CS.sym, CS.m, CS.lv); }); const own = wide && Q.includes(CS.tf); $("csTfB").textContent = (own ? "" : sh(CS.tf) + " ") + "▾"; $("csTfB").classList.toggle("on", !own); if (!CS.rg) CS.rgOn = ""; csRgMark(); csClock(); }
   $("csTfs").style.display = "none";
   $("csTfs").innerHTML = grp.map(g => `<div class="csTg">${g[0]}</div>` + g[1].map(t => `<button class="csTf ${t[0] === CS.tf ? "on" : ""}" data-tf="${t[0]}">${tfName(t[0])}</button>`).join("")).join("");
-  $("csTfs").querySelectorAll("button").forEach(b => b.onclick = () => { $("csTfs").style.display = "none"; if (b.dataset.tf === CS.tf) return; CS.tf = b.dataset.tf; csSave(); csOpen(CS.sym, CS.m, CS.lv); });
+  $("csTfs").querySelectorAll("button").forEach(b => b.onclick = () => { $("csTfs").style.display = "none"; if (b.dataset.tf === CS.tf) return; CS.tf = b.dataset.tf; CS.rgOn = ""; csSave(); csOpen(CS.sym, CS.m, CS.lv); });
   $("csMsg").textContent = "Loading candles…"; $("csFoot").textContent = ""; CS.liveAt = 0;
   csKill(); CS.d = null; CS.ix = null; CS.ixBusy = "";
   const want = [sym, CS.tf];
@@ -351,37 +386,40 @@ function csDraw(d, keepRange) {
   const hasVol = V.some(x => x > 0);
   const panes = [];
   if (I.rsi) panes.push("rsi"); if (I.macd) panes.push("macd"); if (I.sto) panes.push("sto"); if (I.adx) panes.push("adx"); if (I.atr) panes.push("atr"); if (I.rs) panes.push("rs"); if (I.obv && hasVol) panes.push("obv");
+  { const tl = $("csTool"); if (tl && CS.dw) tl.style.width = CS.dw.on ? (window.innerWidth <= 600 ? 40 : 44) + "px" : "0"; }      /* before the panes are measured */
   const box = $("csBox"), ph = (box.clientWidth < 600 ? 70 : panes.length > 2 ? 84 : 104);
   const mk = (id, h, last) => { const el = document.createElement("div"); el.className = "csPane"; el.style.height = h ? h + "px" : ""; if (!h) el.style.flex = "1"; box.appendChild(el);
     const lab = document.createElement("div"); lab.className = "csLab"; el.appendChild(lab);
-    const ch = LC.createChart(el, { width: el.clientWidth || box.clientWidth, height: el.clientHeight || h || 200, layout: { background: { color: "transparent" }, textColor: CS_DAY ? "#334155" : "#cbd5e1", fontSize: 11 },   /* the pane's graph paper shows through */
-      grid: { vertLines: { visible: false }, horzLines: { visible: false } }, rightPriceScale: { borderColor: CS_DAY ? "#94a3b8" : "#24324d", minimumWidth: 66 },
-      timeScale: { borderColor: CS_DAY ? "#94a3b8" : "#24324d", timeVisible: intra, secondsVisible: /s$/.test(d.tf), visible: last, rightOffset: 3 }, crosshair: { mode: 0 } });
+    const ch = LC.createChart(el, { width: el.clientWidth || box.clientWidth, height: el.clientHeight || h || 200, layout: { background: { color: "transparent" }, textColor: CS_DAY ? "#1b2130" : "#c9cfdb", fontSize: 12 },   /* the pane's graph paper shows through */
+      grid: { vertLines: { visible: CS_BG === "grid", color: CS_DAY ? "rgba(27,33,48,.07)" : "rgba(201,207,219,.06)" }, horzLines: { visible: CS_BG === "grid", color: CS_DAY ? "rgba(27,33,48,.07)" : "rgba(201,207,219,.06)" } }, rightPriceScale: { borderColor: CS_DAY ? "#dfe3ea" : "#262b38", minimumWidth: 66 },
+      timeScale: { borderColor: CS_DAY ? "#dfe3ea" : "#262b38", timeVisible: intra, secondsVisible: /s$/.test(d.tf), visible: last, rightOffset: 3 }, crosshair: { mode: 0 } });
     const o = { id, el, lab, chart: ch, s0: null, sers: [] }; CS.charts.push(o);
     /* every line / histogram of this pane is remembered, so the eye icon can hide and show an indicator without redrawing */
     ["addLineSeries", "addHistogramSeries"].forEach(fn => { const orig = ch[fn].bind(ch); ch[fn] = op => { const s = orig(op); s.__vis = !(op && op.visible === false); o.sers.push(s); return s; }; });
     return o; };
   /* sk = the style key (colour / thickness from ⚙️); a value label on the price scale when "Values on the price scale" is on */
-  const line = (ch, a, sk, st, title) => { const [c, w, ls, vis] = csSt(sk); const s = ch.addLineSeries({ color: c, lineWidth: csLw(w), lineStyle: ls >= 0 ? ls : (st || 0), visible: !!vis, lastValueVisible: !!CS_STY.lbl, title: CS_STY.lbl && wide && !($("csWrap") && $("csWrap").classList.contains("csNoLab")) ? title || "" : "", priceLineVisible: false, crosshairMarkerVisible: false }); s.__sk = sk; s.setData(ser(a)); return s; };
-  const lineV = (ch, a, sk) => { const [c, w, ls, vis] = csSt(sk); const s = ch.addLineSeries({ color: c, lineWidth: csLw(w), lineStyle: ls >= 0 ? ls : 0, visible: !!vis, priceLineVisible: false, crosshairMarkerVisible: false }); s.__sk = sk; s.setData(ser(a)); return s; };
+  const line = (ch, a, sk, st, title) => { const [c, w, ls, vis] = csSt(sk); const s = ch.addLineSeries({ color: c, lineWidth: csLw(w), lineStyle: ls >= 0 ? ls : (st || 0), visible: !!vis, lastValueVisible: !!CS_STY.lbl, title: CS_STY.lbl && wide && !($("csWrap") && $("csWrap").classList.contains("csNoLab")) ? title || "" : "", priceLineVisible: false, crosshairMarkerVisible: false }); s.__sk = sk; s.__a = a; s.setData(ser(a)); return s; };
+  const lineV = (ch, a, sk) => { const [c, w, ls, vis] = csSt(sk); const s = ch.addLineSeries({ color: c, lineWidth: csLw(w), lineStyle: ls >= 0 ? ls : 0, visible: !!vis, priceLineVisible: false, crosshairMarkerVisible: false }); s.__sk = sk; s.__a = a; s.setData(ser(a)); return s; };
   const legend = [], chips = [];
   const wide = $("csBox").clientWidth >= 600;
 
   /* main pane */
   const M = mk("main", 0, !panes.length);
-  const cs = M.chart.addCandlestickSeries({ upColor: "#10b981", downColor: "#ef4444", borderUpColor: "#10b981", borderDownColor: "#ef4444", wickUpColor: "#10b981", wickDownColor: "#ef4444" });
+  const cs = M.chart.addCandlestickSeries({ upColor: "#26a69a", downColor: "#ef5350", borderUpColor: "#26a69a", borderDownColor: "#ef5350", wickUpColor: "#26a69a", wickDownColor: "#ef5350" });
   cs.setData(T.map((t, i) => ({ time: t, open: O[i], high: H[i], low: L[i], close: C[i] }))); M.s0 = cs; M.vals = C; M.a = { T, O, H, L, C, V, n: N, n0: d.t.length };
   /* a share price is never below 0: no "0.00 / -200.00" labels in the empty space under the candles */
   cs.applyOptions({ priceFormat: { type: "custom", minMove: 0.01, formatter: v => v < 0 ? "" : csP(v) } });
+  if (CS_LOG) M.chart.priceScale("right").applyOptions({ mode: 1 });
+  const lgd = document.createElement("div"); lgd.className = "csLgd"; M.el.appendChild(lgd); lgd.appendChild(M.lab);
   M.chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.08, bottom: I.vol && hasVol ? 0.2 : 0.06 } });
   const wm = document.createElement("img"); wm.className = "csWm"; wm.alt = ""; wm.src = CS_DAY ? CS_WM_DAY : CS_WM; M.el.appendChild(wm);   /* 22-Dec-2026: bottom-left of the price pane, above the date line; 23-Dec-2026: 60% opacity */
   const wmR = () => { try { wm.style.bottom = (M.chart.timeScale().height() + 8) + "px"; } catch (e) {} }; wmR(); requestAnimationFrame(wmR); setTimeout(wmR, 300);
-  if (I.rsr) { const rb = document.createElement("div"); rb.className = "csRsBig"; M.el.appendChild(rb); }
+  if (I.rsr) { const rb = document.createElement("div"); rb.className = "csRsBig"; rb.__late = 1; lgd.__rs = rb; }
   if (I.vol && hasVol) {
     const vs = M.chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
     vs.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
-    vs.setData(T.map((t, i) => ({ time: t, value: V[i], color: C[i] >= O[i] ? "rgba(16,185,129,.4)" : "rgba(239,68,68,.4)" })));
-    if (I.volP > 1) { const [vc, vw, vls, vvis] = csSt("volMa"); const s = M.chart.addLineSeries({ priceScaleId: "vol", color: vc, lineWidth: csLw(vw), lineStyle: vls >= 0 ? vls : 0, visible: !!vvis, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }); s.setData(ser(csSmaA(V, I.volP))); }
+    vs.setData(T.map((t, i) => ({ time: t, value: V[i], color: C[i] >= O[i] ? "rgba(38,166,154,.42)" : "rgba(239,83,80,.42)" })));
+    if (I.volP > 1) { const [vc, vw, vls, vvis] = csSt("volMa"); const s = M.chart.addLineSeries({ priceScaleId: "vol", color: vc, lineWidth: csLw(vw), lineStyle: vls >= 0 ? vls : 0, visible: !!vvis, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }); M.volMa = csSmaA(V, I.volP); s.setData(ser(M.volMa)); }
     legend.push(`Vol + MA ${I.volP}`); chips.push(["vol", `Vol MA ${I.volP}`, ["volMa"]]);
   }
   if (I.sma) { const on = []; [[I.sma1, "sma1"], [I.sma2, "sma2"], [I.sma3, "sma3"]].forEach(([n, sk]) => { if (n > 0 && N > n) { line(M.chart, csSmaA(C, n), sk, 0, "SMA " + n); legend.push(`SMA ${n}`); on.push([n, sk]); } });
@@ -393,7 +431,7 @@ function csDraw(d, keepRange) {
     line(M.chart, mid.map((x, i) => x === null ? null : x + I.bbK * sd[i]), "bbU", 0, "BB up"); line(M.chart, mid, "bbM", 0, "BB mid"); line(M.chart, mid.map((x, i) => x === null ? null : x - I.bbK * sd[i]), "bbU", 0, "BB low");
     legend.push(`BB ${I.bbP},${I.bbK}`); chips.push(["bb", `BB ${I.bbP},${I.bbK}`, ["bbU", "bbM"]]); }
   if (I.st && N > I.stP) { const s = csSuper(H, L, C, I.stP, I.stK); /* one line that changes colour with the trend: both series run along the whole line, each is see-through where the other trend is on (a gap in a line would be joined by the chart library) */
-    const al = s.up.map((v, i) => v === null ? s.dn[i] : v); [["stU", s.up], ["stD", s.dn]].forEach(([sk, own]) => { const on = own[N - 1] !== null, q = line(M.chart, al, sk, 0, on ? "ST" : ""), c = csSt(sk)[0];
+    const al = s.up.map((v, i) => v === null ? s.dn[i] : v); M.st = [al, s.up]; [["stU", s.up], ["stD", s.dn]].forEach(([sk, own]) => { const on = own[N - 1] !== null, q = line(M.chart, al, sk, 0, on ? "ST" : ""), c = csSt(sk)[0];
       q.setData(al.map((v, i) => v === null ? { time: T[i] } : { time: T[i], value: v, color: own[i] !== null ? c : "rgba(0,0,0,0)" })); if (!on) q.applyOptions({ lastValueVisible: false }); }); legend.push(`Supertrend ${I.stP},${I.stK}`); chips.push(["st", `Supertrend ${I.stP},${I.stK}`, ["stU", "stD"]]); }
   let yNote = "";
   if (0) { const ms = keys.map(i => d.t[i]), dy = intra ? csDaily(d) : null;
@@ -404,13 +442,16 @@ function csDraw(d, keepRange) {
     else yNote = " · 52W High: " + (intra && !dy ? "loading daily candles…" : intra && dy.err ? "NOT FOUND — " + dy.err : "NOT FOUND — less than 52 weeks of candles"); }
   { const cw = document.createElement("div"); cw.className = "csChips";
     const serOf = k => { const c = chips.find(x => x[0] === k); return c ? M.sers.filter(s => s.__sk ? c[2].indexOf(s.__sk) >= 0 : k === "vol") : []; };
-    cw.innerHTML = (chips.length ? `<button type="button" class="csCol" title="Collapse / expand the indicator list">${CS_ICO.col}</button>` : "") +
-      chips.map(([k, t, sks]) => `<span class="csChip${CS_HID[k] ? " hid" : ""}" data-k="${k}">${sks.map(sk => `<i style="background:${csSt(sk)[0]}"></i>`).join("")}${lgEsc(t)}<button type="button" class="csEye" data-eye="${k}" title="${CS_HID[k] ? "Show" : "Hide"}">${CS_HID[k] ? CS_ICO.off : CS_ICO.eye}</button><button type="button" class="csGear" data-cfg="${k}" title="Settings">⚙️</button></span>`).join("");
+    const colB = chips.length ? `<button type="button" class="csCol" title="Collapse / expand the indicator list">${CS_ICO.col}</button>` : "";
+    cw.innerHTML = chips.map(([k, t, sks]) => `<span class="csChip${CS_HID[k] ? " hid" : ""}" data-k="${k}">${sks.map(sk => `<i style="background:${csSt(sk)[0]}"></i>`).join("")}${lgEsc(t)}<span class="csV"></span><button type="button" class="csEye" data-eye="${k}" title="${CS_HID[k] ? "Show" : "Hide"}">${CS_HID[k] ? CS_ICO.off : CS_ICO.eye}</button><button type="button" class="csGear" data-cfg="${k}" title="Settings">${csSvg(CS_IC.gear)}</button></span>`).join("") + colB;
     cw.querySelectorAll(".csGear").forEach(g => g.onclick = e => { e.stopPropagation(); csCfg(g.dataset.cfg); });
     cw.querySelectorAll(".csEye").forEach(b => { const k = b.dataset.eye; csHidApply(serOf(k), k);
       b.onclick = e => { e.stopPropagation(); csHidToggle(k); csHidApply(serOf(k), k); b.closest(".csChip").classList.toggle("hid", !!CS_HID[k]); b.innerHTML = CS_HID[k] ? CS_ICO.off : CS_ICO.eye; b.title = CS_HID[k] ? "Show" : "Hide"; }; });
     const col = cw.querySelector(".csCol"); if (col) col.onclick = e => { e.stopPropagation(); const w = $("csWrap"), off = !w.classList.contains("csNoLab"); w.classList.toggle("csNoLab", off); try { localStorage.setItem("cs_nolab", off ? "1" : "0"); } catch (er) {} csRedraw(); };
-    M.el.appendChild(cw); }
+    lgd.appendChild(cw); if (lgd.__rs) lgd.appendChild(lgd.__rs);
+    /* the values of candle i behind every name, each in the colour of its line */
+    CS.legV = i => { if (!cw.isConnected) return; const f = (v, c, n) => typeof v === "number" && isFinite(v) ? `<b style="color:${c}">${n ? csNum(v) : csP(v)}</b>` : ""; chips.forEach(([k, , sks]) => { const el = cw.querySelector(`.csChip[data-k="${k}"] .csV`); if (!el || k === "yhi") return;
+      el.innerHTML = k === "vol" ? f(V[i], C[i] >= O[i] ? "#26a69a" : "#ef5350", 1) + (M.volMa ? f(M.volMa[i], csSt("volMa")[0], 1) : "") : k === "st" ? f(M.st[0][i], csSt(M.st[1][i] !== null ? "stU" : "stD")[0]) : serOf(k).filter(s => s.__a).map(s => f(s.__a[i], csSt(s.__sk)[0])).join(""); }); }; }
   const lv = CS.lv || [];
   [["Entry", "#e5e9f2"], ["SL", "#ef4444"], ["T1", "#10b981"], ["T2", "#34d399"]].forEach(([t, col], i) => { if (typeof lv[i] === "number" && isFinite(lv[i])) cs.createPriceLine({ price: lv[i], color: col, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: t }); });
 
@@ -418,10 +459,10 @@ function csDraw(d, keepRange) {
   panes.forEach((p, j) => {
     const P = mk(p, ph, j === panes.length - 1), ch = P.chart;
     const lvl = (s, vals) => vals.forEach(v => s.createPriceLine({ price: v, color: "#334155", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" }));
-    { const g = document.createElement("button"); g.type = "button"; g.className = "csGear csPg"; g.dataset.cfg = p; g.title = "Settings"; g.textContent = "⚙️"; g.onclick = e => { e.stopPropagation(); csCfg(p); }; P.el.appendChild(g); P.lab.classList.add("csLabP");
+    { const g = document.createElement("button"); g.type = "button"; g.className = "csGear csPg"; g.dataset.cfg = p; g.title = "Settings"; g.innerHTML = csSvg(CS_IC.gear); g.onclick = e => { e.stopPropagation(); csCfg(p); }; const lw = document.createElement("div"); lw.className = "csLwP"; P.el.appendChild(lw); lw.appendChild(P.lab); P.lab.classList.add("csLabP");
       const ey = document.createElement("button"); ey.type = "button"; ey.className = "csEye csEyeP" + (CS_HID[p] ? " hid" : ""); ey.title = CS_HID[p] ? "Show" : "Hide"; ey.innerHTML = CS_HID[p] ? CS_ICO.off : CS_ICO.eye;
-      ey.onclick = e => { e.stopPropagation(); csHidToggle(p); csHidApply(P.sers, p); ey.classList.toggle("hid", !!CS_HID[p]); ey.innerHTML = CS_HID[p] ? CS_ICO.off : CS_ICO.eye; ey.title = CS_HID[p] ? "Show" : "Hide"; }; P.el.appendChild(ey); }
-    if (p === "rsi") { const r = csRsi(C, I.rsiP); P.s0 = lineV(ch, r, "rsi"); P.vals = r; csRsiLim(P.s0, I); P.lab.textContent = `RSI ${I.rsiP}`; P.get = i => csP(r[i]); }
+      ey.onclick = e => { e.stopPropagation(); csHidToggle(p); csHidApply(P.sers, p); ey.classList.toggle("hid", !!CS_HID[p]); ey.innerHTML = CS_HID[p] ? CS_ICO.off : CS_ICO.eye; ey.title = CS_HID[p] ? "Show" : "Hide"; }; lw.appendChild(ey); lw.appendChild(g); }
+    if (p === "rsi") { const r = csRsi(C, I.rsiP); P.s0 = lineV(ch, r, "rsi"); P.vals = r; csRsiLim(P.s0, I); P.lab.textContent = `RSI ${I.rsiP}`; P.get = i => typeof r[i] === "number" ? r[i].toFixed(2) : "—"; }
     if (p === "macd") { const f = csEmaA(C, I.macdF), s = csEmaA(C, I.macdS), mc = C.map((x, i) => f[i] === null || s[i] === null ? null : f[i] - s[i]), sg = csEmaA(mc, I.macdG);
       const hs = ch.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false });
       hs.setData(T.map((t, i) => mc[i] !== null && sg[i] !== null ? { time: t, value: mc[i] - sg[i], color: mc[i] - sg[i] >= 0 ? "rgba(16,185,129,.55)" : "rgba(239,68,68,.55)" } : { time: t }));
@@ -482,18 +523,19 @@ function csDraw(d, keepRange) {
     A.chart.subscribeCrosshairMove(prm => {
       const i = prm && prm.logical !== undefined && prm.logical !== null ? Math.round(prm.logical) : N - 1, ok = i >= 0 && i < N, j = ok ? i : N - 1;
       CS.hov = !!(prm && prm.time !== undefined); csLeg(j, T, O, H, L, C, V);
-      CS.charts.forEach(B => { if (B.get) B.lab.textContent = B.base + "  " + B.get(j); });
+      CS.charts.forEach(B => { if (B.get) csPl(B, j); });
       if (CS.sync) return; CS.sync = true;
       CS.charts.forEach(B => { if (B === A || !B.s0 || !B.chart.setCrosshairPosition) return; try { if (prm && prm.time !== undefined) B.chart.setCrosshairPosition(B.vals && typeof B.vals[j] === "number" ? B.vals[j] : 0, prm.time, B.s0); else B.chart.clearCrosshairPosition(); } catch (e) {} });
       CS.sync = false;
     });
   });
   csFit();
-  if (keepRange) M.chart.timeScale().setVisibleLogicalRange(keepRange);
-  else { M.chart.timeScale().fitContent(); if (N > 160) M.chart.timeScale().setVisibleLogicalRange({ from: N - 160, to: N + 3 }); }
+  if (CS.rg) { const a = csRgFrom(CS.rg, T); CS.rg = ""; M.chart.timeScale().setVisibleLogicalRange({ from: a - 0.5, to: N + 2 }); }
+  else if (keepRange) M.chart.timeScale().setVisibleLogicalRange(keepRange);
+  else { M.chart.timeScale().fitContent(); const nb = box.clientWidth < 600 ? 75 : 160; if (N > nb) M.chart.timeScale().setVisibleLogicalRange({ from: N - nb, to: N + 3 }); }      /* a phone shows fewer, wider candles */
   if (typeof csDwAttach === "function") { csDwAttach({ M, s: cs, T, O, H, L, C, V }); csRsBadge(); }
   csLeg(N - 1, T, O, H, L, C, V);
-  CS.charts.forEach(B => { if (B.get) B.lab.textContent = B.base + "  " + B.get(N - 1); });
+  CS.charts.forEach(B => { if (B.get) csPl(B, N - 1); });
   const tfn = (CS_TF.find(x => x[0] === d.tf) || [0, d.tf])[1];
   $("csFoot").textContent = `${d.name ? d.name + " · " : ""}${tfn} · ${N} candles${legend.length ? " · " + legend.join(", ") : ""}${lv.length ? " · Entry / SL / T1 / T2 from the signal" : ""}${I.vwap && !intra ? " · VWAP shows on intraday timeframes only" : ""}${yNote} · data: Dhan, recorded on this phone`; if (typeof csLiveMark === "function") csLiveMark();
 }
@@ -526,8 +568,8 @@ function csWlDraw() {
     `<button type="button" id="csWlRen" title="Rename this list">✏️</button><button type="button" id="csWlDel" title="Delete this list">🗑</button></div>` +
     `<div class="csWlAdd"><input id="csWlIn" placeholder="${W.m === "us" ? "e.g. AAPL" : "e.g. RELIANCE"}" maxlength="20" autocapitalize="characters"><button type="button" id="csWlGo" title="Add">➕</button></div>` +
     (canAdd ? `<button type="button" id="csWlCur" class="csWlCur">➕ ${lgEsc(cur)}</button>` : "") +
-    `<div class="csWlL">${W.list.length ? W.list.map(s => { const q = W.q[s] || {}, up = typeof q.ch === "number" ? q.ch >= 0 : null;
-      return `<div class="csWlR ${s === cur ? "on" : ""}" data-s="${lgEsc(s)}"><span class="csWlN">${lgEsc(s)}</span><span class="csWlP ${up === null ? "" : up ? "up" : "dn"}" title="${typeof q.p === "number" ? "Price " + q.p.toFixed(2) : ""}">${typeof q.ch === "number" ? (q.ch > 0 ? "+" : "") + q.ch.toFixed(2) + "%" : q.err ? "NOT FOUND" : "…"}</span><button type="button" class="csWlD" data-s="${lgEsc(s)}" title="Remove">🗑</button></div>`; }).join("")
+    `<div class="csWlK"><span>Symbol</span><span>Last</span><span>Chg%</span></div><div class="csWlL">${W.list.length ? W.list.map(s => { const q = W.q[s] || {}, up = typeof q.ch === "number" ? q.ch >= 0 : null;
+      return `<div class="csWlR ${s === cur ? "on" : ""}" data-s="${lgEsc(s)}"><span class="csWlN">${lgEsc(s)}</span><span class="csWlL1">${typeof q.p === "number" ? q.p.toFixed(2) : ""}</span><span class="csWlP ${up === null ? "" : up ? "up" : "dn"}" title="${typeof q.p === "number" ? "Price " + q.p.toFixed(2) : ""}">${typeof q.ch === "number" ? (q.ch > 0 ? "+" : "") + q.ch.toFixed(2) + "%" : q.err ? "NOT FOUND" : "…"}</span><button type="button" class="csWlD" data-s="${lgEsc(s)}" title="Remove">🗑</button></div>`; }).join("")
       : `<div class="src" style="padding:8px">No stocks yet — type a name above and tap ➕</div>`}</div>`;
   const add = s => { s = String(s || "").trim().toUpperCase().replace(/\.NS$/, ""); if (!/^[A-Z0-9&.\-]{1,20}$/.test(s)) { $("csWlIn").value = ""; $("csWlIn").placeholder = "letters / numbers only"; return; }
     if (W.list.includes(s)) return; W.list.push(s); csWlSave(); csWlDraw(); csWlPrices(); };
@@ -566,9 +608,10 @@ function csWlPrices() {
 }
 function csLeg(i, T, O, H, L, C, V) {
   const M = CS.charts[0]; if (!M) return;
-  const ch = i > 0 ? (C[i] - C[i - 1]) / C[i - 1] * 100 : null, col = C[i] >= O[i] ? "#10b981" : "#ef4444";
-  M.lab.innerHTML = `O <b style="color:${col}">${csP(O[i])}</b> H <b style="color:${col}">${csP(H[i])}</b> L <b style="color:${col}">${csP(L[i])}</b> C <b style="color:${col}">${csP(C[i])}</b>` +
-    (ch === null ? "" : ` <b style="color:${ch >= 0 ? "#10b981" : "#ef4444"}">${ch >= 0 ? "+" : ""}${ch.toFixed(2)}%</b>`) + (V[i] ? ` · Vol ${csNum(V[i])}` : "");
+  const ch = i > 0 ? (C[i] - C[i - 1]) / C[i - 1] * 100 : null, col = C[i] >= O[i] ? "#26a69a" : "#ef5350";
+  if (CS.legV) CS.legV(i); const nm = String(CS.sym || "").replace(/^@/, ""), tn = (CS_TF.find(x => x[0] === CS.tf) || [0, CS.tf])[1];
+  M.lab.innerHTML = `<span class="csNm">${lgEsc(nm)} · ${tn}${CS.sym && CS.sym.charAt(0) === "@" ? "" : CS.m === "in" ? " · NSE" : " · US"}</span>O <b style="color:${col}">${csP(O[i])}</b> H <b style="color:${col}">${csP(H[i])}</b> L <b style="color:${col}">${csP(L[i])}</b> C <b style="color:${col}">${csP(C[i])}</b>` +
+    (ch === null ? "" : ` <b style="color:${ch >= 0 ? "#26a69a" : "#ef5350"}">${ch >= 0 ? "+" : ""}${ch.toFixed(2)}%</b>`) + (V[i] && !(CS.charts[0].volMa || document.querySelector('.csChip[data-k="vol"]')) ? ` · Vol ${csNum(V[i])}` : "");
 }
 
 (function csInit() {
@@ -619,7 +662,57 @@ function csLeg(i, T, O, H, L, C, V) {
     "#csInd{display:none;position:absolute;right:0;top:0;bottom:0;width:min(330px,100%);overflow:auto;z-index:5;background:#0f172a;border:1px solid #334155;border-radius:10px;padding:8px 10px;box-sizing:border-box;font-size:13px}" +
     ".csIh{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}.csIh button{background:transparent;border:1px solid #334155;color:#e5e9f2;border-radius:6px;padding:2px 8px;cursor:pointer}" +
     ".csIg{margin:8px 0 2px;color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:.04em}.csIr{display:flex;align-items:center;gap:6px;padding:3px 0;cursor:pointer}.csIr span{flex:1}" +
-    ".csIn{width:48px;background:#0b1220;border:1px solid #334155;color:#e5e9f2;border-radius:5px;padding:2px 4px;font-size:12px}#csMsg{margin-top:4px}#csFoot{margin-top:4px;font-size:11px}";
+    ".csIn{width:48px;background:#0b1220;border:1px solid #334155;color:#e5e9f2;border-radius:5px;padding:2px 4px;font-size:12px}#csMsg{margin-top:4px}#csFoot{margin-top:4px;font-size:11px}" + `
+/* ==== 26-Dec-2026 (user): the usual layout of a trading chart - one flat bar on top, the drawing tools as a column on the left, the indicators as a list with
+   their values over the candles, the watchlist and a narrow button column on the right, the periods in a bar below. Same indicators and tools as before. ==== */
+#csOv{padding:0;background:#0f1219}
+#csOv.csTab{height:max(420px,calc(100vh - 14px));background:#0f1219;border:1px solid #262b38;box-sizing:border-box}
+#csOv.csTab.csFull{position:fixed;inset:0;z-index:2147483000;height:auto;border:0}
+#csCard,#csOv.csTab #csCard{position:relative;width:100%;height:100%;max-width:none;background:#0f1219;border:0;border-radius:0;box-shadow:none;padding:0}
+#csHead{height:39px;flex:0 0 39px;gap:0;padding:0 4px;border-bottom:1px solid #262b38;box-sizing:border-box;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;flex-wrap:nowrap}#csHead::-webkit-scrollbar{display:none}
+#csHead>*{flex:0 0 auto}#csHead #csTitle{flex:0 0 auto;font-size:14px;gap:7px;padding:0 10px 0 6px;height:30px;border-radius:5px;cursor:pointer;overflow:visible;max-width:none}#csTitle:hover{background:#1c212d}#csTitle .src{font-size:11px;margin:0}
+#csHead .csSp{flex:1 1 auto;min-width:6px}#csHead .csVl{width:1px;height:20px;background:#262b38;margin:0 5px}
+#csHead button,.csRail button,#csBot button{background:transparent!important;border:0!important;border-radius:5px;color:#c9cfdb;height:30px;min-width:30px;padding:0 8px!important;font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;line-height:1;white-space:nowrap}
+#csHead button:hover,.csRail button:hover,#csBot button:hover{background:#1c212d!important}#csHead button.on,.csRail button.on,#csBot button.on{color:#5b8cff!important}
+#csHead svg,.csRail svg{width:20px;height:20px;display:block}#csFx{color:#c9cfdb!important}#csTfW{position:static;display:inline-flex}
+#csTfQ{display:inline-flex}#csTfB{padding:0 6px!important}
+#csTfs{left:0;right:auto;top:40px;border-radius:6px;background:#171b26;border-color:#2d3343;z-index:30}
+#csSy{display:none;position:absolute;left:6px;top:41px;z-index:31;background:#171b26;border:1px solid #2d3343;border-radius:6px;padding:8px;gap:6px;box-shadow:0 12px 30px rgba(0,0,0,.55)}#csSy input{width:170px;background:#0f1219;border:1px solid #2d3343;border-radius:5px;color:#e5e9f2;padding:6px 8px;font-size:14px;text-transform:uppercase}#csSy button{background:#2f5fe0;border:0;border-radius:5px;color:#fff;padding:0 12px;cursor:pointer}
+#csMsg{margin:0;padding:0 10px;line-height:20px}#csMsg:empty{display:none}
+#csWrap{margin:0;min-height:0}#csBox{gap:0}
+#csTool{flex:0 0 auto;display:flex;min-height:0}
+#csTool .csDt{position:static;transform:none;width:44px;height:100%;box-sizing:border-box;overflow-y:auto;scrollbar-width:none;background:transparent;border:0;border-right:1px solid #262b38;border-radius:0;padding:5px 4px;gap:1px}#csTool .csDt::-webkit-scrollbar{display:none}
+#csTool .csDt button{flex:0 0 30px;width:35px;height:30px;border-radius:5px;color:#c9cfdb;display:flex;align-items:center;justify-content:center;position:relative}#csTool .csDt button:hover{background:#1c212d}#csTool .csDt button.on{background:#22335f;color:#7ea6ff}#csTool .csDt svg{width:21px;height:21px}#csTool .csDt i{flex:0 0 1px;background:#262b38;margin:4px 6px}
+.csDm{left:4px;border-radius:6px;background:#171b26;border-color:#2d3343}
+.csPane{background-color:#0f1219;background-image:none}.csPane+.csPane{border-top:1px solid #2d3343}
+#csOv.csPaper .csPane{background-color:#0b1220;background-image:linear-gradient(rgba(56,189,248,.17) 1px,transparent 1px),linear-gradient(90deg,rgba(56,189,248,.17) 1px,transparent 1px),linear-gradient(rgba(56,189,248,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(56,189,248,.07) 1px,transparent 1px)}
+.csLgd{position:absolute;left:9px;top:6px;z-index:4;display:flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:calc(100% - 92px);pointer-events:none}.csLgd>.csLab,.csLwP>.csLab{position:static;max-width:100%;text-shadow:none;font-size:12px;line-height:18px;color:#c9cfdb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.csLab b{font-weight:500}.csLab .csNm{font-size:14px;font-weight:600;color:#e5e9f2;margin-right:8px}
+.csLgd .csChips{position:static;flex-direction:column;flex-wrap:nowrap;align-items:flex-start;gap:0;max-width:100%}
+.csLgd .csChip{pointer-events:auto;background:transparent;border:1px solid transparent;border-radius:4px;padding:0 3px;margin-left:-4px;height:20px;font-size:12px;color:#c9cfdb;max-width:100%;overflow:hidden}.csLgd .csChip:hover{background:rgba(23,27,38,.92);border-color:#2d3343}.csLgd .csChip>i{display:none}.csV{margin-left:3px;font-variant-numeric:tabular-nums}.csV b{font-weight:400;margin-right:6px}
+.csGear svg{width:14px;height:14px;display:block}.csLgd .csEye,.csLgd .csGear,.csLwP .csEye,.csLwP .csGear{opacity:0;pointer-events:auto;line-height:0}.csLgd .csChip:hover button,.csLwP:hover button,.csChip.hid .csEye,.csEyeP.hid{opacity:1}@media(hover:none){.csLgd .csEye,.csLgd .csGear,.csLwP .csEye,.csLwP .csGear{opacity:.6}}
+.csLgd .csCol{pointer-events:auto;background:transparent;border:1px solid #2d3343;border-radius:4px;padding:1px 5px;margin-top:3px}.csLgd .csCol svg{transform:rotate(90deg)}#csWrap.csNoLab .csLgd .csCol svg{transform:rotate(-90deg)}
+.csLwP{position:absolute;left:9px;top:3px;z-index:4;display:flex;align-items:center;gap:4px;max-width:calc(100% - 92px)}.csLwP .csGear,.csLwP .csEye{position:static}#csWrap.csNoLab .csLwP{display:none}
+.csLgd .csRsBig{position:static;font-size:12px;font-weight:600;padding:1px 7px;border-radius:4px;margin-top:2px}
+.csDs,.csDh,.csDf,.csDtr{border-radius:6px;background:#171b26;border-color:#2d3343}
+#csWl{width:236px;flex:0 0 236px;margin:0;border:0;border-left:1px solid #262b38;border-radius:0;background:#0f1219}.csWlH{background:#0f1219;border-color:#262b38;height:38px;box-sizing:border-box}.csWlR{border-top:0;padding:6px 8px;font-size:12.5px}.csWlR:hover{background:#1c212d}.csWlR.on{background:#1b2744}.csWlN{font-weight:500}
+.csWlK{display:flex;gap:6px;padding:4px 30px 4px 8px;color:#8b93a5;font-size:11px;border-bottom:1px solid #262b38}.csWlK span:first-child{flex:1}.csWlK span+span,.csWlL1,.csWlP{width:62px;text-align:right;flex:0 0 62px;font-variant-numeric:tabular-nums}
+.csRail{flex:0 0 auto;display:none;flex-direction:column;gap:2px;align-items:center;width:42px;border-left:1px solid #262b38;padding:5px 0;box-sizing:border-box}
+#csBot{flex:0 0 32px;height:32px;display:flex;align-items:center;gap:0;padding:0 6px;border-top:1px solid #262b38;box-sizing:border-box;overflow:hidden}#csBot button{height:26px;min-width:0;padding:0 7px!important;font-size:12.5px}#csRg{display:inline-flex;flex:0 0 auto}
+#csBot #csFoot{flex:1 1 0;min-width:0;margin:0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;font-size:11px;color:#8b93a5}#csClk{font-size:12px;color:#c9cfdb;white-space:nowrap;margin:0 6px;font-variant-numeric:tabular-nums}
+#csInd,#csCfg{border-radius:0;border:0;border-left:1px solid #2d3343;background:#171b26}.csCfgF{background:#171b26}
+#csFs{display:none!important}#csOv.csTab #csFs{display:inline-flex!important}
+#csOv.csPlain .csPane{background-color:#000;background-image:none}#csOv.csPlain:not(.csDay) #csCard{background:#000}
+@media(min-width:900px){.csRail{display:flex}}
+@media(max-width:899px){#csWl{width:min(260px,88%);background:#0f1219}}
+@media(max-width:600px){#csHead #csTitle{flex:0 0 auto}#csTfQ,#csClk{display:none}#csTool .csDt{width:40px;padding:4px 2px}.csLab .csNm{display:block;margin:0;font-size:13px}.csLgd>.csLab{white-space:normal}#csBot #csFoot{text-align:left}#csHead button{padding:0 7px!important}#csBot{height:auto;flex:0 0 auto;flex-wrap:wrap;padding:2px 4px}#csBot #csFoot{order:-1;flex:1 1 100%;margin:0 4px;line-height:15px;font-size:10.5px}#csLg{margin-left:auto}#csBot button{padding:0 6px!important}}
+#csOv.csTab:not(.csFull) #csBot{padding-right:72px}
+#csOv.csDay,#csOv.csDay #csCard,#csOv.csDay.csTab{background:#fff;border-color:#dfe3ea}#csOv.csDay .csPane{background-color:#fff;background-image:none}#csOv.csDay .csPane+.csPane{border-color:#dfe3ea}
+#csOv.csDay.csPaper .csPane{background-color:#fffef8;background-image:linear-gradient(rgba(2,132,199,.30) 1px,transparent 1px),linear-gradient(90deg,rgba(2,132,199,.30) 1px,transparent 1px),linear-gradient(rgba(2,132,199,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(2,132,199,.12) 1px,transparent 1px)}
+#csOv.csDay #csHead,#csOv.csDay #csBot,#csOv.csDay #csWl,#csOv.csDay .csRail,#csOv.csDay #csTool .csDt,#csOv.csDay .csWlK,#csOv.csDay .csWlH{border-color:#dfe3ea}#csOv.csDay #csHead .csVl,#csOv.csDay #csTool .csDt i{background:#dfe3ea}
+#csOv.csDay #csHead button,#csOv.csDay .csRail button,#csOv.csDay #csBot button,#csOv.csDay #csTool .csDt button,#csOv.csDay #csClk,#csOv.csDay #csFx{color:#1b2130!important}#csOv.csDay #csHead button:hover,#csOv.csDay .csRail button:hover,#csOv.csDay #csBot button:hover,#csOv.csDay #csTitle:hover,#csOv.csDay #csTool .csDt button:hover{background:#eef1f6!important}#csOv.csDay #csHead button.on,#csOv.csDay .csRail button.on,#csOv.csDay #csBot button.on{color:#2f5fe0!important}#csOv.csDay #csTool .csDt{background:transparent}#csOv.csDay #csTool .csDt button.on{background:#dfe8ff!important;color:#2f5fe0!important}
+#csOv.csDay .csLab,#csOv.csDay .csLgd .csChip,#csOv.csDay .csLab .csNm{color:#1b2130;text-shadow:none}#csOv.csDay .csLgd .csChip{background:transparent;border-color:transparent}#csOv.csDay .csLgd .csChip:hover{background:#fff;border-color:#dfe3ea}#csOv.csDay #csSy{background:#fff;border-color:#cbd5e1}#csOv.csDay #csSy input{background:#fff;color:#1b2130;border-color:#cbd5e1}
+`;
   document.head.appendChild(css);
   document.addEventListener("click", e => {
     const el = e.target && e.target.closest ? e.target.closest(".csn") : null;
@@ -682,7 +775,7 @@ const CS_FIB = [[0, "#94a3b8"], [0.236, "#ef4444"], [0.382, "#f59e0b"], [0.5, "#
 const CS_FIBX = [[0, "#94a3b8"], [0.382, "#ef4444"], [0.618, "#f59e0b"], [1, "#10b981"], [1.272, "#38bdf8"], [1.618, "#a78bfa"], [2.618, "#f472b6"]];
 const CS_TXT = { text: 1, atext: 1, note: 1, pin: 1, callout: 1, comment: 1, signpost: 1 };
 CS.dw = { key: "", list: [], tool: "cur", tmp: null, sel: -1, mag: 1, ro: false, saveT: 0, ctx: null, raf: 0, on: false, stay: 0, lockAll: 0, hideAll: 0, last: {}, emo: "\u{1f600}", menu: "", tree: 0 };
-try { const W = CS.dw; W.on = localStorage.getItem("csDwOn2") === "1"; const mg = localStorage.getItem("csDwMag2"); W.mag = mg === "0" ? 0 : mg === "2" ? 2 : 1;
+try { const W = CS.dw; { const v = localStorage.getItem("csDwOn2"); W.on = v === null ? window.innerWidth > 600 : v === "1"; } const mg = localStorage.getItem("csDwMag2"); W.mag = mg === "0" ? 0 : mg === "2" ? 2 : 1;
   W.stay = localStorage.getItem("csDwStay") === "1" ? 1 : 0; W.last = JSON.parse(localStorage.getItem("csDwLast") || "{}") || {}; W.emo = localStorage.getItem("csDwEmo") || W.emo; W.newF = localStorage.getItem("csDwNewF") === "1" ? 1 : 0; } catch (e) {}
 { const W = CS.dw; W.fav = []; W.favX = 0.5; W.favY = 1; try { const v = JSON.parse(localStorage.getItem("csDwFav1") || "null"); if (v && Array.isArray(v.t)) { W.fav = v.t.filter(k => CS_TL[k] && k !== "cur" && k !== "emoji").slice(0, 12); if (v.x >= 0 && v.x <= 1) W.favX = v.x; if (v.y >= 0 && v.y <= 1) W.favY = v.y; } } catch (e) {} }
 (function () {
@@ -756,6 +849,7 @@ function csDwAttach(o) {
   /* tool strip (left), its group menu, the hint for multi-point tools, the bar for a selected drawing, the object tree */
   const mkd = cl => { const d = document.createElement("div"); d.className = cl; el.appendChild(d); return d; };
   c.bar = mkd("csDt"); c.menu = mkd("csDm"); c.menu.style.display = "none"; c.hint = mkd("csDh"); c.sb = mkd("csDs"); c.tr = mkd("csDtr"); c.tr.style.display = "none"; c.fav = mkd("csDf"); c.fav.style.display = "none";
+  { const tl = $("csTool"); if (tl) { const y = tl.firstChild ? tl.firstChild.scrollTop : 0; tl.innerHTML = ""; tl.appendChild(c.bar); c.barY = y; } }      /* the column on the left, beside the candles */
   [c.bar, c.menu, c.hint, c.sb, c.tr, c.fav].forEach(x => ["pointerdown", "wheel"].forEach(ev => x.addEventListener(ev, e => e.stopPropagation())));
   const rs = () => csDwSched();
   o.M.chart.timeScale().subscribeVisibleLogicalRangeChange(rs);
@@ -844,24 +938,24 @@ function csDwText(i) {
 }
 function csDwBar() {
   const W = CS.dw, c = W.ctx; if (!c) return;
-  c.bar.style.display = W.on ? "flex" : "none";
+  c.bar.style.display = W.on ? "flex" : "none"; const by = c.barY || c.bar.scrollTop; c.barY = 0; { const tl = $("csTool"), w = W.on ? (window.innerWidth <= 600 ? 40 : 44) + "px" : "0px"; if (tl && tl.style.width !== w && !(w === "0px" && tl.style.width === "0")) { tl.style.width = w; csFit(); } }
   const grpOf = k => CS_TG.find(g => g[2].includes(k) || g[0] === k);
   const btn = (attr, ic, tt, cls) => `<button type="button" ${attr} class="${cls || ""}" title="${lgEsc(tt)}">${ic}</button>`;
   c.bar.innerHTML = CS_TG.map(([g0, gn, list]) => {
     const pick = W.last[g0] && (list.includes(W.last[g0]) || g0 === "emoji") ? W.last[g0] : g0, act = grpOf(W.tool) && grpOf(W.tool)[0] === g0;
-    const ic = g0 === "emoji" ? W.emo : CS_TL[pick][0];
-    return btn(`data-g="${g0}"`, ic, gn + ": " + (g0 === "emoji" ? "icons" : CS_TL[pick][1]), (act ? "on " : "") + (list.length || g0 === "emoji" ? "grp" : "") + (ic.length > 1 && !/\p{Extended_Pictographic}/u.test(ic) ? " sm" : ""));
+    const ic = csSvg(CS_IC[g0]);
+    return btn(`data-g="${g0}"`, ic, gn + ": " + (g0 === "emoji" ? "icons" : CS_TL[pick][1]), (act ? "on " : "") + (list.length || g0 === "emoji" ? "grp" : ""));
   }).join("") + `<i></i>` +
-    btn('data-t="measure"', "\u{1f4cf}", "Measure: % change, price and bars between 2 taps", W.tool === "measure" ? "on" : "") +
-    btn('data-t="zoom"', "\u{1f50d}", "Zoom in: tap the start and the end", W.tool === "zoom" ? "on" : "") +
-    btn('data-a="zoomout"', "\u2922", "Zoom out: show all candles") + `<i></i>` +
-    btn('data-a="mag"', W.mag === 2 ? "\u{1f9f2}\u00b2" : "\u{1f9f2}", W.mag === 2 ? "Strong magnet: always snap to open / high / low / close" : W.mag ? "Weak magnet: snap when near open / high / low / close (tap: strong)" : "Magnet off (tap: weak magnet)", (W.mag ? "on" : "") + (W.mag === 2 ? " sm" : "")) +
-    btn('data-a="stay"', "\u{1f501}", W.stay ? "Stay in drawing mode: ON (the tool stays on after a drawing)" : "Stay in drawing mode: OFF", W.stay ? "on" : "") +
-    btn('data-a="lock"', W.lockAll ? "\u{1f512}" : "\u{1f513}", W.lockAll ? "All drawings locked (tap to unlock)" : "Lock all drawings", W.lockAll ? "on" : "") +
-    btn('data-a="hide"', W.hideAll ? "\u{1f648}" : "\u{1f441}", W.hideAll ? "All drawings hidden (tap to show)" : "Hide all drawings", W.hideAll ? "on" : "") +
-    btn('data-a="tree"', "\u{1f5c2}", "Object tree: every drawing on this chart", W.tree ? "on" : "") +
-    btn('data-a="newf"', "\u{1f5d3}", W.newF ? "New drawings: only on the candle period they are drawn on (tap: all periods)" : "New drawings: on all candle periods (tap: only this period)", W.newF ? "on" : "") + `<i></i>` +
-    btn('data-a="undo"', "\u21b6", "Undo the last drawing") + btn('data-a="clr"', "\u{1f5d1}", "Remove all drawings on this chart");
+    btn('data-t="measure"', csSvg(CS_IC.measure), "Measure: % change, price and bars between 2 taps", W.tool === "measure" ? "on" : "") +
+    btn('data-t="zoom"', csSvg(CS_IC.zoom), "Zoom in: tap the start and the end", W.tool === "zoom" ? "on" : "") +
+    btn('data-a="zoomout"', csSvg(CS_IC.zoomout), "Zoom out: show all candles") + `<i></i>` +
+    btn('data-a="mag"', csSvg(W.mag === 2 ? CS_IC.mag2 : CS_IC.mag), W.mag === 2 ? "Strong magnet: always snap to open / high / low / close" : W.mag ? "Weak magnet: snap when near open / high / low / close (tap: strong)" : "Magnet off (tap: weak magnet)", (W.mag ? "on" : "") + (W.mag === 2 ? " sm" : "")) +
+    btn('data-a="stay"', csSvg(CS_IC.stay), W.stay ? "Stay in drawing mode: ON (the tool stays on after a drawing)" : "Stay in drawing mode: OFF", W.stay ? "on" : "") +
+    btn('data-a="lock"', csSvg(W.lockAll ? CS_IC.lock : CS_IC.unlock), W.lockAll ? "All drawings locked (tap to unlock)" : "Lock all drawings", W.lockAll ? "on" : "") +
+    btn('data-a="hide"', W.hideAll ? CS_ICO.off : CS_ICO.eye, W.hideAll ? "All drawings hidden (tap to show)" : "Hide all drawings", W.hideAll ? "on" : "") +
+    btn('data-a="tree"', csSvg(CS_IC.tree), "Object tree: every drawing on this chart", W.tree ? "on" : "") +
+    btn('data-a="newf"', csSvg(CS_IC.newf), W.newF ? "New drawings: only on the candle period they are drawn on (tap: all periods)" : "New drawings: on all candle periods (tap: only this period)", W.newF ? "on" : "") + `<i></i>` +
+    btn('data-a="undo"', csSvg(CS_IC.undo), "Undo the last drawing") + btn('data-a="clr"', csSvg(CS_IC.clr), "Remove all drawings on this chart");
   c.bar.querySelectorAll("button").forEach(b => b.onclick = e => {
     e.stopPropagation();
     const g = b.dataset.g;
@@ -880,7 +974,8 @@ function csDwBar() {
       else if (a === "clr") { if (W.list.length && confirm("Delete all " + W.list.length + " drawing(s) on this chart?")) { W.list = []; W.sel = -1; csDwSave(); } } }
     csDwHint(); csDwBar(); csDwRender();
   });
-  /* the open group's menu (TradingView's flyout) */
+  c.bar.scrollTop = by;
+  /* the open group's menu (opens beside the column) */
   const m = c.menu, G = CS_TG.find(x => x[0] === W.menu);
   if (W.on && G) {
     m.style.display = "block";
@@ -1229,7 +1324,7 @@ function csLiveMark() {
   if (!csMktOpen(CS.m)) return;
   const s = document.createElement("span"); s.className = "csLive"; const at = CS.liveAt ? new Date(CS.liveAt) : null;
   s.innerHTML = ` · <b style="color:#22c55e">\u25cf Live</b> (every second${at ? ", updated " + String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0") + ":" + String(at.getSeconds()).padStart(2, "0") : ""})`;
-  f.appendChild(s);
+  s.innerHTML = s.innerHTML.replace(/^ · /, "") + " · "; f.insertBefore(s, f.firstChild); f.title = f.textContent;
 }
 function csLiveTick() {
   const ov = $("csOv"); if (!ov || ov.style.display === "none" || !CS.d || CS.d.err || document.hidden || CS.liveBusy) return;
@@ -1282,7 +1377,7 @@ function csFeedRe() {      /* draw everything again from the candles at hand, lo
 }
 function csFeedPrice(k) {
   CF.last[k.s] = k; const W = CS.wl; if (W && W.q) { const m = W.m; W.list.forEach(s => { if (csFeedY(s, m) !== k.s) return; const q = W.q[s] = Object.assign({}, W.q[s], { p: k.p }, k.ch === null ? {} : { ch: k.ch }); delete q.err;
-    document.querySelectorAll("#csWl .csWlR").forEach(e => { if (e.dataset.s !== s) return; const x = e.querySelector(".csWlP"); if (!x || typeof q.ch !== "number") return; x.className = "csWlP " + (q.ch >= 0 ? "up" : "dn"); x.title = "Price " + q.p.toFixed(2); x.textContent = (q.ch > 0 ? "+" : "") + q.ch.toFixed(2) + "%"; }); }); }
+    document.querySelectorAll("#csWl .csWlR").forEach(e => { if (e.dataset.s !== s) return; const x = e.querySelector(".csWlP"), y = e.querySelector(".csWlL1"); if (y) y.textContent = q.p.toFixed(2); if (!x || typeof q.ch !== "number") return; x.className = "csWlP " + (q.ch >= 0 ? "up" : "dn"); x.title = "Price " + q.p.toFixed(2); x.textContent = (q.ch > 0 ? "+" : "") + q.ch.toFixed(2) + "%"; }); }); }
   const d = CS.d; if (!d || d.err || d.ysym !== k.s || !csMktOpen(CS.m)) return; CS.liveAt = Date.now(); const n0 = d.t.length, r = csFeedPut(d, k, CS.m); if (!r) return; if (!d.live) d.live = n0; const c = CS.charts[0]; if (!c || !c.s0 || !c.a) return;
   if (d.t.length !== c.a.n0) { csFeedRe(); return; } const A = c.a, i = A.T.length - 1, n = d.t.length - 1; A.O[i] = d.o[n]; A.H[i] = d.h[n]; A.L[i] = d.l[n]; A.C[i] = d.c[n];
   try { c.s0.update({ time: A.T[i], open: d.o[n], high: d.h[n], low: d.l[n], close: d.c[n] }); if (!CS.hov) csLeg(i, A.T, A.O, A.H, A.L, A.C, A.V); if (CS.dw && typeof csDwSched === "function") csDwSched(); } catch (e) {}

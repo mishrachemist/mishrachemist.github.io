@@ -329,6 +329,8 @@ const NATIVE_MOCK = (today) => {
       s = 36003; R = [[35100, 10, 11, 9, 0, 0], [35999, 12, 13, 8, 0, 0], [36001, 20, 21, 19, 0, 0]]; const B = T.secBars([{ t: t0 + 34200, o: 1, h: 1, l: 1, c: 1 }, { t: t0 + 35100, o: 5, h: 5, l: 5, c: 5 }]).map(b => [b.t - t0, b.o, b.h, b.l, b.c].join()).join(" "); eq("candles", B, "34200,1,1,1,1 35100,10,13,8,12 36000,20,21,19,20"); } finally { window.Date = RD; [A.liveInfo, A.liveSecs] = k0; if (!k0[0]) { delete A.liveInfo; delete A.liveSecs; } if (cm == null) localStorage.removeItem("nxCmp"); else localStorage.setItem("nxCmp", cm); }
     return o.join("; "); });
   if (lsy) fails.push("B: INDEX call on seconds: " + lsy);
+  // 26-Dec-2026: chart window: tools in the column on the left, indicator list with values, periods below
+  for (const f of ["tg-chart.html", "sec-chart.html"]) { const c = fs.readFileSync(f, "utf8"); if (!["id=\"csTool\"", "id=\"csBot\"", "csLgd", "CS.legV = i"].every(x => c.includes(x))) fails.push("B: chart layout: " + f); }
   // 26-Dec-2026: a drawing must be seen also when RSI / MACD is below the price (the width was read as 0)
   for (const f of ["tg-chart.html", "sec-chart.html"]) if (!/PW = csPW\(c\.M\)/.test(fs.readFileSync(f, "utf8"))) fails.push("B: drawings cut away under RSI: " + f);
   { const c = fs.readFileSync("sec-chart.html", "utf8"); if (!/\["1s", "1s"\]/.test(c) || /yahoo|fetch\(|connect-src 'self'/i.test(c.replace(/<!--[\s\S]*?-->/g, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")) && /fetch\(/.test(c)) fails.push("B: seconds chart page"); }
