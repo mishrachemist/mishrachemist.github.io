@@ -151,20 +151,17 @@
   }
 
   // ---------- NSE / Yahoo (phone) ----------
-  async function nseIndex(name) {
-    const j = await M().nse("/api/equity-stockIndices?index=" + encodeURIComponent(name));
-    return ((j && j.data) || []).filter(x => x && x.symbol && x.priority !== 1 && !/\s/.test(x.symbol));
-  }
+  // 27-Dec-2026: NSE switched off /api/equity-stockIndices (404 for every index). The shares of the 19 sector indices now come from
+  // data/ob-sectors.json - NSE's own files, read by GitHub every Monday (tools/ob-sectors.py)
   async function sectorMap() {
-    const day = nowIst().day;
-    try { const c = JSON.parse(localStorage.getItem("obSecMap") || "null"); if (c && c.day === day && c.map && Object.keys(c.map).length) return c.map; } catch (e) {}
-    const map = {}, errs = [];
-    for (const [lbl, ix] of SECTORS) {
-      S.loading = ix; renderProgress();
-      try { (await nseIndex(ix)).forEach(r => { if (!map[r.symbol]) map[r.symbol] = lbl; }); } catch (e) { errs.push(ix); }
-    }
-    if (errs.length) err("sector lists NOT FOUND: " + errs.join(", "));
-    if (Object.keys(map).length) { try { localStorage.setItem("obSecMap", JSON.stringify({ day, map })); } catch (e) {} }
+    let old = {}; try { const c = JSON.parse(localStorage.getItem("obSecMap") || "null"); if (c && c.map) old = c.map; } catch (e) {}
+    S.loading = "NSE sector lists"; renderProgress();
+    let J = null; try { const r = await fetch("data/ob-sectors.json", { cache: "no-cache" }); if (r.ok) J = await r.json(); } catch (e) {}
+    if (!J || !J.m) { if (!Object.keys(old).length) err("sector lists NOT FOUND"); return old; }      // no internet: the last ones kept on the phone
+    const map = {}, miss = [];
+    for (const [lbl, ix] of SECTORS) { const L = J.m[ix]; if (!L || !L.length) { miss.push(ix); continue; } L.forEach(s => { if (!map[s]) map[s] = lbl; }); }
+    if (miss.length) err("sector lists NOT FOUND: " + miss.join(", "));
+    try { localStorage.setItem("obSecMap", JSON.stringify({ day: J.made, map })); } catch (e) {}
     return map;
   }
   const secOf = (sym, row) => S.secMap[sym] || (row && row.meta && row.meta.industry ? String(row.meta.industry).toUpperCase().slice(0, 14) : "OTHERS");
@@ -392,8 +389,7 @@
   const RELAY_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/ob_relay.json:/content";
   async function relayPush() {
     const tok = await M().relayToken();
-    const r = await fetch(RELAY_URL, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify(pack(false)) });
-    if (!r.ok) throw new Error("OneDrive HTTP " + r.status);
+    await M().drivePut(RELAY_URL, tok, JSON.stringify(pack(false)));
   }
   let rq = 0;
   function relayQueue() {

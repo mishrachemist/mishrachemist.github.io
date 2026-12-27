@@ -43,7 +43,7 @@
   }
   const FIT = f => f > 0.8 && f < 1.25;
   // every call of one index: T = start of a 15-minute candle, only the candles finished by then are seen
-  function signals(sym, B, nifty, sess, from, to, h0, h1) {      // h0, h1 = other hours than the live ones (js/fno-late.js)
+  function signals(sym, B, nifty, sess, from, to, h0, h1) {      // h0, h1 = other hours than the live ones, for a study
     h0 = h0 || F.AG.FNO_FROM; h1 = h1 || F.AG.FNO_TO;
     const by = new Map(), nb = new Map(), out = []; B.forEach((b, i) => { const d = day(b.t), r = by.get(d); if (r) r[1] = i; else by.set(d, [i, i]); }); nifty.forEach((b, i) => nb.set(b.t, i)); const n0 = new Map(); nifty.forEach((b, i) => { const d = day(b.t); if (!n0.has(d)) n0.set(d, i); });
     sess.forEach((d, n) => { if (n < 21 || d < from || d > to || !by.has(d)) return; const d0 = sess[n - 21], a0 = (by.get(d0) || [0])[0], [i0, i1] = by.get(d); if (!i0) return; const pc = B[i0 - 1].c; let hi = -Infinity, lo = Infinity;

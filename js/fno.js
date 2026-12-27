@@ -66,6 +66,16 @@
   const relayPack = S => ({ at: S.at, nx: S.nx || null, universe: S.universe, src: S.src || "", total: S.total, err: S.err || "", nifty: S.nifty || null,
     list: S.list.filter(x => x.a && (x.a.go || x.a.signal === "WATCH")).map(x => ({ q: x.q, a: x.a, opt: x.opt || null, pick: x.pick || null, isPick: !!x.isPick, three: x.three || null, isThree: !!x.isThree })),
     idx: (S.idx || []).map(x => ({ q: x.q, a: x.a, opt: x.opt || null, pick: x.pick || null, isPick: !!x.isPick, exp: x.exp || "", err: x.err || "" })) });
+  // 27-Dec-2026: saving to OneDrive waits and tries again (no internet for a moment, OneDrive busy, the app and the background scan saving at the same time = 409)
+  const PUT_WAIT = [2000, 6000, 15000];
+  async function drivePut(url, tok, body) {
+    for (let i = 0; ; i++) {
+      let r = null, e = null; try { r = await fetch(url, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body }); } catch (x) { e = x; }
+      if (r && r.ok) return; const again = !r || [408, 409, 412, 423, 429].includes(r.status) || r.status >= 500;
+      if (!again || i >= PUT_WAIT.length) throw e || new Error("OneDrive HTTP " + r.status);
+      await new Promise(q => setTimeout(q, PUT_WAIT[i]));
+    }
+  }
   async function relayPush() {
     if (!native()) return;
     let P = {}; try { P = JSON.parse(localStorage.getItem(RELAY_KEY) || "{}") || {}; } catch (e) { P = {}; }
@@ -79,8 +89,7 @@
     let holidays = null; try { holidays = await nseHolidays(); } catch (e) {}
     const body = JSON.stringify({ v: 1, t: Date.now(), packs: P, logs: { fno: withAg(logLoad()) }, sum, holidays });
     const tok = await relayToken();
-    const r = await fetch(RELAY_URL, { method: "PUT", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body });
-    if (!r.ok) throw new Error("OneDrive HTTP " + r.status);
+    await drivePut(RELAY_URL, tok, body);
   }
   // 18-Dec-2026: NSE trading holidays (NSE's own list, read on the phone once a week) - sent with the scan file, so the Moltrix
   // Orbit bot skips its daily Fundamentals message on market holidays. null = NOT FOUND (then only weekends are skipped).
@@ -829,7 +838,7 @@
     const pages = {}; [["star3", 4, ONE ? "⭐⭐⭐ Stocks strategy" : "⭐⭐⭐ Calls"], ["star35", 5, hsName(" Calls")], ["nx", 6, "🎯 Nifty strategy"]].filter(x => !ONE || x[0] !== "star35").forEach(([k, i, name]) => { const K = L.filter(LOG_PARTS[i][1]); pages[k] = [name, tile(K), () => (i === 6 ? nxRule() : ONE && i === 4 ? stRule() : "") + proofBox(K, i === 6 ? 5 : i === 5 ? 4 : 3) + (i === 6 || ONE ? "" : part(LOG_PARTS[i])) + (i === 5 ? hsBox(L) : "") + (i > 1 ? netBox(K, today, wk, i === 6) : "") + days(K)]; });
     { const pt = !rm && window.mzPaper && mzPaper.tile(); if (pt) { pages.paper = ["🤖 Paper robot", pt, () => (ONE ? MNY.box() : "") + mzPaper.page()]; } }
     // 26-Dec-2026 (user): tiles not needed any more are gone (Study, Dhan 6 months, Live or backtest?, Make 1:2 pay, Why SL, ⭐⭐⭐ Backtest): not needed any more. Their code and the data on the phone stay
-    if (bt) { const ixb = window.mzIxBt && mzIxBt.tile(rm); if (ixb) { pages.ix = [ONE ? "📊 Nifty backtest" : "📊 Index backtest", ixb, () => (ONE ? MNY.box() : "") + mzIxBt.page()]; if (ONE && window.mzStBt) pages.sb = ["📊 Stocks backtest", mzStBt.tile(), () => MNY.box() + mzIxBt.page("S")]; if (ONE && window.mzLate) pages.lt = ["🕑 After 2 PM", mzLate.tile(), () => mzLate.page()]; } }
+    if (bt) { const ixb = window.mzIxBt && mzIxBt.tile(rm); if (ixb) { pages.ix = [ONE ? "📊 Nifty backtest" : "📊 Index backtest", ixb, () => (ONE ? MNY.box() : "") + mzIxBt.page()]; if (ONE && window.mzStBt) pages.sb = ["📊 Stocks backtest", mzStBt.tile(), () => MNY.box() + mzIxBt.page("S")]; } }
     v.innerHTML = `<div class="fBar"><button type="button" data-act="logupd" class="scrGo" ${lb ? "disabled" : ""}>${lb ? "…" : rm ? "⟳ Reload" : "⟳ Update results"}</button>
         <span class="fStatus scrStat"><span>${L.filter(e => e.ts || e.nx || hsOn(e)).length} calls</span><span class="mzInfoNote fRules" data-info-for="#${v.id} .scrStat">${esc(logRules())}</span></span>
         ${rm ? "" : `<button type="button" data-act="logclr" class="scrGo" title="Clear">🗑</button>`}</div>
@@ -1703,7 +1712,7 @@
   }
 
   // 12-Dec-2026: shared with Market → Order Block (js/order-block.js) - the same phone bridge, NSE / Yahoo readers and OneDrive sign-in
-  window.mzMkt = { yahooOld, native, nativeOld, relayToken, nse, nseText, yahoo, listOf, marketOpen };
+  window.mzMkt = { drivePut, PUT_WAIT, yahooOld, native, nativeOld, relayToken, nse, nseText, yahoo, listOf, marketOpen };
 
   window.mzFno = {
     bgWatch, watchCount: () => watchList().length,
