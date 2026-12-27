@@ -190,6 +190,7 @@ public class MoltrixActivity extends FragmentActivity {
         if (prefs(this).getBoolean("notify", false)) NotifyWorker.schedule(this);
         if (LiveService.on(this)) { LiveService.Alarm.schedule(this); LiveService.ensure(this); }      // 📡 live seconds
         if (GammaAlarm.on(this)) GammaAlarm.schedule(this);   // keep the gamma watch's alarm booked
+        DhanToken.opened(this);      // 🔑 the Dhan token renews itself
         if (ScrAlarm.on(this)) ScrAlarm.schedule(this);       // and the background Screener's
         if (lockOn()) cover.post(this::askFingerprint);
         else maybeHideCover();

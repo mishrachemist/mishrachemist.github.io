@@ -23,17 +23,18 @@ import java.util.concurrent.Executors;
 /**
  * 23-Dec-2026 F&O Backtest: past candles and past option premiums from Dhan's Data API (the owner's own paid plan).
  * The Access Token is typed into this app's own box and kept encrypted on the phone (Creds, Android Keystore): the Moltrix page never gets it.
+ * It renews itself (DhanToken).
  * A Dhan token could also place orders, so only the three read-only addresses below can be called - nothing else.
  */
 final class DhanData {
     interface Out { void put(String id, int status, String text); }
 
     private static final String API = "https://api.dhan.co/v2/", LIST = "https://images.dhan.co/api-data/api-scrip-master.csv";
-    private final Creds store;
+    private final Creds store; private final Context ctx;
     private final Out out;
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
 
-    DhanData(Context a, Out out) { store = new Creds(a, "dhan_token"); this.out = out; }
+    DhanData(Context a, Out out) { ctx = a.getApplicationContext(); store = new Creds(a, "dhan_token"); this.out = out; }
 
     /** {"has":true,"exp":seconds} - when the token stops working (Dhan: 24 hours after it was made); never the token itself */
     String status() {
@@ -42,6 +43,7 @@ final class DhanData {
             JSONObject j = new JSONObject().put("has", !t.isEmpty());
             String[] p = t.split("\\.");
             if (p.length == 3) j.put("exp", new JSONObject(new String(Base64.decode(p[1], Base64.URL_SAFE), StandardCharsets.UTF_8)).optLong("exp", 0));
+            DhanToken.state(ctx, j);
             return j.toString();
         } catch (Exception e) { return "{\"has\":true}"; }
     }
@@ -52,9 +54,9 @@ final class DhanData {
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         e.setHint("Access Token");
         AlertDialog d = new AlertDialog.Builder(a).setTitle("Dhan Access Token")
-            .setMessage("Kept encrypted on this phone only. Used only to read prices.").setView(e)
-            .setPositiveButton("Save", (x, w) -> { String t = e.getText().toString().trim(); if (!t.isEmpty()) store.save("dhan", t); done.run(); })
-            .setNeutralButton("Remove", (x, w) -> { store.clear(); done.run(); })
+            .setMessage("Kept encrypted on this phone only. Used only to read prices. It renews itself every day; Remove stops that.").setView(e)
+            .setPositiveButton("Save", (x, w) -> { String t = e.getText().toString().trim(); if (!t.isEmpty()) { store.save("dhan", t); DhanToken.changed(ctx); } done.run(); })
+            .setNeutralButton("Remove", (x, w) -> { store.clear(); DhanToken.changed(ctx); done.run(); })
             .setNegativeButton("Cancel", null).create();
         if (d.getWindow() != null) d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         d.show();

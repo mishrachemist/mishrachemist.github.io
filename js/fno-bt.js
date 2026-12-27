@@ -400,7 +400,7 @@
     if (!hasDhan()) return `<div class="fBar"><span class="fStatus">⚠️ Update the Moltrix app (☰ → Download Android App)</span></div>`;
     const mine = S.busy === "c" || S.busy === (x === "e" ? "e" : x === "t" ? "t" : x ? "x" : l ? "l" : y5 ? "5" : "d"), er = (x === "e" ? S.errE : x === "t" ? S.errT : x ? S.errX : l ? S.errL : y5 && S.err5) || S.errD, ok = t.has && !(left != null && left <= 0);
     return `<div class="fBar">${b("dhkey", "🔑 Token", mine)}${b("dhchk", "✓ Check", !ok || S.busy)}${mine ? b("btstop", "■ Stop") : b(x === "e" ? "dhexp" : x === "t" ? "dhlate" : x ? "dhidx" : l ? "dhlive" : y5 ? "dhrun5" : "dhrun", x === "6" ? "▶ Update" : x === "t" ? "▶ Check after 2 PM" : x ? "▶ Run 5 years" : l ? "▶ Compare" : y5 ? "▶ Run 5 years" : "▶ Run 6 months", !ok || S.busy)}</div>
-      <div class="fBar"><span class="fStatus" ${mine ? 'id="fnoBtMsg"' : ""}>${esc(mine ? S.msg : er ? "⚠️ " + er : !t.has ? "No token" : left == null ? "Token saved" : left <= 0 ? "⚠️ Token expired" : "Token: " + Math.floor(left / 3600) + " h left")}</span></div>
+      <div class="fBar"><span class="fStatus" ${mine ? 'id="fnoBtMsg"' : ""}>${esc(mine ? S.msg : er ? "⚠️ " + er : !t.has ? "No token" : left == null ? "Token saved" : left <= 0 ? "⚠️ Token expired" : "Token: " + Math.floor(left / 3600) + " h left" + (t.re ? " · ⚠️ not renewed: " + t.re : t.rn != null ? " · renews itself" : ""))}</span></div>
       ${(S.chk || []).map(x => `<div class="btR"><span>${x[1] ? "✅" : "❌"} ${esc(x[0])}</span><span>${esc(x[2])}</span></div>`).join("")}`;
   }
   function box(R) {

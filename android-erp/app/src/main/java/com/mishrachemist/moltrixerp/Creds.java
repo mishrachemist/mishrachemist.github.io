@@ -60,6 +60,12 @@ final class Creds {
         } catch (Exception e) { return false; }
     }
 
+    /** the secret is changed only if it is still the old one; written at once and read back */
+    boolean replace(String old, String pw) {
+        if (!old.equals(pw())) return false;
+        try { return sp.edit().putString("pw", enc(pw)).commit() && pw.equals(pw()); } catch (Exception e) { return false; }
+    }
+
     void clear() { sp.edit().clear().apply(); }
 
     boolean has() { return sp.contains("id") && sp.contains("pw"); }

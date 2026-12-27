@@ -329,6 +329,10 @@ const NATIVE_MOCK = (today) => {
   // 26-Dec-2026: a drawing must be seen also when RSI / MACD is below the price (the width was read as 0)
   for (const f of ["tg-chart.html", "sec-chart.html"]) if (!/PW = csPW\(c\.M\)/.test(fs.readFileSync(f, "utf8"))) fails.push("B: drawings cut away under RSI: " + f);
   { const c = fs.readFileSync("sec-chart.html", "utf8"); if (!/\["1s", "1s"\]/.test(c) || /yahoo|fetch\(|connect-src 'self'/i.test(c.replace(/<!--[\s\S]*?-->/g, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")) && /fetch\(/.test(c)) fails.push("B: seconds chart page"); }
+  // 27-Dec-2026: the Dhan token renews itself: the whole Android app may know only these addresses of Dhan (prices, profile, renewal), and the token is never logged
+  { const D = "android-erp/app/src/main/java/com/mishrachemist/moltrixerp/", ok = new Set(["https://api.dhan.co/v2/", "https://api.dhan.co/v2/profile", "https://api.dhan.co/v2/RenewToken"]);
+    for (const f of fs.readdirSync(D)) { const s = fs.readFileSync(D + f, "utf8"); for (const u of s.match(/https?:\/\/(api|auth)\.dhan\.co[^"\s]*/g) || []) if (!ok.has(u)) fails.push("B: unknown Dhan address in " + f + ": " + u); if (/"[^"]*(\/orders|\/super|\/forever|generateAccessToken)/.test(s)) fails.push("B: order or login address in " + f); }
+    const s = fs.readFileSync(D + "DhanToken.java", "utf8") + fs.readFileSync(D + "DhanRenew.java", "utf8"); if (/Log\.|println|printStackTrace/.test(s)) fails.push("B: the token must not be logged"); if (!/JavascriptInterface/.test(fs.readFileSync(D + "MoltrixActivity.java", "utf8")) || /JavascriptInterface/.test(s)) fails.push("B: the renewal must not be open to the page"); }
   // 27-Dec-2026: Nifty's candles from Dhan for the live strategy; the background scan may only read candles
   { const j = fs.readFileSync("android-erp/app/src/main/java/com/mishrachemist/moltrixerp/ScrService.java", "utf8"); if (!/if \("intraday"\.equals\(what\)\) dhan\.get\(id, what, body\); else/.test(j) || /dhanAsk|dhanStatus|store\.pw/.test(j)) fails.push("B: the background scan must only read Dhan's candles"); }
   { const r = await p.evaluate(async () => {
