@@ -21,7 +21,7 @@ html,body{margin:0;height:100%;background:#0b1220;color:#e5e9f2;font-family:Inte
 #scSt{font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
 #csOv{padding:0!important;background:#0b1220!important;top:40px!important;height:auto!important;bottom:0!important}
 #csCard{width:100%!important;height:100%!important;max-height:none!important;border-radius:0!important;border:0!important;box-shadow:none!important}
-#csWlB,#csTpB,#csRsr,#csWl,#csX{display:none!important}
+#csWlB,#csStar,#csTpB,#csRsr,#csWl,#csX{display:none!important}
 #csTitle{pointer-events:none}#csRg{display:none!important}
 #scMsg{position:fixed;inset:40px 0 0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;line-height:1.5;color:#cbd5e1}
 </style>
@@ -91,7 +91,7 @@ const CS_WM_DAY = "data:image/webp;base64," + "UklGRtpSAABXRUJQVlA4WAoAAAAQAAAAZ
 const CS = { lib: null, charts: [], sym: "", m: "", tf: "1d", lv: null, d: null, ix: null, ixBusy: "", sync: false };
 const CS_IX = { in: ["^NSEI", "Nifty 50"], us: ["^GSPC", "S&P 500"] };
 const CS_TF = [["1s", "1s"], ["5s", "5s"], ["10s", "10s"], ["15s", "15s"], ["30s", "30s"], ["1m", "1m"], ["2m", "2m"], ["3m", "3m"], ["5m", "5m"], ["15m", "15m"], ["1h", "1h"], ["1d", "1 day"]];
-const CS_DEF = { sma: 1, sma1: 20, sma2: 50, sma3: 200, ema: 0, ema1: 10, ema2: 50, ema3: 200, vwap: 0, bb: 0, bbP: 20, bbK: 2, st: 0, stP: 10, stK: 3, yhi: 1,
+const CS_DEF = { sma: 1, sma1: 20, sma2: 50, sma3: 200, ema: 0, ema1: 10, ema2: 50, ema3: 200, vwap: 0, bb: 0, bbP: 20, bbK: 2, st: 0, stP: 10, stK: 3, yhi: 1, ath: 1,
   vol: 1, volP: 20, rsi: 0, rsiP: 14, rsiU: 60, rsiL: 40, macd: 0, macdF: 12, macdS: 26, macdG: 9, sto: 0, stoP: 14, stoK: 3, stoD: 3, adx: 0, adxP: 14, atr: 0, atrP: 14, rs: 0, rsP: 50, rsr: 0, obv: 0, obvP: 20 };
 const CS_SPEC = [
   ["Price overlays"],
@@ -101,6 +101,7 @@ const CS_SPEC = [
   ["bb", "Bollinger Bands", [["bbP", "period"], ["bbK", "SD", 0.1]]],
   ["st", "Supertrend", [["stP", "ATR"], ["stK", "×", 0.1]]],
   ["yhi", "52-week high", []],
+  ["ath", "All-time high", []],
   ["Volume"],
   ["vol", "Volume + MA", [["volP", "MA"]]],
   ["Lower panes"],
@@ -118,10 +119,10 @@ try { const sv = JSON.parse(localStorage.getItem("csInd2") || "null"); if (sv &&
 try { const t = localStorage.getItem("csTf2"); if (t && CS_TF.some(x => x[0] === t)) CS.tf = t; } catch (e) {}
 /* line colour / thickness per indicator line + value labels on the price scale (saved on this device) */
 const CS_STY_DEF = { sma1: ["#f59e0b", 1], sma2: ["#38bdf8", 1], sma3: ["#a78bfa", 1], ema1: ["#f472b6", 1], ema2: ["#facc15", 1], ema3: ["#22d3ee", 1], vwap: ["#e5e7eb", 1],
-  bbU: ["#94a3b8", 1], bbM: ["#64748b", 1], stU: ["#10b981", 2], stD: ["#ef4444", 2], yhi: ["#fb923c", 2], volMa: ["#fbbf24", 1], rsi: ["#a78bfa", 2], rsiU: ["#ef4444", 1], rsiL: ["#10b981", 1], macd: ["#38bdf8", 2], macdS: ["#f59e0b", 1],
+  bbU: ["#94a3b8", 1], bbM: ["#64748b", 1], stU: ["#10b981", 2], stD: ["#ef4444", 2], yhi: ["#fb923c", 2], ath: ["#ff1744", 2], volMa: ["#fbbf24", 1], volU: ["#00e676", 1], volD: ["#ff3d57", 1], rsi: ["#a78bfa", 2], rsiU: ["#ef4444", 1], rsiL: ["#10b981", 1], macd: ["#38bdf8", 2], macdS: ["#f59e0b", 1],
   stoK: ["#38bdf8", 2], stoD: ["#f59e0b", 1], adx: ["#e5e7eb", 2], pdi: ["#10b981", 1], mdi: ["#ef4444", 1], atr: ["#f59e0b", 2], rs: ["#22d3ee", 2], rsMa: ["#f59e0b", 1], rsr: ["#f472b6", 2], obv: ["#a3e635", 2], obvMa: ["#f59e0b", 1] };
 const CS_STY_OF = { sma: [["sma1", "SMA 1"], ["sma2", "SMA 2"], ["sma3", "SMA 3"]], ema: [["ema1", "EMA 1"], ["ema2", "EMA 2"], ["ema3", "EMA 3"]], vwap: [["vwap", "VWAP"]],
-  bb: [["bbU", "Upper / lower band"], ["bbM", "Middle line"]], st: [["stU", "Up trend"], ["stD", "Down trend"]], yhi: [["yhi", "52-week high"]], vol: [["volMa", "Volume MA"]], rsi: [["rsi", "RSI"], ["rsiU", "Upper limit"], ["rsiL", "Lower limit"]],
+  bb: [["bbU", "Upper / lower band"], ["bbM", "Middle line"]], st: [["stU", "Up trend"], ["stD", "Down trend"]], yhi: [["yhi", "52-week high"]], ath: [["ath", "All-time high"]], vol: [["volU", "Up bars"], ["volD", "Down bars"], ["volMa", "Volume MA"]], rsi: [["rsi", "RSI"], ["rsiU", "Upper limit"], ["rsiL", "Lower limit"]],
   macd: [["macd", "MACD"], ["macdS", "Signal"]], sto: [["stoK", "%K"], ["stoD", "%D"]], adx: [["adx", "ADX"], ["pdi", "+DI"], ["mdi", "−DI"]], atr: [["atr", "ATR"]],
   rs: [["rs", "RS line"], ["rsMa", "MA"]], obv: [["obv", "OBV"], ["obvMa", "MA"]] };
 let CS_STY = { lbl: 1, mul: 1 };
@@ -195,19 +196,27 @@ let CS_LOG = false; try { CS_LOG = localStorage.getItem("csLog1") === "1"; } cat
 function csClock() { const c = $("csClk"), ov = $("csOv"); if (!c || !ov || ov.style.display === "none") return; const us = CS.m === "us"; try { c.textContent = new Date().toLocaleTimeString("en-GB", { timeZone: us ? "America/New_York" : "Asia/Kolkata" }) + (us ? " New York" : " IST"); } catch (e) {} const a = $("csAu"); try { if (a && CS.charts[0]) a.classList.toggle("on", !!CS.charts[0].chart.priceScale("right").options().autoScale); } catch (e) {} }
 setInterval(csClock, 1000);
 /* on a wide screen the watchlist, day / night and page buttons stand in the column on the right, else in the top bar */
-function csPlace() { const r = $("csRail"), h = $("csHead"); if (!r || !h) return; const w = window.innerWidth >= 900, L = ["csWlB", "csDn", "csPl"].map($); if (w === (L[0].parentElement === r)) return; L.forEach(b => w ? r.appendChild(b) : h.insertBefore(b, $("csFs"))); }
+function csPlace() { const r = $("csRail"), h = $("csHead"); if (!r || !h) return; const w = window.innerWidth >= 900, ng = r.querySelector(".csNavG"), st = $("csStar"); if (ng && st && (st.parentElement === ng) === w) { if (w) h.insertBefore(st, h.querySelector(".csSp")); else ng.insertBefore(st, ng.firstChild); } const L = ["csWlB", "csDn", "csPl"].map($); if (w === (L[0].parentElement === r)) return; L.forEach(b => w ? r.appendChild(b) : h.insertBefore(b, $("csFs"))); }
 function csSymGo() { const s = $("csSyI").value.trim().toUpperCase().replace(/\.NS$/, ""); if (!/^[A-Z0-9&.\-^]{1,20}$/.test(s)) { $("csSyI").value = ""; return; } $("csSy").style.display = "none"; $("csSyI").value = ""; csOpen(s, CS.m, null); }
 /* name + value of a lower indicator, the value in the colour of its line */
 function csPl(B, i) { const k = B.s0 && B.s0.__sk; B.lab.innerHTML = lgEsc(B.base) + ` <b style="color:${k ? csSt(k)[0] : "inherit"}">${lgEsc(B.get(i))}</b>`; }
 function csOffToggle(v) { CS_OFF = v === undefined ? !CS_OFF : !!v; try { localStorage.setItem("csOff1", CS_OFF ? "1" : "0"); } catch (e) {} csTheme(); csRedraw(); }
 function csDayToggle() { CS_DAY = !CS_DAY; try { localStorage.setItem("csDay2", CS_DAY ? "1" : "0"); } catch (e) {} csTheme(); csRedraw(); }
+/* India / US on the chart itself (26-Dec-2026, user): opens the share or index looked at last in that market */
+const CH_IX = { in: ["Nifty 50", "Bank Nifty", "Sensex"], us: ["S&P 500", "Nasdaq 100", "Dow Jones"] }; let CH_M = "in"; try { const v = localStorage.getItem("chMk_in"); if (v === "in" || v === "us") CH_M = v; } catch (e) {}
+function csMkGo(m) { if (m === CS.m && CS.sym) return; let s = ""; try { s = localStorage.getItem("chLast_" + m) || ""; } catch (e) {} CS.rg = ""; csOpen(s || "@" + CH_IX[m][0], m, null); }
+function csMkUi() {
+  document.querySelectorAll(".csMk button").forEach(b => { b.classList.toggle("on", b.dataset.mk === CS.m); b.onclick = () => csMkGo(b.dataset.mk); });
+  if (!CS.tab) return; CH_M = CS.m === "us" ? "us" : "in"; try { localStorage.setItem("chMk_in", CH_M); } catch (e) {}
+  const x = $("chIx"); if (x && x.dataset.m !== CH_M) { x.dataset.m = CH_M; x.innerHTML = CH_IX[CH_M].map(n => `<button class="chip" type="button" data-ch="@${lgEsc(n)}">${lgEsc(n)}</button>`).join(" "); x.querySelectorAll("[data-ch]").forEach(b => b.onclick = () => { $("chMsg").textContent = ""; chTabOpen(b.dataset.ch); }); $("chIn").placeholder = CH_M === "us" ? "e.g. AAPL" : "e.g. RELIANCE"; }
+}
 function csOpen(sym, m, lv) {
   CS.sym = sym; CS.m = m; CS.lv = lv;
   let ov = $("csOv");
   if (!ov) {
     ov = document.createElement("div"); ov.id = "csOv";
-    ov.innerHTML = `<div id="csCard"><div id="csHead"><span id="csTitle" title="Open another symbol"></span><i class="csVl"></i><span id="csTfQ"></span><span id="csTfW"><button id="csTfB" title="Candle period"></button></span><i class="csVl"></i><button id="csFx" title="Indicators">${csSvg(CS_IC.fx)}<span class="csBt">Indicators</span></button><button id="csTpB" title="Saved chart layouts (indicators + settings)">${csSvg(CS_IC.lay)}<span class="csBt">Layouts</span></button><button id="csDwB" title="Drawing tools: lines, channels, pitchforks, Fibonacci, Gann, patterns, positions, shapes, text">${csSvg(CS_IC.draw)}</button><button id="csHa" title="Hide all indicators"></button><i class="csSp"></i><button id="csFs" title="Full window">${csSvg(CS_IC.full)}</button><button id="csX" title="Close (Esc)">${csSvg(CS_IC.x)}</button></div>` +
-      `<div id="csTfs"></div><div id="csSy"><input id="csSyI" maxlength="20" placeholder="Symbol" autocapitalize="characters" aria-label="Symbol"><button type="button" id="csSyB">Open</button></div><div id="csMsg" class="src"></div><div id="csWrap"><div id="csTool"></div><div id="csBox"></div><div id="csInd"></div><div id="csCfg"></div><div id="csWl"></div><div id="csRail" class="csRail"><button id="csWlB" title="Watchlist">${csSvg(CS_IC.list)}</button><button id="csDn" title="Day / night chart"></button><button id="csPl"></button></div></div>` +
+    ov.innerHTML = `<div id="csCard"><div id="csHead"><span class="csMk"><button type="button" data-mk="in" title="Indian market (NSE)">🇮🇳 India</button><button type="button" data-mk="us" title="US market">🇺🇸 US</button></span><span id="csTitle" title="Open another symbol"></span><i class="csVl"></i><span id="csTfQ"></span><span id="csTfW"><button id="csTfB" title="Candle period"></button></span><i class="csVl"></i><button id="csFx" title="Indicators">${csSvg(CS_IC.fx)}<span class="csBt">Indicators</span></button><button id="csTpB" title="Saved chart layouts (indicators + settings)">${csSvg(CS_IC.lay)}<span class="csBt">Layouts</span></button><button id="csDwB" title="Drawing tools: lines, channels, pitchforks, Fibonacci, Gann, patterns, positions, shapes, text">${csSvg(CS_IC.draw)}</button><button id="csHa" title="Hide all indicators"></button><button id="csStar" title="Save this chart in a watchlist"><i>☆</i><span class="csBt">Save</span></button><i class="csSp"></i><button id="csFs" title="Full window">${csSvg(CS_IC.full)}</button><button id="csX" title="Close (Esc)">${csSvg(CS_IC.x)}</button></div>` +
+      `<div id="csTfs"></div><div id="csSy"><input id="csSyI" maxlength="20" placeholder="Symbol" autocapitalize="characters" aria-label="Symbol"><button type="button" id="csSyB">Open</button></div><div id="csMsg" class="src"></div><div id="csWrap"><div id="csTool"></div><div id="csBox"></div><div id="csInd"></div><div id="csCfg"></div><div id="csWl"></div><div id="csRail" class="csRail"><button id="csWlB" title="Watchlist">${csSvg(CS_IC.list)}</button><button id="csDn" title="Day / night chart"></button><button id="csPl"></button>${document.querySelector('.tab[data-t="ov"]') ? `<div class="csNavG"><i></i>${CS_NAV.map(x => `<button type="button" data-nv="${x[0]}" title="${x[2]}">${csSvg(x[3])}<span>${x[1]}</span></button>`).join("")}</div>` : ""}</div></div>` +
       `<div id="csBot"><span id="csRg">${CS_RG.filter(r => CS_TF.some(t => t[0] === r[1])).map(r => `<button type="button" data-r="${r[0]}" title="${r[1]} candles">${r[0]}</button>`).join("")}</span><div id="csFoot" class="src"></div><span id="csClk"></span><button type="button" id="csLg" title="Logarithmic price scale">log</button><button type="button" id="csAu" title="Fit the price scale to the candles">auto</button></div></div>`;
     document.body.appendChild(ov);
     ov.addEventListener("click", e => { if (e.target === ov) csClose(); const s = $("csSy"); if (s && !e.composedPath().includes(s) && !e.composedPath().includes($("csTitle"))) s.style.display = "none"; });
@@ -217,6 +226,7 @@ function csOpen(sym, m, lv) {
     $("csX").onclick = () => csClose();
     { let off = false; try { off = localStorage.getItem("cs_nolab") === "1"; } catch (e) {} $("csWrap").classList.toggle("csNoLab", off); }
     $("csFx").onclick = () => { const p = $("csInd"); p.style.display = p.style.display === "block" ? "none" : "block"; $("csCfg").style.display = "none"; if (p.style.display === "block") csPanel(); };
+    ov.querySelectorAll("[data-nv]").forEach(b => { b.closest(".csRail").classList.add("nav"); b.onclick = () => csNav(b.dataset.nv); }); $("csStar").onclick = () => csWlPick(csWlM(), [csWlCur()]);
     $("csWlB").onclick = () => csWlShow(!$("csWl").classList.contains("on"), true);
     $("csDwB").onclick = () => csDwToggle(); $("csDn").onclick = () => csDayToggle(); $("csPl").onclick = () => csPlainToggle(); $("csHa").onclick = () => csOffToggle(); csTheme();
     $("csTpB").onclick = () => { const p = $("csCfg"); if (p.style.display === "block" && $("csTpL")) p.style.display = "none"; else csTpl(); };
@@ -227,11 +237,11 @@ function csOpen(sym, m, lv) {
   }
   { const host = CS.tab ? $("chHost") : document.body; if (ov.parentElement !== host) host.appendChild(ov); ov.classList.toggle("csTab", !!CS.tab); if (!CS.tab) ov.classList.remove("csFull"); csPlace(); }
   try { localStorage.setItem("chLast_" + (m === "us" ? "us" : "in"), sym); } catch (e) {}
-  ov.style.display = "flex"; $("csInd").style.display = "none"; $("csCfg").style.display = "none";
+  ov.style.display = "flex"; $("csInd").style.display = "none"; $("csCfg").style.display = "none"; csMkUi();
   { let w = null; try { w = localStorage.getItem("csWl2"); } catch (e) {} csWlShow(w === null ? window.innerWidth >= 900 : w === "1", false); }
   const isIx = sym.charAt(0) === "@", nm = isIx ? sym.slice(1) : sym;
   $("csTitle").innerHTML = `${isIx ? lg(nm, "org", nm) : lg(sym, m)}<b>${lgEsc(nm)}</b> <span class="src">${isIx ? "Index" : m === "in" ? "NSE" : "US"}</span><span id="csRsr"></span>`;
-  CS.rsr = null;
+  CS.rsr = null; csStarUi(); csWlGet(csWlM(), () => csStarUi());
   if (typeof csDwLoad === "function") csDwLoad(m, sym);
   if ((m === "in" || m === "us") && !isIx) { const rr = google.script.run.withSuccessHandler(r => { if (CS.sym !== sym || !$("csRsr")) return; CS.rsr = r; csRsrShow(); })
     .withFailureHandler(e => { if (CS.sym !== sym) return; CS.rsr = { err: String(e && e.message || e) }; csRsrShow(); });
@@ -384,6 +394,36 @@ function csYHiIntra(D, ms, H, off) {
   }
   return o;
 }
+/* ---- all-time high (27-Dec-2026, user: a red line) ---- the highest price of all candles Yahoo has (monthly candles, from the first one), and of the candles on the chart.
+   A single wrong price is not taken: a high more than 2.5 times that candle's own body and both neighbours' highs (Yahoo has USD/JPY 635 in Nov-2007). Less than a year of candles, or candles made
+   from hours: it is called "High since <month>", never all-time high. */
+function csMonths(d) {
+  const k = d.sym + "|" + CS.m; if (CS.mo && CS.mo.key === k) return CS.mo.d; if (CS.moBusy === k) return null; CS.moBusy = k;
+  const got = x => { if (CS.moBusy !== k) return; CS.moBusy = ""; CS.mo = { key: k, d: x || { err: "no candles" } }; if (CS.d && CS.d.sym + "|" + CS.m === k) csRedraw(); };
+  google.script.run.withSuccessHandler(got).withFailureHandler(e => got({ err: String(e && e.message || e) })).getChartData(window.DASH2_KEY || "", d.sym, CS.m, "1mo");
+  return null;
+}
+const csHiOk = (O, H, C, i) => H[i] <= 2.5 * Math.max(O[i], C[i], i ? H[i - 1] : 0, i + 1 < H.length ? H[i + 1] : 0);
+function csAthOf(x) { let v = 0, t = 0; x.h.forEach((h, i) => { if (typeof h === "number" && h > v && csHiOk(x.o, x.h, x.c, i)) { v = h; t = x.t[i]; } }); return v > 0 ? { v, t, f: x.t[0], m: x.made ? 1 : 0 } : null; }
+function csAth(d, ms, O, H, C) {
+  const k = CS.m + "|" + d.sym, day = new Date().toISOString().slice(0, 10); let S = {}; try { S = JSON.parse(localStorage.getItem("csAth1") || "{}") || {}; } catch (e) {} let b = S[k];
+  if (!b || b.d !== day) { const x = d.tf === "1mo" ? d : csMonths(d); if (!x) return { wait: 1 }; if (x.err) return { err: x.err }; b = csAthOf(x); if (!b) return { err: "no candles" };
+    b.d = day; S[k] = b; const K = Object.keys(S); if (K.length > 150) K.filter(q => S[q].d !== day).forEach(q => { delete S[q]; }); try { localStorage.setItem("csAth1", JSON.stringify(S)); } catch (e) {} }
+  let v = b.v, t = b.t; H.forEach((h, i) => { if (h > v && csHiOk(O, H, C, i)) { v = h; t = ms[i]; } });
+  return { v, t, f: b.f, all: !b.m && Date.now() / 1000 - b.f > 360 * 86400 };
+}
+/* the candles' colours: bright, with a lighter edge at night (27-Dec-2026, user) */
+const csCan = () => CS_DAY ? { upColor: "#00b85c", borderUpColor: "#008a43", wickUpColor: "#008a43", downColor: "#ff2447", borderDownColor: "#c40f2e", wickDownColor: "#c40f2e" } : { upColor: "#00e676", borderUpColor: "#8dffc4", wickUpColor: "#4dffa6", downColor: "#ff2d4f", borderDownColor: "#ff9dab", wickDownColor: "#ff6f85" };
+/* the market the chart itself belongs to: gold, dollar or a world index is not shut when the NSE is */
+function csMkO() {
+  const y = CS.d && CS.d.ysym || ""; if (/\.(NS|BO)$|^\^(NSE|CNX|BSE|CRSLDX|INDIAVIX|NSMIDCP)/.test(y)) return "in"; if (/^\^(GSPC|IXIC|NDX|DJI|DJT|RUT|NYA|VIX|SOX|BKX|NBI|XAU|HUI|TNX|FVX|TYX|IRX|SP500)/.test(y)) return "us"; if (/=|^\^|\.(NYB|SS|MI)$/.test(y)) return "x"; return CS.m;
+}
+/* dashboard, saved screeners, trading journal: straight from the chart (27-Dec-2026, user) */
+const CS_NAV = [["ov", "Home", "Dashboard", '<path d="M4 11 12 4l8 7M6 9.500V20h12V9.500M10 20v-5h4v5"/>'], ["sv", "Saved", "Saved screeners", '<path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/>'], ["jr", "Journal", "Trading journal", '<path d="M6 3.500h12.500v17H6a1.500 1.500 0 0 1-1.500-1.500V5A1.500 1.500 0 0 1 6 3.500zM8.500 3.500v17M11.500 8h4.500M11.500 11.500h4.500"/>']];
+function csNav(k) {
+  const t = document.querySelector(`.tab[data-t="${k === "sv" ? "st" : k}"]`); if (!t) return; const o = $("csOv"); if (o) o.classList.remove("csFull"); if (!CS.tab) csClose(); t.click(); if (k === "sv" && window.scSaved) window.scSaved();
+  const a = k === "sv" && $("scTbl") ? $("scTbl").closest(".card") : t; try { a.scrollIntoView({ block: "start" }); } catch (e) {}
+}
 /* the daily candles for it: asked once per share */
 function csDaily(d) {
   const k = d.sym + "|" + CS.m; if (CS.dy && CS.dy.key === k) return CS.dy.d;
@@ -428,7 +468,7 @@ function csDraw(d, keepRange) {
 
   /* main pane */
   const M = mk("main", 0, !panes.length);
-  const cs = M.chart.addCandlestickSeries({ upColor: "#26a69a", downColor: "#ef5350", borderUpColor: "#26a69a", borderDownColor: "#ef5350", wickUpColor: "#26a69a", wickDownColor: "#ef5350" });
+  const cs = M.chart.addCandlestickSeries(csCan());
   cs.setData(T.map((t, i) => ({ time: t, open: O[i], high: H[i], low: L[i], close: C[i] }))); M.s0 = cs; M.vals = C; M.a = { T, O, H, L, C, V, n: N, n0: d.t.length };
   /* a share price is never below 0: no "0.00 / -200.00" labels in the empty space under the candles */
   cs.applyOptions({ priceFormat: { type: "custom", minMove: 0.01, formatter: v => v < 0 ? "" : csP(v) } });
@@ -441,7 +481,8 @@ function csDraw(d, keepRange) {
   if (I.vol && hasVol) {
     const vs = M.chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
     vs.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
-    vs.setData(T.map((t, i) => ({ time: t, value: V[i], color: C[i] >= O[i] ? "rgba(38,166,154,.42)" : "rgba(239,83,80,.42)" })));
+    const vb = ["volU", "volD"].map(k => { const s = csSt(k); return s[3] ? s[0] : "rgba(0,0,0,0)"; });      /* 26-Dec-2026 (user): full bright colours; colour and opacity in the settings of Volume */
+    vs.setData(T.map((t, i) => ({ time: t, value: V[i], color: vb[C[i] >= O[i] ? 0 : 1] })));
     if (I.volP > 1) { const [vc, vw, vls, vvis] = csSt("volMa"); const s = M.chart.addLineSeries({ priceScaleId: "vol", color: vc, lineWidth: csLw(vw), lineStyle: vls >= 0 ? vls : 0, visible: !!vvis, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }); M.volMa = csSmaA(V, I.volP); s.setData(ser(M.volMa)); }
     legend.push(`Vol + MA ${I.volP}`); chips.push(["vol", `Vol MA ${I.volP}`, ["volMa"]]);
   }
@@ -463,6 +504,11 @@ function csDraw(d, keepRange) {
       if (intra && gap < -5) s.applyOptions({ autoscaleInfoProvider: () => null });      // far above a minute chart: the candles must not be pressed flat
       legend.push("52W High " + csP(v)); chips.push(["yhi", `52W High ${csP(v)} (${gap.toFixed(1)}%)`, ["yhi"]]); }
     else yNote = " · 52W High: " + (intra && !dy ? "loading daily candles…" : intra && dy.err ? "NOT FOUND — " + dy.err : "NOT FOUND — less than 52 weeks of candles"); }
+  if (0) { const a = csAth(d, keys.map(i => d.t[i]), O, H, C);
+    if (a.v) { const gap = (C[N - 1] / a.v - 1) * 100, mon = new Date((a.f + off) * 1000).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" }), nm = a.all ? "ATH" : "High since " + mon, s = line(M.chart, C.map(() => a.v), "ath", 0, a.all ? "ATH" : "High");
+      if (gap < (intra ? -5 : -35)) s.applyOptions({ autoscaleInfoProvider: () => null });      // far above the candles: they must not be pressed flat; the number stays in the list
+      legend.push(nm + " " + csP(a.v)); chips.push(["ath", `${nm} ${csP(a.v)} (${gap.toFixed(1)}%)`, ["ath"]]); }
+    else yNote += " · All-time high: " + (a.wait ? "loading…" : "NOT FOUND — " + a.err); }
   { const cw = document.createElement("div"); cw.className = "csChips";
     const serOf = k => { const c = chips.find(x => x[0] === k); return c ? M.sers.filter(s => s.__sk ? c[2].indexOf(s.__sk) >= 0 : k === "vol") : []; };
     const colB = chips.length ? `<button type="button" class="csCol" title="Collapse / expand the indicator list">${CS_ICO.col}</button>` : "";
@@ -473,7 +519,7 @@ function csDraw(d, keepRange) {
     const col = cw.querySelector(".csCol"); if (col) col.onclick = e => { e.stopPropagation(); const w = $("csWrap"), off = !w.classList.contains("csNoLab"); w.classList.toggle("csNoLab", off); try { localStorage.setItem("cs_nolab", off ? "1" : "0"); } catch (er) {} csRedraw(); };
     lgd.appendChild(cw); if (lgd.__rs) lgd.appendChild(lgd.__rs);
     /* the values of candle i behind every name, each in the colour of its line */
-    CS.legV = i => { if (!cw.isConnected) return; const f = (v, c, n) => typeof v === "number" && isFinite(v) ? `<b style="color:${c}">${n ? csNum(v) : csP(v)}</b>` : ""; chips.forEach(([k, , sks]) => { const el = cw.querySelector(`.csChip[data-k="${k}"] .csV`); if (!el || k === "yhi") return;
+    CS.legV = i => { if (!cw.isConnected) return; const f = (v, c, n) => typeof v === "number" && isFinite(v) ? `<b style="color:${c}">${n ? csNum(v) : csP(v)}</b>` : ""; chips.forEach(([k, , sks]) => { const el = cw.querySelector(`.csChip[data-k="${k}"] .csV`); if (!el || k === "yhi" || k === "ath") return;
       el.innerHTML = k === "vol" ? f(V[i], C[i] >= O[i] ? "#26a69a" : "#ef5350", 1) + (M.volMa ? f(M.volMa[i], csSt("volMa")[0], 1) : "") : k === "st" ? f(M.st[0][i], csSt(M.st[1][i] !== null ? "stU" : "stD")[0]) : serOf(k).filter(s => s.__a).map(s => f(s.__a[i], csSt(s.__sk)[0])).join(""); }); }; }
   const lv = CS.lv || [];
   [["Entry", "#e5e9f2"], ["SL", "#ef4444"], ["T1", "#10b981"], ["T2", "#34d399"]].forEach(([t, col], i) => { if (typeof lv[i] === "number" && isFinite(lv[i])) cs.createPriceLine({ price: lv[i], color: col, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: t }); });
@@ -562,7 +608,67 @@ function csDraw(d, keepRange) {
   const tfn = (CS_TF.find(x => x[0] === d.tf) || [0, d.tf])[1];
   $("csFoot").textContent = `${d.name ? d.name + " · " : ""}${tfn} · ${N} candles${legend.length ? " · " + legend.join(", ") : ""}${lv.length ? " · Entry / SL / T1 / T2 from the signal" : ""}${I.vwap && !intra ? " · VWAP shows on intraday timeframes only" : ""}${yNote} · data: ${d.src || "Dhan"}`; if (typeof csLiveMark === "function") csLiveMark();
 }
-/* ---- watchlists: stock name + today's % change; many named lists per market (NSE / US), saved in the sheet ---- */
+/* ---- watchlists: stock / index name + today's % change; many named lists per market (NSE / US), saved in the sheet ---- */
+/* 27-Dec-2026 (user): every index, sector index, ETF, commodity, currency and yield that can be saved in a list. [name, Yahoo symbol] - each one was asked from Yahoo first; an ETF: [NSE symbol, Yahoo symbol, what it follows] */
+const CS_CAT = [["India · Index",[["Nifty 50","^NSEI"],["Nifty Next 50","^NSMIDCP"],["Nifty 100","^CNX100"],["Nifty 200","^CNX200"],["Nifty 500","^CRSLDX"],["Nifty Midcap Select","NIFTY_MID_SELECT.NS"],["Nifty Midcap 50","^NSEMDCP50"],["Nifty Midcap 100","NIFTY_MIDCAP_100.NS"],["Nifty Midcap 150","NIFTYMIDCAP150.NS"],["Nifty Smallcap 50","NIFTYSMLCAP50.NS"],["Nifty Smallcap 100","^CNXSC"],["Nifty Smallcap 250","NIFTYSMLCAP250.NS"],["Nifty Microcap 250","NIFTY_MICROCAP250.NS"],["Nifty LargeMidcap 250","NIFTY_LARGEMID250.NS"],["Nifty MidSmallcap 400","NIFTYMIDSML400.NS"],["Nifty Total Market","NIFTY_TOTAL_MKT.NS"],["Sensex","^BSESN"],["BSE 100","BSE-100.BO"],["BSE 200","BSE-200.BO"],["BSE 500","BSE-500.BO"],["India VIX","^INDIAVIX"]]],["India · Sector",[["Nifty Bank","^NSEBANK"],["Nifty Financial Services","NIFTY_FIN_SERVICE.NS"],["Nifty Private Bank","NIFTY_PVT_BANK.NS"],["Nifty PSU Bank","^CNXPSUBANK"],["Nifty Capital Markets","NIFTY_CAPITAL_MKT.NS"],["Nifty IT","^CNXIT"],["Nifty Auto","^CNXAUTO"],["Nifty EV","NIFTY_EV.NS"],["Nifty FMCG","^CNXFMCG"],["Nifty Consumption","^CNXCONSUM"],["Nifty Consumer Durables","NIFTY_CONSR_DURBL.NS"],["Nifty Pharma","^CNXPHARMA"],["Nifty Healthcare","NIFTY_HEALTHCARE.NS"],["Nifty Metal","^CNXMETAL"],["Nifty Commodities","^CNXCMDT"],["Nifty Chemicals","NIFTY_CHEMICALS.NS"],["Nifty Realty","^CNXREALTY"],["Nifty Infra","^CNXINFRA"],["Nifty Energy","^CNXENERGY"],["Nifty Oil & Gas","NIFTY_OIL_AND_GAS.NS"],["Nifty India Defence","NIFTY_IND_DEFENCE.NS"],["Nifty India Manufacturing","NIFTY_INDIA_MFG.NS"],["Nifty India Digital","NIFTY_IND_DIGITAL.NS"],["Nifty India Tourism","NIFTY_IND_TOURISM.NS"],["Nifty Media","^CNXMEDIA"],["Nifty Services","^CNXSERVICE"],["Nifty MNC","^CNXMNC"],["Nifty PSE","^CNXPSE"],["Nifty CPSE","NIFTY_CPSE.NS"],["BSE Bankex","BSE-BANK.BO"],["BSE IT","BSE-IT.BO"],["BSE Healthcare","BSE-HC.BO"],["BSE Capital Goods","BSE-CG.BO"],["BSE Power","BSE-POWER.BO"]]],["India · ETF",[["NIFTYBEES","NIFTYBEES.NS","Nifty 50"],["JUNIORBEES","JUNIORBEES.NS","Nifty Next 50"],["BANKBEES","BANKBEES.NS","Bank"],["PSUBNKBEES","PSUBNKBEES.NS","PSU bank"],["PVTBANIETF","PVTBANIETF.NS","Private bank"],["MID150BEES","MID150BEES.NS","Midcap 150"],["MIDCAPETF","MIDCAPETF.NS","Midcap 150"],["MOM100","MOM100.NS","Midcap 100"],["HDFCSML250","HDFCSML250.NS","Smallcap 250"],["MOSMALL250","MOSMALL250.NS","Smallcap 250"],["ITBEES","ITBEES.NS","IT"],["PHARMABEES","PHARMABEES.NS","Pharma"],["HEALTHIETF","HEALTHIETF.NS","Healthcare"],["AUTOBEES","AUTOBEES.NS","Auto"],["FMCGIETF","FMCGIETF.NS","FMCG"],["CONSUMBEES","CONSUMBEES.NS","Consumption"],["METALIETF","METALIETF.NS","Metal"],["OILIETF","OILIETF.NS","Oil & gas"],["INFRABEES","INFRABEES.NS","Infra"],["MODEFENCE","MODEFENCE.NS","Defence"],["MOREALTY","MOREALTY.NS","Realty"],["CPSEETF","CPSEETF.NS","CPSE"],["MOMENTUM50","MOMENTUM50.NS","Momentum 50"],["ALPHA","ALPHA.NS","Alpha 50"],["LOWVOLIETF","LOWVOLIETF.NS","Low volatility 30"],["GOLDBEES","GOLDBEES.NS","Gold"],["GOLDIETF","GOLDIETF.NS","Gold"],["SILVERBEES","SILVERBEES.NS","Silver"],["SILVERIETF","SILVERIETF.NS","Silver"],["MON100","MON100.NS","Nasdaq 100"],["MAFANG","MAFANG.NS","US FANG+"],["MASPTOP50","MASPTOP50.NS","S&P 500 top 50"],["HNGSNGBEES","HNGSNGBEES.NS","Hang Seng"],["LIQUIDBEES","LIQUIDBEES.NS","Liquid"],["GILT5YBEES","GILT5YBEES.NS","5-year G-Sec"]]],["World · Index",[["S&P 500","^GSPC"],["Nasdaq 100","^NDX"],["Nasdaq Composite","^IXIC"],["Dow Jones","^DJI"],["Russell 2000","^RUT"],["NYSE Composite","^NYA"],["US VIX","^VIX"],["MSCI World","^990100-USD-STRD"],["FTSE 100","^FTSE"],["DAX","^GDAXI"],["CAC 40","^FCHI"],["Euro Stoxx 50","^STOXX50E"],["Stoxx 600","^STOXX"],["Swiss SMI","^SSMI"],["IBEX 35","^IBEX"],["FTSE MIB","FTSEMIB.MI"],["Nikkei 225","^N225"],["Hang Seng","^HSI"],["Shanghai Composite","000001.SS"],["CSI 300","000300.SS"],["KOSPI","^KS11"],["Taiwan Weighted","^TWII"],["Straits Times","^STI"],["Jakarta Composite","^JKSE"],["ASX 200","^AXJO"],["TSX Composite","^GSPTSE"],["Bovespa","^BVSP"]]],["World · Sector",[["US Technology (XLK)","XLK"],["US Semiconductors (SOX)","^SOX"],["US Communication (XLC)","XLC"],["US Consumer Discretionary (XLY)","XLY"],["US Consumer Staples (XLP)","XLP"],["US Financials (XLF)","XLF"],["US Banks (KBW)","^BKX"],["US Healthcare (XLV)","XLV"],["US Biotech (NBI)","^NBI"],["US Energy (XLE)","XLE"],["US Industrials (XLI)","XLI"],["US Transport (DJT)","^DJT"],["US Materials (XLB)","XLB"],["US Utilities (XLU)","XLU"],["US Real Estate (XLRE)","XLRE"]]],["Gold · Silver · Crude",[["Gold","GC=F"],["Silver","SI=F"],["Gold & Silver Index (XAU)","^XAU"],["Gold Miners Index (HUI)","^HUI"],["Crude Oil WTI","CL=F"],["Crude Oil Brent","BZ=F"],["Natural Gas","NG=F"],["Copper","HG=F"],["Aluminium","ALI=F"],["Platinum","PL=F"],["Palladium","PA=F"]]],["Dollar · Yield · Currency",[["US Dollar Index","DX-Y.NYB"],["USD/INR","INR=X"],["EUR/INR","EURINR=X"],["GBP/INR","GBPINR=X"],["JPY/INR","JPYINR=X"],["EUR/USD","EURUSD=X"],["GBP/USD","GBPUSD=X"],["USD/JPY","JPY=X"],["USD/CNY","CNY=X"],["US 10Y Yield","^TNX"],["US 5Y Yield","^FVX"],["US 30Y Yield","^TYX"],["US 13W T-Bill","^IRX"]]]];
+const CS_CATY = {}; CS_CAT.forEach(g => g[1].forEach(x => { CS_CATY[x[0].toUpperCase()] = x[1]; }));
+const csCatS = (x, m) => x[2] && m === "in" ? x[0] : "@" + x[0];      /* how it is kept in a list */
+const csWlY = (s, m) => s.charAt(0) === "@" ? CS_CATY[s.slice(1).toUpperCase()] || "" : csFeedY(s, m);
+const csWlN = s => s.charAt(0) === "@" ? s.slice(1) : s, csWlF = p => p.toFixed(Math.abs(p) < 10 ? 4 : 2);
+const csWlOk = s => /^@[^\u0000-\u001f<>"`\\]{2,48}$/.test(s) || /^[A-Z0-9&.\-]{1,20}$/.test(s);
+CS.wls = {}; CS.wlq = {};
+function csSay(t) { let b = $("csToast"); if (!b) { b = document.createElement("div"); b.id = "csToast"; document.body.appendChild(b); } b.textContent = t; b.classList.add("on"); clearTimeout(csSay.t); csSay.t = setTimeout(() => b.classList.remove("on"), 3200); }
+/* the lists of a market, asked once */
+function csWlGet(m, ok, no) {
+  if (CS.wls[m]) { ok(CS.wls[m]); return; } if (CS.wlq[m]) { CS.wlq[m].push([ok, no]); return; } CS.wlq[m] = [[ok, no]];
+  const end = (i, x) => { const q = CS.wlq[m] || []; delete CS.wlq[m]; q.forEach(f => f[i] && f[i](x)); };
+  google.script.run.withSuccessHandler(r => {
+    const lists = r && Array.isArray(r.lists) && r.lists.length ? r.lists : [{ n: "Watchlist 1", s: [] }];
+    const W = CS.wls[m] = { m, lists, a: Math.min(Math.max(0, (r && r.a) | 0), lists.length - 1), q: {}, n: 0 };
+    Object.defineProperty(W, "list", { get() { return this.lists[this.a].s; }, set(v) { this.lists[this.a].s = v; } }); end(0, W);
+  }).withFailureHandler(e => end(1, e)).getWatchlists(window.DASH2_KEY || "", m);
+}
+/* puts symbols into list i: how many are new, how many found no room (100 in a list) */
+function csWlPut(W, i, syms) { const L = W.lists[i].s, o = { n: 0, had: 0, left: 0 }; syms.forEach(s => { if (!csWlOk(s)) return; if (L.includes(s)) o.had++; else if (L.length >= 100) o.left++; else { L.push(s); o.n++; } }); return o; }
+function csStarUi() { const b = $("csStar"), W = CS.wls[csWlM()]; if (!b) return; const s = csWlCur(), on = !!W && W.lists.some(l => l.s.includes(s)); b.classList.toggle("on", on); b.firstElementChild.textContent = on ? "★" : "☆"; b.title = on ? "This chart is saved in a watchlist" : "Save this chart in a watchlist"; }
+const csWlCur = () => { const s = String(CS.sym || ""); return s.charAt(0) === "@" ? s : s.toUpperCase(); };
+/* the small window that asks for the list: one share or index = ☆ / ★ for every list; many = "Add" */
+function csWlPick(m, syms, title) {
+  let o = $("csPk"); if (!o) { o = document.createElement("div"); o.id = "csPk"; document.body.appendChild(o); o.addEventListener("click", e => { if (e.target === o) o.classList.remove("on"); }); document.addEventListener("keydown", e => { if (e.key === "Escape" && o.classList.contains("on")) { e.stopImmediatePropagation(); o.classList.remove("on"); } }, true); }
+  syms = [...new Set(syms)].filter(csWlOk); const one = syms.length === 1;
+  const draw = (W, msg) => {
+    o.innerHTML = `<div class="csPkC"><div class="csPkH"><b>${one ? "☆ " + lgEsc(csWlN(syms[0])) : "☆ " + syms.length + " shares"}</b><span>${m === "us" ? "US" : "India"} watchlists</span><button type="button" data-x="1" aria-label="Close">✕</button></div>${title ? `<div class="csPkT">${lgEsc(title)}</div>` : ""}` +
+      (W ? `<div class="csPkL">${W.lists.map((l, i) => { const h = one && l.s.includes(syms[0]); return `<button type="button" data-i="${i}" class="${h ? "on" : ""}"><i>${one ? h ? "★" : "☆" : "＋"}</i><span>${lgEsc(l.n)}</span><em>${l.s.length}</em></button>`; }).join("")}</div>` +
+        `<div class="csPkN"><input maxlength="30" placeholder="New list name" aria-label="New list name"><button type="button" data-n="1">＋ New list</button></div>` : `<div class="csPkT">Loading…</div>`) +
+      `<div class="csPkM">${lgEsc(msg || "")}</div>${one ? "" : `<div class="csPkF"><button type="button" data-c="1">📋 Copy the names</button></div>`}</div>`;
+    o.querySelector("[data-x]").onclick = () => o.classList.remove("on");
+    const c = o.querySelector("[data-c]"); if (c) c.onclick = () => { const t = syms.map(csWlN).join(", "), done = k => draw(W, k ? "Copied " + syms.length + " names" : "This browser did not allow copying");
+      const old = () => { const a = document.createElement("textarea"); a.value = t; a.style.cssText = "position:fixed;left:-999px"; document.body.appendChild(a); a.select(); let k = false; try { k = document.execCommand("copy"); } catch (e) {} a.remove(); done(k); };
+      try { navigator.clipboard.writeText(t).then(() => done(true), old); } catch (e) { old(); } };
+    if (!W) return;
+    const say = (r, n) => `${r.n} added to "${n}"` + (r.had ? ` · ${r.had} already there` : "") + (r.left ? ` · ${r.left} left out: a list holds 100` : "");
+    const save = t => csWlSave(W, e => draw(W, e ? "Not saved: " + e : t)), full = t => { draw(W, t); if (CS.wl === W) csWlDraw(); csStarUi(); };
+    o.querySelectorAll("[data-i]").forEach(b => b.onclick = () => { const i = +b.dataset.i, l = W.lists[i]; let t; if (one && l.s.includes(syms[0])) { l.s = l.s.filter(x => x !== syms[0]); t = `Removed from "${l.n}"`; } else t = say(csWlPut(W, i, syms), l.n); full("Saving…"); save(t); });
+    const nw = () => { const f = o.querySelector(".csPkN input"), n = f.value.trim().slice(0, 30); if (!n) { f.focus(); return; } if (W.lists.length >= 20) { draw(W, "At most 20 lists"); return; } if (W.lists.some(l => l.n.toLowerCase() === n.toLowerCase())) { draw(W, "There is already a list with this name"); return; } W.lists.push({ n, s: [] }); const t = say(csWlPut(W, W.lists.length - 1, syms), n); full("Saving…"); save(t); };
+    o.querySelector("[data-n]").onclick = nw; o.querySelector(".csPkN input").onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") nw(); else if (e.key === "Escape") o.classList.remove("on"); };
+  };
+  o.classList.add("on"); draw(CS.wls[m] || null); if (!CS.wls[m]) csWlGet(m, W => draw(W), e => draw(null, "NOT FOUND — " + String(e && e.message || e)));
+}
+/* ☆ beside every share and index of the screener and sector tables, and one button for the whole table */
+function csWlTables() {
+  document.querySelectorAll("#t-st table, #t-gs table").forEach(t => {
+    const L = [...t.querySelectorAll(".csn[data-cs]")]; L.forEach(b => { if (b.nextElementSibling && b.nextElementSibling.classList.contains("csAddB")) return; const a = document.createElement("button"); a.type = "button"; a.className = "csAddB"; a.textContent = "☆"; a.title = "Save in a chart watchlist"; b.after(a); });
+    const box = t.closest(".tbl") || t; let h = box.previousElementSibling; h = h && h.classList.contains("csAddH") ? h : null; const n = new Set(L.map(b => b.dataset.cs)).size;
+    if (!n) { if (h) h.remove(); return; } if (!h) { h = document.createElement("div"); h.className = "csAddH"; h.innerHTML = `<button type="button"></button>`; box.before(h); }
+    const x = `☆ Save all ${n} in a chart watchlist`; if (h.firstChild.textContent !== x) h.firstChild.textContent = x;
+  });
+}
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest(".csAddB"), h = e.target.closest && e.target.closest(".csAddH button"); if (!a && !h) return; e.stopPropagation(); e.preventDefault();
+  if (a) { const b = a.previousElementSibling; csWlPick(b.dataset.cm === "us" ? "us" : "in", [b.dataset.cs]); return; }
+  const box = h.parentElement.nextElementSibling, L = [...box.querySelectorAll(".csn[data-cs]")]; if (L.length) csWlPick(L[0].dataset.cm === "us" ? "us" : "in", L.map(b => b.dataset.cs), "The names of this table, in this order");
+}, true);
+{ let t = 0; const go = () => { t = 0; try { csWlTables(); } catch (e) {} }, w = () => ["t-st", "t-gs"].forEach(i => { const s = document.getElementById(i); if (s) new MutationObserver(() => { if (!t) t = setTimeout(go, 60); }).observe(s, { childList: true, subtree: true }); }); if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", w); else w(); }
 function csWlShow(on, remember) {
   const w = $("csWl"); if (!w) return;
   w.classList.toggle("on", on); $("csWlB").classList.toggle("on", on);
@@ -573,59 +679,61 @@ function csWlShow(on, remember) {
 }
 function csWlM() { return CS.m === "us" ? "us" : "in"; }
 function csWlLoad() {
-  const m = csWlM(), w = $("csWl");
-  if (CS.wl && CS.wl.m === m) { csWlDraw(); csWlPrices(); return; }
-  w.innerHTML = `<div class="csWlH"><b>Watchlist</b></div><div class="src" style="padding:6px">Loading…</div>`;
-  google.script.run.withSuccessHandler(r => {
-    const lists = r && Array.isArray(r.lists) && r.lists.length ? r.lists : [{ n: "Watchlist 1", s: [] }];
-    CS.wl = { m, lists, a: Math.min(Math.max(0, (r && r.a) | 0), lists.length - 1), q: {} };
-    Object.defineProperty(CS.wl, "list", { get() { return this.lists[this.a].s; }, set(v) { this.lists[this.a].s = v; } });
-    csWlDraw(); csWlPrices();
-  }).withFailureHandler(e => { w.innerHTML = `<div class="csWlH"><b>Watchlist</b></div><div class="src" style="padding:6px">NOT FOUND — ${lgEsc(String(e && e.message || e))}</div>`; }).getWatchlists(window.DASH2_KEY || "", m);
+  const m = csWlM(), w = $("csWl"); if (!CS.wls[m]) w.innerHTML = `<div class="csWlH"><b>Watchlist</b></div><div class="src" style="padding:6px">Loading…</div>`;
+  csWlGet(m, W => { csStarUi(); if (csWlM() !== m) return; CS.wl = W; csWlDraw(); csWlPrices(); }, e => { if (csWlM() === m) w.innerHTML = `<div class="csWlH"><b>Watchlist</b></div><div class="src" style="padding:6px">NOT FOUND — ${lgEsc(String(e && e.message || e))}</div>`; });
 }
 function csWlDraw() {
   const W = CS.wl, w = $("csWl"); if (!W || !w) return;
-  const cur = String(CS.sym || "").toUpperCase(), canAdd = cur && cur.charAt(0) !== "@" && !W.list.includes(cur);
+  const cur = csWlCur(), canAdd = cur && !W.list.includes(cur), top = w.scrollTop, typed = $("csWlIn") ? $("csWlIn").value : "", foc = document.activeElement === $("csWlIn");
   w.innerHTML = `<div class="csWlH"><b>Watchlists · ${W.m === "us" ? "US" : "NSE"}</b><button type="button" id="csWlX" title="Hide">✕</button></div>` +
     `<div class="csWlS"><select id="csWlSel" title="Choose a list">${W.lists.map((l, i) => `<option value="${i}" ${i === W.a ? "selected" : ""}>${lgEsc(l.n)} (${l.s.length})</option>`).join("")}<option value="+">＋ New list…</option></select>` +
     `<button type="button" id="csWlRen" title="Rename this list">✏️</button><button type="button" id="csWlDel" title="Delete this list">🗑</button></div>` +
-    `<div class="csWlAdd"><input id="csWlIn" placeholder="${W.m === "us" ? "e.g. AAPL" : "e.g. RELIANCE"}" maxlength="20" autocapitalize="characters"><button type="button" id="csWlGo" title="Add">➕</button></div>` +
-    (canAdd ? `<button type="button" id="csWlCur" class="csWlCur">➕ ${lgEsc(cur)}</button>` : "") +
+    `<div class="csWlAdd"><input id="csWlIn" placeholder="${W.m === "us" ? "AAPL, MSFT …" : "RELIANCE, TCS …"}" title="One or many names, with a comma or space between them" maxlength="2000" autocapitalize="characters"><button type="button" id="csWlGo" title="Add">➕</button></div>` +
+    (canAdd ? `<button type="button" id="csWlCur" class="csWlCur">➕ ${lgEsc(csWlN(cur))}</button>` : "") +
+    `<button type="button" id="csWlCat" class="csWlCur csWlCatB${CS.cat ? " on" : ""}">📚 Index · Sector · ETF · Gold · Dollar</button>` +
+    (CS.cat ? `<div class="csCat">${CS_CAT.map((g, i) => `<details data-g="${i}"${CS.catO === i ? " open" : ""}><summary>${lgEsc(g[0])}<em>${g[1].length}</em></summary><div class="csCatA"><button type="button" data-all="${i}">＋ Add all</button><button type="button" data-new="${i}">＋ As a new list</button></div>${g[1].map((x, j) => { const s = csCatS(x, W.m), h = W.list.includes(s); return `<div class="csCatR" data-s="${lgEsc(s)}"><span title="Open the chart">${lgEsc(x[0])}${x[2] ? `<small>${lgEsc(x[2])}</small>` : ""}</span><button type="button" class="${h ? "on" : ""}" title="${h ? "Remove from this list" : "Add to this list"}">${h ? "★" : "☆"}</button></div>`; }).join("")}</details>`).join("")}</div>` :
     `<div class="csWlK"><span>Symbol</span><span>Last</span><span>Chg%</span></div><div class="csWlL">${W.list.length ? W.list.map(s => { const q = W.q[s] || {}, up = typeof q.ch === "number" ? q.ch >= 0 : null;
-      return `<div class="csWlR ${s === cur ? "on" : ""}" data-s="${lgEsc(s)}"><span class="csWlN">${lgEsc(s)}</span><span class="csWlL1">${typeof q.p === "number" ? q.p.toFixed(2) : ""}</span><span class="csWlP ${up === null ? "" : up ? "up" : "dn"}" title="${typeof q.p === "number" ? "Price " + q.p.toFixed(2) : ""}">${typeof q.ch === "number" ? (q.ch > 0 ? "+" : "") + q.ch.toFixed(2) + "%" : q.err ? "NOT FOUND" : "…"}</span><button type="button" class="csWlD" data-s="${lgEsc(s)}" title="Remove">🗑</button></div>`; }).join("")
-      : `<div class="src" style="padding:8px">No stocks yet — type a name above and tap ➕</div>`}</div>`;
-  const add = s => { s = String(s || "").trim().toUpperCase().replace(/\.NS$/, ""); if (!/^[A-Z0-9&.\-]{1,20}$/.test(s)) { $("csWlIn").value = ""; $("csWlIn").placeholder = "letters / numbers only"; return; }
-    if (W.list.includes(s)) return; W.list.push(s); csWlSave(); csWlDraw(); csWlPrices(); };
+      return `<div class="csWlR ${s === cur ? "on" : ""}" data-s="${lgEsc(s)}"><span class="csWlN" title="${lgEsc(csWlN(s))}">${lgEsc(csWlN(s))}</span><span class="csWlL1">${typeof q.p === "number" ? csWlF(q.p) : ""}</span><span class="csWlP ${up === null ? "" : up ? "up" : "dn"}" title="${typeof q.p === "number" ? "Price " + csWlF(q.p) : ""}">${typeof q.ch === "number" ? (q.ch > 0 ? "+" : "") + q.ch.toFixed(2) + "%" : q.err ? "NOT FOUND" : "…"}</span><button type="button" class="csWlD" data-s="${lgEsc(s)}" title="Remove">🗑</button></div>`; }).join("")
+      : `<div class="src" style="padding:8px">Nothing here yet — type names above and tap ➕, or open 📚</div>`}</div>`);
+  w.scrollTop = top; if (typed) $("csWlIn").value = typed; if (foc) $("csWlIn").focus();
+  const go = () => { csWlSave(); csWlDraw(); csWlPrices(); csStarUi(); }, done = r => { if (r.left) csSay(`${r.left} left out: a list holds 100`); go(); };
+  const add = t => { t = String(t || "").trim().toUpperCase(); if (!t) return; const c = CS_CATY[t] && CS_CAT.flatMap(g => g[1]).find(x => x[0].toUpperCase() === t), L = c ? [csCatS(c, W.m)] : t.split(/[\s,;]+/).map(s => s.replace(/^NSE:/, "").replace(/\.NS$/, "")).filter(s => /^[A-Z0-9&.\-]{1,20}$/.test(s)); $("csWlIn").value = ""; if (!L.length) { $("csWlIn").placeholder = "letters / numbers only"; return; } done(csWlPut(W, W.a, L)); };
   $("csWlGo").onclick = () => add($("csWlIn").value);
-  $("csWlIn").onkeydown = e => { if (e.key === "Enter") add($("csWlIn").value); };
-  if ($("csWlCur")) $("csWlCur").onclick = () => add(cur);
+  $("csWlIn").onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") add($("csWlIn").value); };
+  if ($("csWlCur")) $("csWlCur").onclick = () => done(csWlPut(W, W.a, [cur]));
+  $("csWlCat").onclick = () => { CS.cat = !CS.cat; csWlDraw(); if (!CS.cat) csWlPrices(); };
+  w.querySelectorAll(".csCat details").forEach(d => d.ontoggle = () => { const i = +d.dataset.g; if (d.open) { CS.catO = i; w.querySelectorAll(".csCat details[open]").forEach(x => { if (x !== d) x.open = false; }); } else if (CS.catO === i) CS.catO = -1; });
+  w.querySelectorAll(".csCatR").forEach(r => { const s = r.dataset.s; r.firstElementChild.onclick = () => { if (window.innerWidth < 900) csWlShow(false, false); csOpen(s, W.m, null); }; r.lastElementChild.onclick = () => { if (W.list.includes(s)) { W.list = W.list.filter(x => x !== s); go(); } else done(csWlPut(W, W.a, [s])); }; });
+  w.querySelectorAll("[data-all]").forEach(b => b.onclick = () => done(csWlPut(W, W.a, CS_CAT[+b.dataset.all][1].map(x => csCatS(x, W.m)))));
+  w.querySelectorAll("[data-new]").forEach(b => b.onclick = () => { const g = CS_CAT[+b.dataset.new]; if (W.lists.length >= 20) { csSay("At most 20 lists"); return; } let n = g[0].replace(/ · /g, " ").slice(0, 26), k = 2; const has = x => W.lists.some(l => l.n.toLowerCase() === x.toLowerCase()); if (has(n)) { while (has(n + " " + k)) k++; n += " " + k; } W.lists.push({ n, s: [] }); W.a = W.lists.length - 1; CS.cat = false; w.scrollTop = 0; done(csWlPut(W, W.a, g[1].map(x => csCatS(x, W.m)))); });
   $("csWlX").onclick = () => csWlShow(false, true);
   $("csWlSel").onchange = e => {
     const v = e.target.value;
     if (v === "+") {
       const n = (prompt("Name of the new list:", "Watchlist " + (W.lists.length + 1)) || "").trim().slice(0, 30);
       if (!n) { csWlDraw(); return; }
-      if (W.lists.length >= 20) { $("csMsg").textContent = "At most 20 lists"; csWlDraw(); return; }
+      if (W.lists.length >= 20) { csSay("At most 20 lists"); csWlDraw(); return; }
       W.lists.push({ n, s: [] }); W.a = W.lists.length - 1;
     } else W.a = Number(v);
-    csWlSave(); csWlDraw(); csWlPrices();
+    go();
   };
   $("csWlRen").onclick = () => { const n = (prompt("New name for this list:", W.lists[W.a].n) || "").trim().slice(0, 30); if (!n) return; W.lists[W.a].n = n; csWlSave(); csWlDraw(); };
   $("csWlDel").onclick = () => {
-    if (!confirm(`Delete the list "${W.lists[W.a].n}" (${W.list.length} stocks)?`)) return;
+    if (!confirm(`Delete the list "${W.lists[W.a].n}" (${W.list.length} names)?`)) return;
     W.lists.splice(W.a, 1); if (!W.lists.length) W.lists.push({ n: "Watchlist 1", s: [] }); W.a = Math.min(W.a, W.lists.length - 1);
-    csWlSave(); csWlDraw(); csWlPrices();
+    go();
   };
-  w.querySelectorAll(".csWlD").forEach(b => b.onclick = e => { e.stopPropagation(); W.list = W.list.filter(x => x !== b.dataset.s); csWlSave(); csWlDraw(); });
+  w.querySelectorAll(".csWlD").forEach(b => b.onclick = e => { e.stopPropagation(); W.list = W.list.filter(x => x !== b.dataset.s); csWlSave(); csWlDraw(); csStarUi(); });
   w.querySelectorAll(".csWlR").forEach(r => r.onclick = () => { if (r.dataset.s === cur) return; if (window.innerWidth < 900) csWlShow(false, false); csOpen(r.dataset.s, W.m, null); });
 }
-function csWlSave() {
-  const W = CS.wl; if (!W) return;
-  google.script.run.withSuccessHandler(r => { if (r && Array.isArray(r.lists) && CS.wl === W) { W.lists = r.lists; W.a = Math.min(r.a | 0, W.lists.length - 1); csWlDraw(); } })
-    .withFailureHandler(e => { $("csMsg").textContent = "Watchlist not saved: " + (e && e.message || e); }).saveWatchlists(window.DASH2_KEY || "", W.m, { lists: W.lists, a: W.a });
+/* one save after the other; the answer of an older save never takes back a newer change */
+function csWlSave(W, then) {
+  W = W || CS.wl; if (!W) return; const n = ++W.n;
+  google.script.run.withSuccessHandler(r => { if (n === W.n && r && Array.isArray(r.lists)) { W.lists = r.lists; W.a = Math.min(r.a | 0, W.lists.length - 1); if (CS.wl === W && $("csWl")) csWlDraw(); csStarUi(); } if (then) then(""); })
+    .withFailureHandler(e => { const t = String(e && e.message || e); if (then) then(t); else csSay("Watchlist not saved: " + t); }).saveWatchlists(window.DASH2_KEY || "", W.m, { lists: W.lists, a: W.a });
 }
 function csWlPrices() {
-  const W = CS.wl; if (!W || !W.list.length || !$("csWl").classList.contains("on")) return;
+  const W = CS.wl; if (!W || CS.cat || !W.list.length || !$("csWl").classList.contains("on")) return;
   google.script.run.withSuccessHandler(r => { if (CS.wl !== W || !r) return; Object.assign(W.q, r); csWlDraw(); })
     .withFailureHandler(() => {}).getWatchQuotes(window.DASH2_KEY || "", W.m, W.list);
 }
@@ -726,7 +834,7 @@ function csLeg(i, T, O, H, L, C, V) {
 #csInd,#csCfg{border-radius:0;border:0;border-left:1px solid #2d3343;background:#171b26}.csCfgF{background:#171b26}
 #csFs{display:none!important}#csOv.csTab #csFs{display:inline-flex!important}
 #csOv.csPlain .csPane{background-color:#000;background-image:none}#csOv.csPlain:not(.csDay) #csCard{background:#000}
-@media(min-width:900px){.csRail{display:flex}}
+#csToast{position:fixed;left:50%;bottom:70px;transform:translate(-50%,20px);background:#111827;color:#fff;border:1px solid #38bdf8;border-radius:10px;padding:9px 14px;font-size:13px;z-index:2147483001;opacity:0;pointer-events:none;transition:.2s;max-width:88vw}#csToast.on{opacity:1;transform:translate(-50%,0)}#csPk{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;padding:14px}#csPk.on{display:flex}.csPkC{background:#0f1726;color:#e5e9f2;border:1px solid #334155;border-radius:14px;width:min(360px,100%);max-height:84vh;display:flex;flex-direction:column;box-shadow:0 18px 60px rgba(0,0,0,.6);font-size:14px;overflow:hidden}.csPkH{display:flex;align-items:center;gap:8px;padding:11px 12px;border-bottom:1px solid #24324d}.csPkH b{color:#facc15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.csPkH span{color:#94a3b8;font-size:12px;flex:1;white-space:nowrap}.csPkH button{background:transparent;border:0;color:#94a3b8;font-size:16px;cursor:pointer;padding:4px 6px}.csPkT{padding:7px 12px 0;color:#94a3b8;font-size:12px}.csPkL{overflow:auto;padding:6px}.csPkL button{display:flex;align-items:center;gap:9px;width:100%;background:transparent;border:0;border-radius:8px;color:inherit;padding:9px 8px;cursor:pointer;text-align:left;font-size:14px}.csPkL button:hover{background:#1b2744}.csPkL i{font-style:normal;font-size:18px;width:20px;color:#94a3b8;line-height:1}.csPkL .on i{color:#facc15}.csPkL span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.csPkL em{font-style:normal;color:#94a3b8;font-size:12px}.csPkN{display:flex;gap:6px;padding:6px 12px}.csPkN input{flex:1;min-width:0;background:#0b1220;border:1px solid #334155;color:inherit;border-radius:8px;padding:8px;font-size:14px}.csPkN button,.csPkF button{background:#1d4ed8;border:0;color:#fff;border-radius:8px;padding:8px 10px;cursor:pointer;font-size:13px;white-space:nowrap}.csPkF{padding:0 12px 12px}.csPkF button{background:#1e293b;width:100%}.csPkM{min-height:18px;padding:3px 12px 10px;font-size:12.5px;color:#4ade80}.csAddB{background:transparent;border:0;color:#94a3b8;cursor:pointer;font-size:15px;line-height:1;padding:2px 5px;vertical-align:-1px}.csAddB:hover{color:#facc15}.csAddH{margin:4px 0 6px}.csAddH button{background:transparent;border:1px solid #facc15;color:#facc15;border-radius:8px;padding:5px 10px;font-size:12.5px;font-weight:700;cursor:pointer}#csStar i{font-style:normal;font-size:17px;line-height:1}#csOv #csCard #csStar.on,#csOv #csCard #csStar.on i{color:#facc15!important}#csOv.csDay #csCard #csStar.on,#csOv.csDay #csCard #csStar.on i{color:#c77700!important}.csNavG #csStar .csBt{display:inline}#csWl .csWlR .csWlN{white-space:normal;overflow-wrap:anywhere;line-height:1.2}#csWl .csWlR .csWlL1,#csWl .csWlR .csWlP{width:auto;flex:0 0 auto;min-width:52px}#csWl .csWlR{gap:5px}.csWlCatB{width:calc(100% - 12px);text-align:left}.csWlCatB.on{border-color:#facc15}.csCat details{border-top:1px solid #262b38}.csCat summary{padding:8px;cursor:pointer;font-weight:700;font-size:12.5px;display:flex;justify-content:space-between}.csCat summary em{font-style:normal;color:#8b93a5;font-weight:500}.csCatA{display:flex;gap:6px;padding:0 8px 6px}.csCatA button{background:transparent;border:1px solid #334155;color:inherit;border-radius:6px;font-size:11.5px;padding:4px 7px;cursor:pointer}.csCatR{display:flex;align-items:center;gap:6px;padding:2px 4px 2px 10px;font-size:12.5px}.csCatR>span{flex:1;min-width:0;cursor:pointer;padding:5px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.csCatR small{color:#8b93a5;margin-left:6px;font-size:11px}.csCatR button{background:transparent;border:0;color:#8b93a5;font-size:17px;line-height:1;padding:5px 7px;cursor:pointer}.csCatR button.on{color:#facc15}#csOv.csDay .csCat details{border-color:#dfe3ea}#csOv.csDay .csCatR button.on{color:#c77700}.csNavG{display:flex;flex-direction:column;gap:2px;align-items:center}.csRail .csNavG button{flex-direction:column;gap:2px!important;height:42px;min-width:38px;padding:0 1px!important;font-size:9.5px!important}.csNavG>i{width:26px;height:1px;background:#262b38;margin:5px 0}#csOv.csDay .csNavG>i{background:#dfe3ea}@media(max-width:899px){.csRail{width:0}.csRail.nav{display:flex;width:38px}.csRail .csNavG>i{display:none}}@media(min-width:900px){.csRail{display:flex}}
 @media(max-width:899px){#csWl{width:min(260px,88%);background:#0f1219}}
 @media(max-width:600px){#csHead #csTitle{flex:0 0 auto}#csTfQ,#csClk{display:none}#csTool .csDt{width:40px;padding:4px 2px}.csLab .csNm{display:block;margin:0;font-size:13px}.csLgd>.csLab{white-space:normal}#csBot #csFoot{text-align:left}#csHead button{padding:0 7px!important}#csBot{height:auto;flex:0 0 auto;flex-wrap:wrap;padding:2px 4px}#csBot #csFoot{order:-1;flex:1 1 100%;margin:0 4px;line-height:15px;font-size:10.5px}#csLg{margin-left:auto}#csBot button{padding:0 6px!important}}
 #csOv.csTab:not(.csFull) #csBot{padding-right:72px}
@@ -1335,6 +1443,7 @@ document.addEventListener("keydown", e => {
    indicators and drawings stay as they are. The last candle also moves every second (csFeed… below). ---- */
 const CS_LIVE_MS = 1000;
 function csMktOpen(m) {
+  if (m === "x") { const w = new Date().getUTCDay(); return w > 0 && w < 6; }
   try { const p = {}; new Intl.DateTimeFormat("en-GB", { timeZone: m === "us" ? "America/New_York" : "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
       .formatToParts(new Date()).forEach(x => { p[x.type] = x.value; });
     if (p.weekday === "Sat" || p.weekday === "Sun") return false; const hm = p.hour + ":" + p.minute;
@@ -1344,7 +1453,7 @@ function csMktOpen(m) {
 function csFeedOld() { const k = csFeedOk() && CS.d && CF.last[CS.d.ysym], s = k ? Date.now() / 1000 - k.t : 0; return s > 120 ? ", last trade " + Math.round(s / 60) + " min ago" : ""; }
 function csLiveMark() {
   const f = $("csFoot"); if (!f || !CS.d) return; const old = f.querySelector(".csLive"); if (old) old.remove();
-  if (!csMktOpen(CS.m)) return;
+  if (!csMktOpen(csMkO())) return;
   const s = document.createElement("span"); s.className = "csLive"; const at = CS.liveAt ? new Date(CS.liveAt) : null;
   s.innerHTML = ` · <b style="color:#22c55e">\u25cf Live</b> (every second${at ? ", updated " + String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0") + ":" + String(at.getSeconds()).padStart(2, "0") : ""})`;
   s.innerHTML = s.innerHTML.replace(/^ · /, "") + " · "; f.insertBefore(s, f.firstChild); f.title = f.textContent;
@@ -1352,7 +1461,7 @@ function csLiveMark() {
 function csLiveTick() {
   const ov = $("csOv"); if (!ov || ov.style.display === "none" || !CS.d || CS.d.err || document.hidden || CS.liveBusy) return;
   const W = CS.dw || {}; if (W.tmp || W.drag || W.menu || document.querySelector(".csDtx")) return;   // never in the middle of a drawing
-  if (!csMktOpen(CS.m) || csFeedOk() && Date.now() - (CS.srvAt || 0) < 60000) return;
+  if (!csMktOpen(csMkO()) || csFeedOk() && Date.now() - (CS.srvAt || 0) < 60000) return;
   const sym = CS.sym, tf = CS.tf, m = CS.m; CS.liveBusy = 1; CS.srvAt = Date.now();
   google.script.run.withSuccessHandler(d => {
     CS.liveBusy = 0;
@@ -1380,7 +1489,7 @@ function csFeedDec(b64) {      /* one price message (protobuf): 1 symbol, 2 pric
 /* put one price into the candles d; 0 = not for these candles, 1 = the last candle changed, 2 = a new candle */
 function csFeedPut(d, k, m) {
   if (!d || !d.t || !d.t.length || !k) return 0; const off = d.gmtoff || 0, n = d.t.length - 1, dy = t => Math.floor((t + off) / 86400), day = dy(k.t), s = Math.floor(k.t + off) % 86400, y = String(d.ysym || "");
-  const ses = /\.(NS|BO)$|^\^(NSE|CNX|BSE)/.test(y) ? [33300, 55800] : m === "us" && !/=|-USD$|\.|^\^(?!GSPC|DJI|IXIC|NDX|RUT|VIX)/.test(y) ? [34200, 57600] : null; if (ses && (s < ses[0] || s >= ses[1] + 60)) return 0;
+  const ses = /\.(NS|BO)$|^\^(NSE|CNX|BSE|CRSLDX|INDIAVIX|NSMIDCP)/.test(y) ? [33300, 55800] : m === "us" && !/=|-USD$|\.|^\^(?!GSPC|DJI|IXIC|NDX|RUT|VIX)/.test(y) ? [34200, 57600] : null; if (ses && (s < ses[0] || s >= ses[1] + 60)) return 0;
   const upd = () => { if (k.p > d.h[n]) d.h[n] = k.p; if (k.p < d.l[n]) d.l[n] = k.p; d.c[n] = k.p; return 1; }, add = (t, o, h, l) => { d.t.push(t); d.o.push(o); d.h.push(h); d.l.push(l); d.c.push(k.p); d.v.push(0); return 2; };
   if (/^1(d|wk|mo)$/.test(d.tf)) { const L = dy(d.t[n]); if (day < L) return 0;
     if (d.tf === "1d") { if (day === L) return upd(); if (!ses) return 0; const o = k.o || k.p; return add(Math.floor(k.t), o, Math.max(o, k.p, k.h || 0), Math.min(o, k.p, k.l || k.p)); }
@@ -1399,17 +1508,17 @@ function csFeedRe() {      /* draw everything again from the candles at hand, lo
   if (r && add > 0 && r.to >= n0 - 2) r = { from: r.from + add, to: r.to + add }; CF.drawn = Date.now(); csDraw(CS.d, r); return true;
 }
 function csFeedPrice(k) {
-  CF.last[k.s] = k; const W = CS.wl; if (W && W.q) { const m = W.m; W.list.forEach(s => { if (csFeedY(s, m) !== k.s) return; const q = W.q[s] = Object.assign({}, W.q[s], { p: k.p }, k.ch === null ? {} : { ch: k.ch }); delete q.err;
-    document.querySelectorAll("#csWl .csWlR").forEach(e => { if (e.dataset.s !== s) return; const x = e.querySelector(".csWlP"), y = e.querySelector(".csWlL1"); if (y) y.textContent = q.p.toFixed(2); if (!x || typeof q.ch !== "number") return; x.className = "csWlP " + (q.ch >= 0 ? "up" : "dn"); x.title = "Price " + q.p.toFixed(2); x.textContent = (q.ch > 0 ? "+" : "") + q.ch.toFixed(2) + "%"; }); }); }
-  const d = CS.d; if (!d || d.err || d.ysym !== k.s || !csMktOpen(CS.m)) return; CS.liveAt = Date.now(); const n0 = d.t.length, r = csFeedPut(d, k, CS.m); if (!r) return; if (!d.live) d.live = n0; const c = CS.charts[0]; if (!c || !c.s0 || !c.a) return;
+  CF.last[k.s] = k; const W = CS.wl; if (W && W.q) { const m = W.m; W.list.forEach(s => { if (csWlY(s, m) !== k.s) return; const q = W.q[s] = Object.assign({}, W.q[s], { p: k.p }, k.ch === null ? {} : { ch: k.ch }); delete q.err;
+    document.querySelectorAll("#csWl .csWlR").forEach(e => { if (e.dataset.s !== s) return; const x = e.querySelector(".csWlP"), y = e.querySelector(".csWlL1"); if (y) y.textContent = csWlF(q.p); if (!x || typeof q.ch !== "number") return; x.className = "csWlP " + (q.ch >= 0 ? "up" : "dn"); x.title = "Price " + csWlF(q.p); x.textContent = (q.ch > 0 ? "+" : "") + q.ch.toFixed(2) + "%"; }); }); }
+  const d = CS.d; if (!d || d.err || d.ysym !== k.s || !csMktOpen(csMkO())) return; CS.liveAt = Date.now(); const n0 = d.t.length, r = csFeedPut(d, k, CS.m); if (!r) return; if (!d.live) d.live = n0; const c = CS.charts[0]; if (!c || !c.s0 || !c.a) return;
   if (d.t.length !== c.a.n0) { csFeedRe(); return; } const A = c.a, i = A.T.length - 1, n = d.t.length - 1; A.O[i] = d.o[n]; A.H[i] = d.h[n]; A.L[i] = d.l[n]; A.C[i] = d.c[n];
   try { c.s0.update({ time: A.T[i], open: d.o[n], high: d.h[n], low: d.l[n], close: d.c[n] }); if (!CS.hov) csLeg(i, A.T, A.O, A.H, A.L, A.C, A.V); if (CS.dw && typeof csDwSched === "function") csDwSched(); } catch (e) {}
 }
 const csFeedY = (s, m) => /^[\^]|=|\.(NYB|NS|BO|SS|SZ|L|DE|T|HK)$/.test(s) ? s : m === "in" ? s.replace(/\.NS$/i, "") + ".NS" : s.replace(/\./g, "-");
 function csFeedStop() { const w = CF.ws; CF.ws = null; CF.open = 0; CF.subs = ""; if (w) { w.onclose = w.onmessage = w.onerror = w.onopen = null; try { w.close(); } catch (e) {} } }
 function csFeedRun() {
-  const ov = $("csOv"), now = Date.now(), want = ov && ov.style.display !== "none" && CS.d && !CS.d.err && CS.d.ysym && !document.hidden && csMktOpen(CS.m); if (!want) { if (CF.ws) csFeedStop(); return; }
-  const wl = CS.wl && $("csWl") && $("csWl").classList.contains("on") ? CS.wl.list.map(s => csFeedY(s, CS.wl.m)) : [], L = [...new Set([CS.d.ysym].concat(wl))];
+  const ov = $("csOv"), now = Date.now(), want = ov && ov.style.display !== "none" && CS.d && !CS.d.err && CS.d.ysym && !document.hidden && csMktOpen(csMkO()); if (!want) { if (CF.ws) csFeedStop(); return; }
+  const wl = CS.wl && !CS.cat && $("csWl") && $("csWl").classList.contains("on") ? CS.wl.list.map(s => csWlY(s, CS.wl.m)).filter(Boolean) : [], L = [...new Set([CS.d.ysym].concat(wl))];
   if (!CF.ws) { if (now < CF.next) return; CF.tries++; CF.next = now + Math.min(300000, 5000 * Math.pow(2, Math.min(6, CF.tries - 1))); try { const w = CF.ws = new WebSocket("wss://streamer.finance.yahoo.com/?version=2"); CF.msg = now;
       w.onopen = () => { if (CF.ws === w) CF.open = 1; csFeedRun(); }; w.onclose = w.onerror = () => { if (CF.ws === w) csFeedStop(); };
       w.onmessage = e => { if (CF.ws !== w) return; let k = null; try { const x = String(e.data), j = x.charAt(0) === "{" ? JSON.parse(x) : { type: "pricing", message: x }; if (j.type === "pricing") k = csFeedDec(j.message); } catch (er) { k = null; } if (!k) return; CF.msg = Date.now(); CF.tries = 0; csFeedPrice(k); }; } catch (e) { CF.ws = null; } return; }
@@ -1499,7 +1608,7 @@ function csCfg(k, tab) {
     ? `<label class="csIr"><input type="checkbox" id="csCfgOn" ${CS_IND[k] ? "checked" : ""}><span>Show on the chart</span></label>` +
       (fs.length ? fs.map(f => `<label class="csIr"><span>${f[1] === "1" || f[1] === "2" || f[1] === "3" ? r[1] + " " + f[1] + " period" : f[1]}</span><input type="number" class="csIn csCfgN" data-k="${f[0]}" value="${CS_IND[f[0]] || ""}" min="${f[2] ? 0.1 : 1}" max="${/^rsi[UL]$/.test(f[0]) ? 99 : 500}" step="${f[2] || 1}"></label>`).join("") : `<div class="src" style="margin:8px 0">No inputs for this indicator.</div>`)
     : tab === "st"
-    ? (sks.length ? sks.map(([sk, nm]) => `<div class="csIr csStR"><label style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer"><input type="checkbox" class="csVisC" data-v="${sk}" ${csStR(sk)[4] ? "checked" : ""}><span>${nm}</span></label>${sw(sk)}</div>`).join("") : `<div class="src" style="margin:8px 0">This indicator has no line style to change.</div>`) +
+    ? (k === "vol" ? `<div class="csIr"><span>Bars</span><span class="csVq"><button type="button" data-vq="100" class="${csStR("volU")[3] === 100 && csStR("volD")[3] === 100 ? "on" : ""}">Full colour</button><button type="button" data-vq="40" class="${csStR("volU")[3] === 40 && csStR("volD")[3] === 40 ? "on" : ""}">Light</button></span></div>` : "") + (sks.length ? sks.map(([sk, nm]) => `<div class="csIr csStR"><label style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer"><input type="checkbox" class="csVisC" data-v="${sk}" ${csStR(sk)[4] ? "checked" : ""}><span>${nm}</span></label>${sw(sk)}</div>`).join("") : `<div class="src" style="margin:8px 0">This indicator has no line style to change.</div>`) +
       `<div id="csPop"></div>`
     : `<div class="src" style="margin:6px 0 8px">Show ${lgEsc(r[1])} on these candle periods:</div>` +
       CS_VISB.map(([nm, b]) => `<label class="csIr"><input type="checkbox" class="csVb" data-b="${b}" ${(typeof CS_STY["vis" + k] === "number" ? CS_STY["vis" + k] : 31) & b ? "checked" : ""}><span>${nm}</span></label>`).join("");
@@ -1525,6 +1634,7 @@ function csCfg(k, tab) {
     if (m === 31) delete CS_STY["vis" + k]; else CS_STY["vis" + k] = m; redo(); });
   if (tab === "st") {
     const set = (sk, i, v) => { const a = csStR(sk); a[i] = v; CS_STY[sk] = a; redo(); };
+    p.querySelectorAll("[data-vq]").forEach(b => b.onclick = () => { ["volU", "volD"].forEach(sk => { const a = csStR(sk); a[3] = +b.dataset.vq; CS_STY[sk] = a; }); redo(); csCfg(k, "st"); });
     p.querySelectorAll(".csVisC").forEach(c => c.onchange = () => set(c.dataset.v, 4, c.checked ? 1 : 0));
     p.querySelectorAll(".csSw").forEach(b => b.onclick = e => { e.stopPropagation(); csPopOpen(k, b.dataset.sw, b); });
   }
@@ -1539,8 +1649,8 @@ function csPopOpen(k, sk, anchor) {
     pop.innerHTML = CS_PAL.map((row, i) => `<div class="csPr${i === 2 ? " gap" : ""}">${row.map(x => `<button type="button" class="csPc${x === cl ? " on" : ""}" data-c="${x}" style="background:${x}" title="${x}"></button>`).join("")}</div>`).join("") +
       `<div class="csPr gap">${cust.map(x => `<button type="button" class="csPc${x === cl ? " on" : ""}" data-c="${x}" style="background:${x}" title="${x}"></button>`).join("")}<label class="csPc csPlus" title="Your own colour">+<input type="color" id="csPcIn" value="${c}"></label></div>` +
       `<div class="csPh">Opacity</div><div class="csOpR"><input type="range" id="csOp" min="0" max="100" step="5" value="${op}" style="--c:${c}"><span class="csOpV"><input type="number" id="csOpN" min="0" max="100" value="${op}">%</span></div>` +
-      `<div class="csPh">Thickness</div><div class="csSeg">${[1, 2, 3, 4].map(n => `<button type="button" data-w="${n}" class="${Math.min(4, w) === n ? "on" : ""}"><b style="border-top-width:${n}px"></b></button>`).join("")}</div>` +
-      `<div class="csPh">Line style</div><div class="csSeg">${[[0, "solid"], [2, "dashed"], [1, "dotted"]].map(([n, css]) => `<button type="button" data-ls="${n}" class="${st === n ? "on" : ""}"><b style="border-top:2px ${css} currentColor"></b></button>`).join("")}</div>`;
+      (/^vol[UD]$/.test(sk) ? "" : `<div class="csPh">Thickness</div><div class="csSeg">${[1, 2, 3, 4].map(n => `<button type="button" data-w="${n}" class="${Math.min(4, w) === n ? "on" : ""}"><b style="border-top-width:${n}px"></b></button>`).join("")}</div>` +
+      `<div class="csPh">Line style</div><div class="csSeg">${[[0, "solid"], [2, "dashed"], [1, "dotted"]].map(([n, css]) => `<button type="button" data-ls="${n}" class="${st === n ? "on" : ""}"><b style="border-top:2px ${css} currentColor"></b></button>`).join("")}</div>`);
     pop.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { set(0, b.dataset.c); });
     $("csPcIn").oninput = e => { set(0, e.target.value); };
     $("csPcIn").onchange = e => { const v = e.target.value.toLowerCase(); if (!CS_PAL.flat().includes(v) && !cust.includes(v)) { cust.unshift(v); cust = cust.slice(0, 10); try { localStorage.setItem("csCust2", JSON.stringify(cust)); } catch (x) {} } draw(); };

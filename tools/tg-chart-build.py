@@ -32,6 +32,7 @@ sec = one(sec, '(every ${csFeedOk() ? "second" : "30 s"}${csFeedOld()}${at', "(e
 sec = one(sec, "setInterval(csFeedRun, 1000);", "")      # its prices come from the phone, never from the internet
 sec = one(sec, "data: Yahoo Finance (${d.ysym})", 'data: ${d.src || "Dhan"}')
 sec = one(sec, 'if (I.yhi) { const ms = keys.map', 'if (0) { const ms = keys.map')      # no 52-week high on one day's seconds
+sec = one(sec, 'if (I.ath) { const a = csAth', 'if (0) { const a = csAth')      # nor an all-time high: Dhan's candles here do not begin with the share's first day
 here = os.path.dirname(sys.argv[0])
 page = open(os.path.join(here, "sec-chart-shell.html"), encoding="utf-8").read()
 out = page.replace("/*__CHART_CODE__*/", sec.replace("</script", "<\\/script"))
