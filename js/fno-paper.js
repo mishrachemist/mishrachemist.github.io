@@ -66,11 +66,12 @@
     else if (p.day === today() && p.bid > 0 && over(B, p.day)) { close(p, p.bid, "Day's loss limit"); B.stop = p.day; B.stopWhy = "loss limit"; }
   }
   // the money that may go into the next call; Nifty and the stocks each have the whole amount
-  const pool = (B, sym) => B.p.filter(p => (sy(p) === SYM) === (sym === SYM)), room = (B, sym) => { const m = M_.get(), P = pool(B, sym); return M_.free(m.m, m.s, P.reduce((a, p) => a + (p.done && p.pl != null ? p.pl : 0), 0), P.reduce((a, p) => a + (p.done ? 0 : M_.pay(p.e, p.q)), 0)); };
+  const pool = (B, sym) => B.p.filter(p => (sy(p) === SYM) === (sym === SYM)), won = (B, sym) => pool(B, sym).reduce((a, p) => a + (p.done && p.pl != null ? p.pl : 0), 0), riskOf = (B, sym) => M_.risk(M_.get(), won(B, sym)), room = (B, sym) => { const m = M_.get(), P = pool(B, sym); return M_.free(m.m, m.s, won(B, sym), P.reduce((a, p) => a + (p.done ? 0 : M_.pay(p.e, p.q)), 0)); };
   // why this call is not bought ("" = buy it)
   function no(B, e, q) {
     const c = B.c, d = e.day; if (!c.on) return "Robot was off"; if (B.stop === d) return B.stopWhy === "loss limit" ? "Day's loss limit reached" : "STOP was pressed"; if (now() - e.t > LATE) return "Seen too late"; if (e.final) return "Call already over";
     if (!(e.lot > 0)) return "Lot size NOT FOUND"; if (!(e.ask > 0)) return "Ask price NOT FOUND"; 
+    if (!q && riskOf(B, e.sym) != null && M_.lots(room(B, e.sym), e.ask, e.lot)) return `1 lot's SL would lose ${rp(M_.loss(e.ask, e.sl, e.lot))}, the risk of a call is ${rp(riskOf(B, e.sym))}`;
     if (!q) return `1 lot needs ${rp(e.ask * e.lot)}, only ${rp(room(B, e.sym))} free`; const p = { e: e.ask, q, sl0: e.sl }, left = c.loss + dayPl(B, d); if (c.loss > 0 && risk(p) > left) return `Its SL would lose ${rp(risk(p))}, only ${rp(Math.max(0, left))} left for the day`; return "";
   }
   function sync() {
@@ -79,7 +80,7 @@
     const known = new Set(B.p.map(p => p.key).concat(B.s.map(s => s.key)));
     L.filter(e => e.day === d && !known.has(e.key)).sort((a, b) => a.t - b.t).forEach(e0 => {
       const la = e0.nx && now() - e0.t <= LATE ? askNow(e0.exp, e0.strike, e0.type) : null, e = la ? Object.assign({}, e0, { ask: la }) : e0;
-      const q = (e.lot || 0) * M_.lots(room(B, e.sym), e.ask, e.lot), why = no(B, e, q); if (why) { B.s.push({ key: e.key, day: e.day, t: e.t, k: e.strike, y: e.type, s: e.nx ? undefined : e.sym, why }); return; }
+      const q = (e.lot || 0) * M_.lots(room(B, e.sym), e.ask, e.lot, e.sl, riskOf(B, e.sym)), why = no(B, e, q); if (why) { B.s.push({ key: e.key, day: e.day, t: e.t, k: e.strike, y: e.type, s: e.nx ? undefined : e.sym, why }); return; }
       const p = { key: e.key, nr: e.nr || undefined, s: e.nx ? undefined : e.sym, n: q / e.lot, day: e.day, k: e.strike, y: e.type, exp: e.exp, q, t: now(), e: e.ask, c: e.entry, sl0: e.sl, sl: e.sl, t4: e.t2, L: e.b2 ? [] : e.l2 ? [e.l1 || null, e.l2, e.l3] : undefined, sec: la ? 1 : undefined, o: [] }; p.o.push([p.t, "BUY", p.e, `${p.n} lot(s), ${q} pcs`], [p.t, "SL", p.sl, "first SL"]); B.p.push(p);
       tell(`🤖 PAPER · bought ${name(p)}`, `${q} × ${f2(p.e)} = ${rp(q * p.e)} · SL ${f2(p.sl)} · play money`);
     });
