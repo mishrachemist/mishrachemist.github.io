@@ -141,7 +141,7 @@ function renderSopList() {
   const box = document.getElementById("sopList");
   if (!box) return;
   const lang = sopLang();
-  document.querySelectorAll("#sopLangSw button").forEach(b => { b.className = b.dataset.l === lang ? "" : "secondary"; });
+  document.querySelectorAll("#sopLangSw button").forEach(b => { b.className = b.dataset.l === lang ? "primary" : "secondary"; });
   const q = (document.getElementById("sopSearch").value || "").trim().toLowerCase();
   if (typeof sopReqRenderOpts === "function" && document.getElementById("sopReqOpts")) sopReqRenderOpts();
   const list = SOP_LIST.filter(x => !q || (x.no + " " + sopPlainText(x)).toLowerCase().includes(q));

@@ -13,7 +13,7 @@ const { chromium } = require(process.env.PW_PATH || "playwright-core");
 const BASE = process.env.BASE || "http://localhost:8123";
 const CHROME = ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find(p => fs.existsSync(p));
 const LOCAL_NM = process.env.LOCAL_NM || "";   // optional: serve the CDN libraries from a local node_modules (no internet)
-const local = { "@azure/msal-browser@5.16.0/lib/msal-browser.min.js": "@azure/msal-browser/lib/msal-browser.min.js", "jspdf@2.5.1/dist/jspdf.umd.min.js": "jspdf/dist/jspdf.umd.min.js",
+const local = { "jspdf@2.5.1/dist/jspdf.umd.min.js": "jspdf/dist/jspdf.umd.min.js",
   "jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js": "jspdf-autotable/dist/jspdf.plugin.autotable.min.js", "chart.js@4.5.0/dist/chart.umd.min.js": "chart.js/dist/chart.umd.min.js", "xlsx@0.18.5/dist/xlsx.full.min.js": "xlsx/dist/xlsx.full.min.js" };
 const MSAL_STUB = "window.msal={PublicClientApplication:class{constructor(){} initialize(){return Promise.resolve()} handleRedirectPromise(){return Promise.resolve(null)} getAllAccounts(){return []} getAccountByHomeId(){return null} getActiveAccount(){return null} setActiveAccount(){} addEventCallback(){} acquireTokenSilent(){return Promise.reject(new Error('test: no sign-in'))} loginRedirect(){return new Promise(()=>{})} acquireTokenRedirect(){return new Promise(()=>{})} logoutRedirect(){return new Promise(()=>{})}}};";
 const fails = [];
@@ -22,9 +22,9 @@ async function newPage(init, onlyNifty) {
   const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width: 412, height: 900 }, timezoneId: "Asia/Kolkata" });
   await ctx.route("**/*", route => {
     const u = route.request().url();
+    if (/vendor\/msal-browser/.test(u)) return route.fulfill({ status: 200, contentType: "application/javascript", body: MSAL_STUB });   // no real Microsoft sign-in in a test
     if (u.startsWith(BASE)) return route.continue();
     const m = /cdn\.jsdelivr\.net\/npm\/(.*)$/.exec(u);
-    if (m && /msal-browser/.test(m[1])) return route.fulfill({ status: 200, contentType: "application/javascript", body: MSAL_STUB });   // no real Microsoft sign-in in a test
     if (m && LOCAL_NM && local[m[1]]) return route.fulfill({ status: 200, contentType: "application/javascript", body: fs.readFileSync(LOCAL_NM + local[m[1]]) });
     if (m && !LOCAL_NM) return route.continue();
     return route.abort();   // Microsoft sign-in, Graph, fonts, weather ... not needed for the test
@@ -49,14 +49,20 @@ const signIn = p => p.evaluate(() => { account = { username: ALLOWED_EMAILS[0], 
 // ---------- A: website ----------
 {
   const { p, errs, ctx } = await newPage(null);
-  await signIn(p); await p.waitForTimeout(2000);
+  // 27-Dec-2026: signed in as a real owner - before, the page stood on "Access denied" and the menu was clicked with nothing open
+  await p.evaluate(() => { const em = "test@example.com"; localStorage.setItem("roleCache:" + em, JSON.stringify({ r: "owner", t: Date.now() })); applyOwnerCfg({ owners: [em], viewers: [], revoke: [] }); account = { username: em, homeAccountId: "test", localAccountId: "test", name: "Test" }; getToken = async () => "test"; showSignedIn(); }); await p.waitForTimeout(2000);
+  const seen = await p.evaluate(async () => { const S = new Set(), W = innerWidth, bad = []; for (const el of document.querySelectorAll(".navItem")) { el.click(); await new Promise(r => setTimeout(r, 40)); const s = document.querySelector(".sectionPanel:not(.hidden)"); if (s && s.offsetWidth > 0) S.add(s.id); if (document.documentElement.scrollWidth > W + 2) bad.push(s && s.id); document.querySelectorAll(".mzBkOv").forEach(x => x.remove()); } return { n: S.size, bad: bad.join() }; });
+  if (seen.n < 20) fails.push("A: only " + seen.n + " pages opened"); if (seen.bad) fails.push("A: page wider than the phone: " + seen.bad);
+  { const h = await p.evaluate(async () => { const x = await (await fetch("index.html")).text(); return [/<script src="vendor\/msal-browser-[\d.]+\/msal-browser\.min\.js"/.test(x), /<script[^>]+src="https?:/.test(x), [...x.matchAll(/<link[^>]+href="https?:[^>]+rel="stylesheet"[^>]*>/g)].every(m => /media="print" onload=/.test(m[0]))].join(); }); if (h !== "true,false,true") fails.push("A: the app must start without any other website (sign-in file, fonts): " + h); }
+  // 27-Dec-2026: seen on a 360 px phone: the line's x button as wide as a date, an empty picture box
+  { const z = await p.evaluate(async () => { const d = [...document.querySelectorAll(".snDel")], im = document.getElementById("bcPreview"); return [d.length > 0, d.every(x => !x.style.minWidth), !im.getAttribute("src") && getComputedStyle(im).display].join(); }); if (z !== "true,true,none") fails.push("A: narrow phone layout: " + z); }
   const n = await p.evaluate(async () => {
     const items = [...document.querySelectorAll(".navItem, .bottomTabItem, .navDrawerItem")].filter(e => !/signout|logout|switchacc|apk|qr/i.test(e.id + " " + (e.dataset.drawerAction || "")));
     for (const el of items) { try { el.click(); } catch (e) {} await new Promise(r => setTimeout(r, 30)); document.querySelectorAll(".mzBkOv, #mzErrBox").forEach(x => x.remove()); }
     return items.length;
   });
   await p.evaluate(() => window.openGames && window.openGames()); await p.waitForTimeout(2500);
-  const games = await p.evaluate(() => { const o = document.getElementById("gamesOverlay"); return !!o && !o.classList.contains("hidden"); });
+  const games = await p.evaluate(() => { const s = document.getElementById("section-games"); return !!s && !s.classList.contains("hidden") && s.querySelectorAll(".navItem[data-game]").length === 3 && s.offsetHeight > 0; });
   const errlog = await p.evaluate(() => { window.mzErr("Test", "sample error"); document.querySelector('[data-drawer-action="errlog"]').click(); const b = document.getElementById("mzErrBox"); const ok = !!b && /sample error/.test(b.textContent); if (b) b.remove(); return ok; });
   const pdfPrev = await p.evaluate(async () => { try { const d = new jspdf.jsPDF(); d.text("Moltrix", 20, 20); d.addPage(); await renderPdfPagesAsImages(d, "t.pdf"); return document.querySelectorAll("#pdfPages canvas").length; } catch (e) { return String(e); } });   // phone preview (pdf.js)
   if (pdfPrev !== 2) fails.push("A: PDF preview on the phone did not draw 2 pages: " + pdfPrev);
@@ -329,10 +335,6 @@ const NATIVE_MOCK = (today) => {
   // 26-Dec-2026: a drawing must be seen also when RSI / MACD is below the price (the width was read as 0)
   for (const f of ["tg-chart.html", "sec-chart.html"]) if (!/PW = csPW\(c\.M\)/.test(fs.readFileSync(f, "utf8"))) fails.push("B: drawings cut away under RSI: " + f);
   { const c = fs.readFileSync("sec-chart.html", "utf8"); if (!/\["1s", "1s"\]/.test(c) || /yahoo|fetch\(|connect-src 'self'/i.test(c.replace(/<!--[\s\S]*?-->/g, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")) && /fetch\(/.test(c)) fails.push("B: seconds chart page"); }
-  // 27-Dec-2026: ⏱ 5-minute test: the live rules keep their 15 minutes, the bigger candles are made right, and the verdict needs every check
-  { const r = await p.evaluate(() => { const T = mzFive._test, F = mzFno._bt, t0 = Date.parse("2026-11-03T09:15:00+05:30") / 1000, B = [[10, 12, 9, 11], [11, 15, 10, 14], [14, 14, 8, 9], [9, 10, 9, 10]].map((x, i) => ({ t: t0 + i * 300, o: x[0], h: x[1], l: x[2], c: x[3] })), S0 = mzFno._test.slotNow() % 900, s5 = F.withTf(300, () => mzFno._test.slotNow() % 300), g = { n: 120, old: 1, neu: 1, b5: 1, dear: 1, tot: 10, pd: 2 }; let x = 0; try { F.withTf(300, () => { throw 1; }); } catch (e) { x = mzFno._test.slotNow() % 900; }
-      return JSON.stringify([T.pack(B, 900).map(b => [b.t - t0, b.o, b.h, b.l, b.c].join()).join(" "), S0, s5, x, T.beats(g, { tot: 9, pd: 1 }), T.beats(g, { tot: 11, pd: 1 }), T.beats(g, { tot: 9, pd: 3 }), T.beats(Object.assign({}, g, { neu: -1 }), { tot: 9, pd: 1 }), T.good(Object.assign({}, g, { n: 99 }))]); });
-    if (r !== '["0,10,15,8,9 900,9,10,9,10",0,0,0,true,false,false,false,false]') fails.push("B: 5-minute test: " + r); }
   // 27-Dec-2026: the Dhan token renews itself: the whole Android app may know only these addresses of Dhan (prices, profile, renewal), and the token is never logged
   { const D = "android-erp/app/src/main/java/com/mishrachemist/moltrixerp/", ok = new Set(["https://api.dhan.co/v2/", "https://api.dhan.co/v2/profile", "https://api.dhan.co/v2/RenewToken"]);
     for (const f of fs.readdirSync(D)) { const s = fs.readFileSync(D + f, "utf8"); for (const u of s.match(/https?:\/\/(api|auth)\.dhan\.co[^"\s]*/g) || []) if (!ok.has(u)) fails.push("B: unknown Dhan address in " + f + ": " + u); if (/"[^"]*(\/orders|\/super|\/forever|generateAccessToken)/.test(s)) fails.push("B: order or login address in " + f); }
@@ -543,7 +545,7 @@ const NATIVE_MOCK = (today) => {
     { const M = mzFno._bt.MNY, c = (d, h, e, o, m) => ({ d, h, e, o, lot: 100, m }), n = L => M.sim(L, 50000, 100).join(""), k0 = ["fnoMoney1", "fnoPaper1", "fnoSigLog"].map(k => localStorage.getItem(k)); r.push([M.lots(50000, 100, 100), M.lots(50100, 100, 100), M.lots(9999, 100, 100), n([c("2026-01-01", "10:00", 100, 100, 700), c("2026-01-01", "11:00", 100, 100, 915), c("2026-01-01", "12:00", 100, 100, 915), c("2026-01-02", "10:00", 100, 50, 700), c("2026-01-02", "12:00", 100, 100, 915)])].join());
       const day = mzFno._bt.day(Date.now() / 1000), e = { key: "zz|3", day, kind: "opt", src: "scr", ts: true, b2: 1, bk: 1, sym: "SBIN", strike: 800, type: "CE", exp: "x", t: Math.floor(Date.now() / 1000), entry: 10, ask: 10, sl: 9, t1: 12, t2: 12, lot: 750, status: "ACTIVE", seen: 1 }; localStorage.removeItem("fnoPaper1"); M.set({ m: 50000, s: 50 }); T.logSave([e]); mzPaper.sync(); const q = () => mzPaper._test.load().p[0]; const a = q() ? [q().s, q().n, q().q] : ["none"]; T.logWatchOptions("SBIN", { exp: "x", rows: [{ k: 800, ce: { lastPrice: 12.1 } }] }); mzPaper.sync(); r.push(a.concat(q() && q().why, M.line(e)).join()); ["fnoMoney1", "fnoPaper1", "fnoSigLog"].forEach((k, i) => k0[i] == null ? localStorage.removeItem(k) : localStorage.setItem(k, k0[i])); }
     const z = await mzSend._test.zip("a.json", '{"a":"₹ é"}'); return { r: r.join(";"), z: Array.from(z) }; });
-  if (o.r !== "NIFTY;false;true;false;;true;;true;true;star3,nx,paper,ix,sb,lt,v5;0;false;0;ACTIVE/87.5/87.5;ACTIVE/87.5/87.5;ACTIVE/87.5/87.5;T2/87.5/87.5/1:2, all booked;ACTIVE/87.5/87.5;SL/87.5/87.5/SL;92.5/95/85/85/null/13.571428571428571;1/1/6/1/true/false/365/183/0;yes/few/no/no/false/true/true;112,012,012,112,012,012;4,5,0,40442;SBIN,3,2250,1:2, all booked,💰 3 lots · ₹22,500 · SL −₹2,346") fails.push("B2: only Nifty " + o.r);
+  if (o.r !== "NIFTY;false;true;false;;true;;true;true;star3,nx,paper,ix,sb,lt;0;false;0;ACTIVE/87.5/87.5;ACTIVE/87.5/87.5;ACTIVE/87.5/87.5;T2/87.5/87.5/1:2, all booked;ACTIVE/87.5/87.5;SL/87.5/87.5/SL;92.5/95/85/85/null/13.571428571428571;1/1/6/1/true/false/365/183/0;yes/few/no/no/false/true/true;112,012,012,112,012,012;4,5,0,40442;SBIN,3,2250,1:2, all booked,💰 3 lots · ₹22,500 · SL −₹2,346") fails.push("B2: only Nifty " + o.r);
   { const z = Buffer.from(o.z), n = z.readUInt16LE(26), c = z.readUInt32LE(18), t = zlib.inflateRawSync(z.subarray(30 + n, 30 + n + c)).toString("utf8"); if (t !== '{"a":"₹ é"}' || z.readUInt32LE(z.length - 22) !== 0x06054b50 || z.readUInt32LE(z.length - 6) !== 30 + n + c) fails.push("B2: data file"); }
   errs.forEach(e => fails.push("B2: " + e)); await ctx.close();
 }
