@@ -1,0 +1,4 @@
+name: probe
+on: {push: {branches: [dhan-candles], paths: ["probe/**"]}}
+permissions: {contents: read}
+jobs: {p: {runs-on: ubuntu-latest, timeout-minutes: 20, steps: [{uses: actions/checkout@v7}, {run: python3 -u probe/y.py}]}}
