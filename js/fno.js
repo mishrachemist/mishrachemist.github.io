@@ -158,7 +158,10 @@
   window.mzNativeCall = call;   // also used by Moltrix Sheet (GOOGLEFINANCE, IMPORT…)
   const json = r => { try { return r && r.s === 200 ? JSON.parse(r.t) : null; } catch (e) { return null; } };
   let nseBase = (() => { try { return localStorage.getItem("fnoNseBase") || FNO_CFG.NSE_BASES[0]; } catch (e) { return FNO_CFG.NSE_BASES[0]; } })();
-  async function nse(path) {
+  // 27-Dec-2026 (user): Dhan first (js/dhan.js), what it cannot give or does not answer comes from NSE / Yahoo as before; the backtests' replay (clock) asks nobody else
+  const nse = path => window.mzDhan && !clock ? mzDhan.route(path, nseOld) : nseOld(path);
+  async function yahoo(sym, interval, range) { const B = window.mzDhan && !clock ? await mzDhan.yahoo(sym, interval, range) : null; return B || yahooOld(sym, interval, range); }
+  async function nseOld(path) {
     const bases = [nseBase, ...FNO_CFG.NSE_BASES.filter(b => b !== nseBase)];
     let last = null;
     for (const b of bases) {
@@ -188,7 +191,7 @@
     }
     throw new Error("NSE: " + (last ? (last.s ? "HTTP " + last.s : last.t || "no answer") : "no answer"));
   }
-  async function yahoo(sym, interval, range) {
+  async function yahooOld(sym, interval, range) {
     const r = await call("httpGet", "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(sym) + "?interval=" + (interval || "5m") + "&range=" + (range || "5d"));
     const j = json(r), res = j && j.chart && j.chart.result && j.chart.result[0];
     if (!res || !res.timestamp) return null;
@@ -508,7 +511,7 @@
           <div class="fLv"><span>Break-even ${f2(ss.beDn)} – ${f2(ss.beUp)}</span></div>
           ${ss.hc !== null && ss.hp !== null ? `<div class="fLv"><span>Hedge: buy ${ss.hp} PE ${f2(ss.hpP)} · ${ss.hc} CE ${f2(ss.hcP)}</span><span>Net ${f2(ss.condor)}</span><span class="fNo">Max loss ${f2(ss.maxLoss)}</span></div>` : ""}
           <ul class="fChk">${ss.chk.map(x => `<li>${mark(x.ok)} ${esc(x.name)} <small>${esc(x.txt)}</small></li>`).join("")}</ul><small>per unit · × lot size</small>` : `<small>${NF}</small>`}</div>`}
-      <div class="fBox fChainBox"><div class="fHead">📋 Option chain <small>${esc(ch.exp)} · ΔOI CE ${fmtN(a.ceD)} · PE ${fmtN(a.peD)}</small></div>
+      <div class="fBox fChainBox"><div class="fHead">📋 Option chain${chBtn(state.sel)} <small>${esc(ch.exp)} · ΔOI CE ${fmtN(a.ceD)} · PE ${fmtN(a.peD)}</small></div>
         <div class="fChainWrap"><table class="fChain"><thead><tr><th>OI</th><th>ΔOI</th><th>IV</th><th>LTP</th><th class="fK">Strike</th><th>LTP</th><th>IV</th><th>ΔOI</th><th>OI</th></tr></thead><tbody>
         ${rows.map(r => { const atm = r.k === a.atm, itmC = r.k < ch.spot, itmP = r.k > ch.spot;
           const bar = (v, m, cls) => `<span class="fOiBar ${cls}" style="width:${Math.round(v / m * 100)}%"></span>`;
@@ -830,7 +833,7 @@
     v.innerHTML = `<div class="fBar"><button type="button" data-act="logupd" class="scrGo" ${lb ? "disabled" : ""}>${lb ? "…" : rm ? "⟳ Reload" : "⟳ Update results"}</button>
         <span class="fStatus scrStat"><span>${L.filter(e => e.ts || e.nx || hsOn(e)).length} calls</span><span class="mzInfoNote fRules" data-info-for="#${v.id} .scrStat">${esc(logRules())}</span></span>
         ${rm ? "" : `<button type="button" data-act="logclr" class="scrGo" title="Clear">🗑</button>`}</div>
-      ${!rm && native() && !pages[LV.page] ? (ONE ? MNY.box() : "") + sumBox() : ""}
+      ${!rm && native() && !pages[LV.page] ? (ONE ? MNY.box() : "") + (window.mzDhan ? mzDhan.box() : "") + sumBox() : ""}
       ${pages[LV.page] ? `<div class="fBar"><button type="button" data-log="" class="scrGo fLogBack">← Log</button><b class="fLogT">${pages[LV.page][0]}</b></div>${pages[LV.page][2]()}` : `<div class="fLogG">${Object.entries(pages).map(([k, x]) => `<button type="button" class="fLogTile" data-log="${k}"><b>${x[0]}</b>${x[1]}</button>`).join("")}</div>`}`;
     if (window.mzInfoAttach) window.mzInfoAttach(v);
   }
@@ -1476,7 +1479,7 @@
     }
     if (B && live && !has(B, slotNow() - 900)) B = null; if (B) { src.name = "Dhan"; return last22(B); }
     src.name = "Yahoo"; src.why = why;
-    for (let k = 0; k < 4; k++) { if (k) await nap(5000); B = secBars(await yahoo(m.bias, "15m", "1mo")) || B; if (!live || has(B, slotNow() - 900)) break; }
+    for (let k = 0; k < 4; k++) { if (k) await nap(5000); B = secBars(await yahooOld(m.bias, "15m", "1mo")) || B; if (!live || has(B, slotNow() - 900)) break; }
     return B;
   }
   // the INDEX part of a scan; first of all, right at the end of the candle
@@ -1648,7 +1651,7 @@
             `<div class="sMiss">Δ ${o.dl == null ? NF : o.dl.toFixed(2)} · Γ ${o.gm == null ? NF : o.gm.toFixed(4)} · Θ ${o.th == null ? NF : o.th.toFixed(2) + " (" + o.thp.toFixed(1) + " %/day)"} · IV ${o.iv == null ? NF : o.iv.toFixed(1)} · HV ${a.hv == null ? NF : a.hv.toFixed(1)}` +
             `${o.lv === "greeks" ? "" : " · SL fixed −" + FNO_CFG.SL_PCT + " %"}${o.thFrom ? ` · ${esc(o.thFrom.exp)} skipped (Θ ${o.thFrom.thp.toFixed(1)} %/day)` : ""}</div>` +
             (r.pick ? `<div class="sChips">${r.pick.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${PK_SHORT[x.k]}</span>`).join("")}</div>` : "");
-      return `<div class="sCard" data-scrsym="${esc(q.symbol)}"><div class="sTop"><b>${esc(q.symbol)}</b><span>${q.lp.toFixed(2)} <small class="${q.ch >= 0 ? "fOk" : "fNo"}">${q.ch >= 0 ? "+" : ""}${q.ch.toFixed(2)} %</small></span>
+      return `<div class="sCard" data-scrsym="${esc(q.symbol)}"><div class="sTop"><b>${esc(q.symbol)}${chBtn(q.symbol)}</b><span>${q.lp.toFixed(2)} <small class="${q.ch >= 0 ? "fOk" : "fNo"}">${q.ch >= 0 ? "+" : ""}${q.ch.toFixed(2)} %</small></span>
           <i class="${tagCls}">${esc(tag)} · ${a.score}/10${r.isThree ? TS_BADGE : ""}</i></div>
         <div class="sChips">${chips}</div>${lv}${a.go && r.three ? threeHtml(r) : ""}
         ${a.miss ? `<div class="sMiss">missing: ${esc(a.miss.join(", "))}</div>` : ""}</div>`;
@@ -1667,7 +1670,7 @@
       return `<div class="sCard" data-scrsym="${esc(r.q.symbol)}"><div class="sTop"><b>${esc(r.q.symbol)}</b><span>${r.q.lp == null ? NF : r.q.lp.toFixed(2)} <small>${esc(r.exp || "")}</small></span>
           <i class="${tagCls}">${esc(a.signal)} · ${a.score}/${a.of}</i></div><div class="sChips">${chips}</div>${lv}</div>`;
     };
-    const nxCard = r => { const a = r.a, o = r.opt, dn = r.q.side === -1; return `<div class="sHead">🎯 NIFTY strategy · weekly option</div><div class="sCard" data-scrsym="NIFTY"><div class="sTop"><b>NIFTY</b><span>${r.q.lp == null ? NF : r.q.lp.toFixed(2)} <small class="${r.q.ch >= 0 ? "fOk" : "fNo"}">${r.q.ch == null ? "" : (r.q.ch >= 0 ? "+" : "") + r.q.ch.toFixed(2) + " %"}</small></span>
+    const nxCard = r => { const a = r.a, o = r.opt, dn = r.q.side === -1; return `<div class="sHead">🎯 NIFTY strategy · weekly option</div><div class="sCard" data-scrsym="NIFTY"><div class="sTop"><b>NIFTY${chBtn("NIFTY")}</b><span>${r.q.lp == null ? NF : r.q.lp.toFixed(2)} <small class="${r.q.ch >= 0 ? "fOk" : "fNo"}">${r.q.ch == null ? "" : (r.q.ch >= 0 ? "+" : "") + r.q.ch.toFixed(2) + " %"}</small></span>
           <i class="${r.ok ? dn ? "fSell" : "fBuy" : "fNone"}">${r.ok ? "BUY " + (dn ? "PE" : "CE") : "No call"}${a ? ` · ${a.score}/8` : ""}</i></div>${a ? `<div class="sChips">${a.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${SHORT[x.k]}</span>`).join("")}</div>` : ""}
         ${r.ok && o ? `<div class="fLv sCe"><span>${o.k} ${o.type} · ${esc(o.exp)}</span><span>${f2(o.p)}</span><span class="fNo">SL ${f2(o.sl)}${slPct(o.p, o.sl)}</span></div><div class="fLv sCe"><span class="fOk">${r.lv.l2 ? `${r.lv.l1 ? `1:1 ${f2(r.lv.l1)} · ` : ""}1:2 ${f2(r.lv.l2)} · 1:3 ${f2(r.lv.l3)} · 1:4 ${f2(r.lv.t2)}` : `Book at ${f2(r.lv.t2)} (1:2)`}</span></div><div class="sMiss">${ONE ? MNY.line(logLoad().find(e => e.nx && e.day === istDate() && e.strike === o.k && e.type === o.type) || {}) : ""}</div>` : ""}${r.why ? `<div class="sMiss">${esc(r.why)}</div>` : ""}${r.q.side ? `<div class="sMiss">${r.f2 ? `${r.f2.ok ? "✅" : "❌"} Yesterday ${r.f2.y ? "with" : "against"} the call · range ${Math.round(r.f2.r)} % of a usual day${r.f2.ok ? "" : ", needs both"}` : NF}</div>` : ""}${r.src ? `<div class="sMiss">Candles: ${esc(r.src)}${r.srcWhy ? ` (Dhan: ${esc(r.srcWhy)})` : ""}</div>` : ""}</div>`; };
     const idxHtml = (S.nx ? nxCard(S.nx) : "") + (S.idx && S.idx.length ? `<div class="sHead">INDICES · option chain (not sent)</div>` + S.idx.map(idxCard).join("") : "") + (S.nx || S.idx && S.idx.length ? `<div class="sHead">SHARES</div>` : "");
@@ -1690,16 +1693,17 @@
       `Delay of Yahoo data: NOT FOUND. A checklist, not a prediction; not investment advice.`;
   }
   // buttons inside a Screener / Log view
+  const chBtn = s => !relayMode() && native() ? ` <button type="button" class="mBtn" data-act="chart~${esc(s)}" aria-label="Chart of ${esc(s)}" style="padding:2px 9px">📈</button>` : "";      // the chart from Dhan (sec-chart.html)
   function actClick(e) {
     const b = e.target.closest("[data-act]"); if (!b) return false;
     const a = b.dataset.act;
     if (relayMode()) { if (a === "scan" || a === "logupd") relayLoad(true); return true; }   // website: only Reload
-    if (a === "scan") scan(SC.fno); else if (a === "bg") scrBgToggle(); else if (a === "logupd") logUpdate(); else if (a === "logclr") logClear(); else if (a === "sumsend") { sumSendNow(); renderLog(); } else if (a === "btstop") window.mzFnoBt.stop(); else if (/^dh/.test(a)) window.mzFnoBt.dhan(a); else if (/^pp/.test(a) && window.mzPaper) mzPaper.act(a); else if (/^mn(set$|s~)/.test(a)) MNY.act(a);
+    if (a === "scan") scan(SC.fno); else if (a === "bg") scrBgToggle(); else if (a === "logupd") logUpdate(); else if (a === "logclr") logClear(); else if (a === "sumsend") { sumSendNow(); renderLog(); } else if (a === "btstop") window.mzFnoBt.stop(); else if (/^dh/.test(a)) window.mzFnoBt.dhan(a); else if (/^pp/.test(a) && window.mzPaper) mzPaper.act(a); else if (/^mn(set$|s~)/.test(a)) MNY.act(a); else if (/^chart~/.test(a) && window.mzPaper) mzPaper.chart(a.slice(6));
     return true;
   }
 
   // 12-Dec-2026: shared with Market → Order Block (js/order-block.js) - the same phone bridge, NSE / Yahoo readers and OneDrive sign-in
-  window.mzMkt = { native, nativeOld, relayToken, nse, nseText, yahoo, listOf, marketOpen };
+  window.mzMkt = { yahooOld, native, nativeOld, relayToken, nse, nseText, yahoo, listOf, marketOpen };
 
   window.mzFno = {
     bgWatch, watchCount: () => watchList().length,

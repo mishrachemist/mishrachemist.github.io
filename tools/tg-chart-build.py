@@ -23,14 +23,14 @@ import os
 def one(s, x, y):
     assert s.count(x) == 1, (s.count(x), x[:70]); return s.replace(x, y)
 i = code.index("const CS_TF = ["); j = code.index("]];", i) + 3
-sec = code[:i] + 'const CS_TF = [["1s", "1s"], ["5s", "5s"], ["10s", "10s"], ["15s", "15s"], ["30s", "30s"], ["1m", "1m"], ["2m", "2m"], ["3m", "3m"], ["5m", "5m"], ["15m", "15m"]];' + code[j:]
+sec = code[:i] + 'const CS_TF = [["1s", "1s"], ["5s", "5s"], ["10s", "10s"], ["15s", "15s"], ["30s", "30s"], ["1m", "1m"], ["2m", "2m"], ["3m", "3m"], ["5m", "5m"], ["15m", "15m"], ["1h", "1h"], ["1d", "1 day"]];' + code[j:]
 sec = one(sec, 'const grp = [["Minutes",', 'const grp = [["Seconds", CS_TF.filter(t => /s$/.test(t[0]))], ["Minutes",')
 sec = one(sec, "secondsVisible: false", "secondsVisible: /s$/.test(d.tf)")
 sec = one(sec, "const CS_LIVE_MS = 30000;", "const CS_LIVE_MS = 1000;")
 sec = one(sec, "setInterval(csLiveTick, CS_LIVE_MS);", "setInterval(() => scTick(), CS_LIVE_MS);")
 sec = one(sec, '(every ${csFeedOk() ? "second" : "30 s"}${csFeedOld()}${at', "(every second${at")
 sec = one(sec, "setInterval(csFeedRun, 1000);", "")      # its prices come from the phone, never from the internet
-sec = one(sec, "data: Yahoo Finance (${d.ysym})", "data: Dhan, recorded on this phone")
+sec = one(sec, "data: Yahoo Finance (${d.ysym})", 'data: ${d.src || "Dhan"}')
 sec = one(sec, 'if (I.yhi) { const ms = keys.map', 'if (0) { const ms = keys.map')      # no 52-week high on one day's seconds
 here = os.path.dirname(sys.argv[0])
 page = open(os.path.join(here, "sec-chart-shell.html"), encoding="utf-8").read()

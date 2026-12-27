@@ -557,6 +557,10 @@ public class MoltrixActivity extends FragmentActivity {
         @JavascriptInterface public void webGet(String id, String url) { market.web(id, url); }
         /** F&O Backtest: Dhan Data API, read-only (DhanData); answer like httpGet. The token never comes to the page. */
         @JavascriptInterface public void dhanGet(String id, String what, String body) { dhan.get(id, what, body); }
+        @JavascriptInterface public String dhanVer() { return "2"; }
+        /** 📡 a share of the chart: its seconds are recorded from now on, also on the next days (the newest 30) */
+        @JavascriptInterface public boolean liveEqAdd(int id, String sym) { return LiveService.eqAdd(MoltrixActivity.this, id, sym); }
+        @JavascriptInterface public String liveEq(String day, String sym, int from) { return LiveService.eqSecs(MoltrixActivity.this, day, sym, from); }
         @JavascriptInterface public String dhanStatus() { return dhan.status(); }
         @JavascriptInterface public void dhanAsk() { runOnUiThread(() -> { if (!isFinishing()) dhan.ask(MoltrixActivity.this, () -> { jsCall("mzDhanSet", "1"); LiveService.err = ""; LiveService.ensure(MoltrixActivity.this); }); }); }
         /** 📡 live seconds of Nifty and its options (LiveService): the state and the recorded prices, nothing else */

@@ -82,6 +82,7 @@ final class LiveFeed {
 
     private final Host host; private final File root; private final String client, token, address; private final int port; private final boolean tls;
     private final Map<String, Series> by = new HashMap<>(); private final Map<Integer, Series> byId = new HashMap<>(); private final Map<String, Opt> opts = new HashMap<>();
+    private final Map<Integer, Series> eq = new HashMap<>();      // shares by their number: a share and an index can have the same one (13 is Nifty and a share)
     private final List<int[]> alive = new ArrayList<>(); final List<String> exps = new ArrayList<>(); final String day;
     private volatile Ws ws; private volatile boolean stop = false; private int atm = 0; long bytes = 0, lastData = 0; int spot5 = 0; private long lastAny = 0;
 
@@ -133,10 +134,12 @@ final class LiveFeed {
     }
 
     /** "sub|records" of one option (y = CE / PE) or Nifty itself (k = 0); "" = not recorded */
-    synchronized String read(String exp, int k, String y, int from) { Series s = by.get(k == 0 ? "NIFTY" : exp + "_" + k + y); if (s == null) return ""; StringBuilder o = new StringBuilder(); o.append(s.sub).append('|'); s.text(o, from); return o.toString(); }
+    String read(String exp, int k, String y, int from) { return readName(k == 0 ? "NIFTY" : exp + "_" + k + y, from); }
+    synchronized String readName(String name, int from) { Series s = by.get(name); if (s == null) return ""; StringBuilder o = new StringBuilder(); o.append(s.sub).append('|'); s.text(o, from); return o.toString(); }
     /** the same for a day that is over, from its zip or its folder */
-    static String readOld(File root, String day, String exp, int k, String y, int from) {
-        String n = (k == 0 ? "NIFTY" : exp + "_" + k + y); Series s = new Series(n, 0, 2);
+    static String readOld(File root, String day, String exp, int k, String y, int from) { return readOldName(root, day, k == 0 ? "NIFTY" : exp + "_" + k + y, from); }
+    static String readOldName(File root, String day, String n, int from) {
+        Series s = new Series(n, 0, 2);
         try { File f = new File(new File(root, day), n + ".sec"); if (f.exists()) { try (InputStream in = new BufferedInputStream(new FileInputStream(f))) { s.load(in); } } else { File zf = new File(root, day + ".zip"); if (!zf.exists()) return ""; try (ZipFile z = new ZipFile(zf)) { ZipEntry e = z.getEntry(n + ".sec"); if (e == null) return ""; try (InputStream in = new BufferedInputStream(z.getInputStream(e))) { s.load(in); } } } } catch (IOException e) { return ""; }
         StringBuilder o = new StringBuilder(); o.append(s.sub).append('|'); s.text(o, from); return o.toString();
     }
@@ -157,8 +160,9 @@ final class LiveFeed {
         if (code == 50) { refused(b.getShort(at + 8) & 0xffff); return; } if (code != 2 && code != 4 && code != 8) return;
         int p = p5(b.getFloat(at + 8)), bid = -1, ask = -1, sec = secOf(host.now()); if (p == 0) return; if (code == 8) { bid = p5(b.getFloat(at + 62 + 12)); ask = p5(b.getFloat(at + 62 + 16)); }
         boolean move = false;
-        synchronized (this) { Series s = byId.get(id); if (s == null) return; lastData = host.now(); if (id == IDX) { spot5 = p; move = true; }
-            if (sec >= OPEN && sec < SHUT) { if (s.n == 0 && s.t < 0 && id == IDX) s.base = p - 32768; s.put(sec, p, bid, ask); } }
+        boolean share = b.get(at + 3) == 1;
+        synchronized (this) { Series s = share ? eq.get(id) : byId.get(id); if (s == null) return; lastData = host.now(); if (!share && id == IDX) { spot5 = p; move = true; }
+            if (sec >= OPEN && sec < SHUT) { if (s.n == 0 && s.t < 0 && (share || id == IDX)) s.base = p - 32768; s.put(sec, p, bid, ask); } }
         if (move) strikes();
     }
     private void refused(int why) {
@@ -175,9 +179,13 @@ final class LiveFeed {
                 if (near && s.mode != 21) { if (s.mode == 15) off.add(s); s.mode = 21; full.add(s); } else if (s.mode == 0) { s.mode = 15; tick.add(s); } } }
         send(16, off); send(21, full); send(15, tick);
     }
+    /** a share: last price only, from now till the close (its prices are kept in 5 paise like the others) */
+    void share(int id, String sym) {
+        List<Series> q = new ArrayList<>(); synchronized (this) { String n = "EQ_" + sym; Series s = by.get(n); if (s != null && s.id == id && s.seg == 1) return; if (s == null) { s = new Series(n, id, 1); by.put(n, s); } s.id = id; s.seg = 1; s.mode = 15; if (s.sub < 0) s.sub = secOf(host.now()); eq.put(id, s); q.add(s); } send(15, q);
+    }
     private void send(int code, List<Series> L) {
         Ws w = ws; if (w == null) return; for (int i = 0; i < L.size(); i += 100) { List<Series> q = L.subList(i, Math.min(L.size(), i + 100)); StringBuilder s = new StringBuilder("{\"RequestCode\":" + code + ",\"InstrumentCount\":" + q.size() + ",\"InstrumentList\":[");
-            for (int j = 0; j < q.size(); j++) s.append(j > 0 ? "," : "").append("{\"ExchangeSegment\":\"").append(q.get(j).seg == 0 ? "IDX_I" : "NSE_FNO").append("\",\"SecurityId\":\"").append(q.get(j).id).append("\"}"); w.text(s.append("]}").toString()); }
+            for (int j = 0; j < q.size(); j++) s.append(j > 0 ? "," : "").append("{\"ExchangeSegment\":\"").append(q.get(j).seg == 0 ? "IDX_I" : q.get(j).seg == 1 ? "NSE_EQ" : "NSE_FNO").append("\",\"SecurityId\":\"").append(q.get(j).id).append("\"}"); w.text(s.append("]}").toString()); }
     }
     /** after every new connection: the index and all options followed so far */
     private void again() {

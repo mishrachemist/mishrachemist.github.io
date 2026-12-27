@@ -142,8 +142,9 @@ public class ScrService extends Service {
         /** 📡 live seconds of Nifty and its options (LiveService): the state and the recorded prices, nothing else */
         @JavascriptInterface public String liveInfo(String day) { return LiveService.json(ScrService.this, day); }
         @JavascriptInterface public String liveSecs(String day, String exp, int k, String y, int from) { return LiveService.secs(ScrService.this, day, exp, k, y, from); }
-        /** 27-Dec-2026: Nifty's 15-minute candles of today from Dhan (read-only); nothing else can be asked from here, and the token never comes to the page */
-        @JavascriptInterface public void dhanGet(String id, String what, String body) { if ("intraday".equals(what)) dhan.get(id, what, body); else market.finish(id, 0, "not allowed"); }
+        /** 27-Dec-2026: prices from Dhan, read-only (DhanData has the list of addresses); the token never comes to the page */
+        @JavascriptInterface public void dhanGet(String id, String what, String body) { dhan.get(id, what, body); }
+        @JavascriptInterface public String dhanVer() { return "2"; }
         @JavascriptInterface public String mkTake(String id) { return market.take(id); }
         @JavascriptInterface public void notify(String title, String body) {
             MoltrixActivity.notifyNow(ScrService.this, "app", "Moltrix", (int) (System.currentTimeMillis() & 0xffffff), title, body, null);

@@ -50,7 +50,9 @@
     }).then(run);
   };
   s.onerror = function () { done({ err: "screener code did not load" }); };
-  document.body.appendChild(s);
+  // 27-Dec-2026: Dhan as the first source (js/dhan.js); without it everything comes from NSE / Yahoo as before
+  var d = document.createElement("script"); d.src = "js/dhan.js?t=" + Date.now();
+  d.onload = d.onerror = function () { document.body.appendChild(s); }; document.body.appendChild(d);
   }
   var m = document.createElement("script");
   m.src = "https://cdn.jsdelivr.net/npm/@azure/msal-browser@5.16.0/lib/msal-browser.min.js";

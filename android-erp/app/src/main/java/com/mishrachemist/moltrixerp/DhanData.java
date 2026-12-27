@@ -24,7 +24,7 @@ import java.util.concurrent.Executors;
  * 23-Dec-2026 F&O Backtest: past candles and past option premiums from Dhan's Data API (the owner's own paid plan).
  * The Access Token is typed into this app's own box and kept encrypted on the phone (Creds, Android Keystore): the Moltrix page never gets it.
  * It renews itself (DhanToken).
- * A Dhan token could also place orders, so only the three read-only addresses below can be called - nothing else.
+ * A Dhan token could also place orders, so only the read-only addresses below can be called - nothing else.
  */
 final class DhanData {
     interface Out { void put(String id, int status, String text); }
@@ -62,24 +62,28 @@ final class DhanData {
         d.show();
     }
 
-    /** what = profile | intraday | rollingoption | list */
+    /** 27-Dec-2026 (user): the live prices too (all read-only): option chain, quotes, daily candles. what → address; nothing that is not in here can be asked */
+    private static final java.util.Map<String, String> READ = new java.util.HashMap<>();
+    static { READ.put("intraday", "charts/intraday"); READ.put("rollingoption", "charts/rollingoption"); READ.put("historical", "charts/historical"); READ.put("optionchain", "optionchain"); READ.put("quote", "marketfeed/quote"); }
+    /** what = profile | list | one of READ */
     void get(String id, String what, String body) {
         try { pool.execute(() -> { if ("list".equals(what)) list(id); else call(id, what, body); }); }
         catch (Exception e) { out.put(id, 0, "closed"); }
     }
 
     private void call(String id, String what, String body) {
-        boolean post = "intraday".equals(what) || "rollingoption".equals(what);
+        boolean post = READ.containsKey(what);
         if (!post && !"profile".equals(what)) { out.put(id, 0, "not allowed"); return; }
         String token = store.pw();
         if (token.isEmpty()) { out.put(id, 0, "no token"); return; }
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(API + (post ? "charts/" : "") + what).openConnection();
+            c = (HttpURLConnection) new URL(API + (post ? READ.get(what) : what)).openConnection();
             c.setConnectTimeout(12_000); c.setReadTimeout(18_000);
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("Accept", "application/json");
             c.setRequestProperty("access-token", token);
+            String client = DhanRenew.claims(token).optString("dhanClientId", ""); if (!client.isEmpty()) c.setRequestProperty("client-id", client);
             if (post) {
                 c.setRequestMethod("POST"); c.setDoOutput(true);
                 c.setRequestProperty("Content-Type", "application/json");

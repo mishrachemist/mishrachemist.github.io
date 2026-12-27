@@ -68,6 +68,18 @@ public class LiveService extends Service {
         LiveFeed f = feed; return f != null && f.day.equals(day) ? f.read(exp, k, y, from) : LiveFeed.readOld(root(c), day, exp, k, y, from);
     }
 
+    // ---------- shares whose chart was opened (27-Dec-2026, user): "id:SYMBOL,…", the newest first ----------
+    static final int EQ_MAX = 30;
+    static java.util.List<String> eqList(Context c) { java.util.List<String> o = new java.util.ArrayList<>(); for (String x : MoltrixActivity.prefs(c).getString("liveEq", "").split(",")) if (x.matches("\\d{1,9}:[A-Z0-9&-]{1,30}")) o.add(x); return o; }
+    static boolean eqAdd(Context c, int id, String sym) {
+        String x = id + ":" + sym; if (id <= 0 || sym == null || !x.matches("\\d{1,9}:[A-Z0-9&-]{1,30}")) return false; java.util.List<String> L = eqList(c); L.removeIf(y -> y.endsWith(":" + sym)); L.add(0, x); while (L.size() > EQ_MAX) L.remove(L.size() - 1);
+        MoltrixActivity.prefs(c).edit().putString("liveEq", String.join(",", L)).apply(); LiveFeed f = feed; if (f == null || !running) return false; f.share(id, sym); return true;
+    }
+    static String eqSecs(Context c, String day, String sym, int from) {
+        if (day == null || sym == null || !day.matches("\\d{4}-\\d\\d-\\d\\d") || !sym.matches("[A-Z0-9&-]{1,30}")) return "";
+        LiveFeed f = feed; return f != null && f.day.equals(day) ? f.readName("EQ_" + sym, from) : LiveFeed.readOldName(root(c), day, "EQ_" + sym, from);
+    }
+
     private Notification note(String t) {
         NotificationManager nm = getSystemService(NotificationManager.class); if (nm != null && Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel(CH, "Live seconds", NotificationManager.IMPORTANCE_LOW));
         return new NotificationCompat.Builder(this, CH).setSmallIcon(R.drawable.ic_stat_moltrix).setColor(Color.parseColor("#1F3864")).setContentTitle("📡 Live seconds · Nifty").setContentText(t).setOngoing(true).setOnlyAlertOnce(true).setPriority(NotificationCompat.PRIORITY_LOW).build();
@@ -91,7 +103,7 @@ public class LiveService extends Service {
             state = "Dhan's list of options…"; List<LiveFeed.Opt> all = null; for (int i = 0; all == null && !over; i++) try { all = list(); } catch (Exception e) { if (i >= 5) throw new Exception("Dhan's list: " + e.getMessage()); Thread.sleep(15_000L * (i + 1)); } if (over) return;
             f = new LiveFeed(new LiveFeed.Host() { @Override public void state(String s) { state = s; } @Override public long now() { return System.currentTimeMillis(); }
                 @Override public void fatal(String s) { err = s; MoltrixActivity.notifyNow(app, "app", "Moltrix", ID + 1, "📡 Live seconds stopped", s, null); } }, root, day, client, token);
-            f.contracts(all); f.restore(); feed = f; if (over) return; final LiveFeed g = f; saver = new Thread(() -> { while (!over) { try { Thread.sleep(10_000L); } catch (InterruptedException e) { return; } g.save(); } }, "live-save"); saver.start(); f.run();
+            f.contracts(all); f.restore(); for (String x : eqList(app)) f.share(Integer.parseInt(x.substring(0, x.indexOf(':'))), x.substring(x.indexOf(':') + 1)); feed = f; if (over) return; final LiveFeed g = f; saver = new Thread(() -> { while (!over) { try { Thread.sleep(10_000L); } catch (InterruptedException e) { return; } g.save(); } }, "live-save"); saver.start(); f.run();
         } catch (InterruptedException e) { /* stopped */ } catch (Exception e) { err = String.valueOf(e.getMessage()); }
         finally { if (saver != null) saver.interrupt(); if (f != null) f.save(); if (!over) h.post(this::stopSelf); }
     }
