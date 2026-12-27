@@ -293,8 +293,13 @@ await ctx.route("**/*", r => r.request().url().startsWith(BASE) ? r.continue() :
 const p = await ctx.newPage();   // (sign-in parts fail here without the network - not needed for the readers)
 await p.goto(BASE + "/index.html", { waitUntil: "load" }); await p.waitForTimeout(1500);
 const got = await p.evaluate(cs => cs.map(c => { const f = { heat: parseMessage, cons: parseConsumptionMessage, rhf: parseRhfTransferMessage }[c.kind]; return JSON.parse(JSON.stringify(f(c.msg))); }), CASES);
+// 27-Dec-2026: a day-shift RHF message sent in the evening with yesterday's date is not used; in the morning, for today, or headed Day+night it is
+const late = await p.evaluate(() => { const T = (d, h) => "Billets Transferred\n" + d + "\n" + h + "\nSMS TO RHF\n20 pcs 160x4m (MIPPL)\n017 pcs\n160x(mippl)", f = (h, d, at) => !!rhfDayShiftLate(T(d, h), parseRhfTransferMessage(T(d, h)), new Date(at));
+  return [f("Day shift", "05.11.2026", "2026-11-06T20:02:00+05:30"), f("Day shift", "05.11.2026", "2026-11-06T07:50:00+05:30"), f("Day+night shift", "05.11.2026", "2026-11-06T20:02:00+05:30"), f("Day shift", "06.11.2026", "2026-11-06T20:02:00+05:30"), parseRhfTransferMessage(T("05.11.2026", "Day shift")).bad.length].join(); });
+if (process.env.RHF) console.log(JSON.stringify(await p.evaluate(L => L.map(o => { const P = parseRhfTransferMessage(o.t), l = rhfDayShiftLate(o.t, P, new Date(o.rt.replace(" ", "T") + "+05:30")); return [o.row, o.rt.slice(0, 16), P.dateISO, l ? "BLOCKED" : "", (P.bad || []).join(" / "), P.own, P.party]; }).filter(x => x[3] || x[4] || x[0] > 6500), JSON.parse(fs.readFileSync(process.env.RHF, "utf8"))), null, 0).replace(/\],\[/g, "],\n["));
 await b.close();
 let bad = 0;
+if (late !== "true,false,false,false,1") { bad++; console.log("✗ RHF day-shift message with an old date: " + late); }
 const diff = (a, e, path) => {
   if (e !== null && typeof e === "object") { for (const k of new Set([...Object.keys(e), ...Object.keys(a || {})])) diff((a || {})[k], e[k], path + "." + k); return; }
   if (a !== e) { bad++; console.log(`  ✗ ${path}: got ${JSON.stringify(a)}, expected ${JSON.stringify(e)}`); }

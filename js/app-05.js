@@ -776,6 +776,8 @@ function parseRhfTransferMessage(text) {
     }
   }
   if (!lines) return { error: "RHF transfer: no 'pcs size×length' line found" };
+  const said = (text.match(/\bpcs?\b/gi) || []).length;      // e.g. "017 pcs 160x(mippl)": no length, so these pieces are in no cell - say it
+  if (said > lines) bad.push(`${said - lines} line(s) with pcs could not be read (size or length missing) - NOT entered`);
   return { dateISO, own, ownSizes: [...ownSizes], party, bad };
 }
 async function submitRhfTransferMessage(text) {
@@ -850,6 +852,17 @@ async function submitRhfTransferMessage(text) {
   }
   P.bad.forEach(b => log.push("⚠️ " + b));
   return { ok: true, note: `RHF transfer ${P.dateISO}: ` + log.join("; ") };
+}
+
+// 27-Dec-2026: a day-shift message sent in the evening with yesterday's date by mistake overwrote yesterday's finished report. A message that
+// comes after 11:00 for an earlier day and does not say "night" is such a mistake: not used, also not by hand. (In the morning a full
+// Day+night report has twice been headed "Day shift" only, so the word alone does not decide; a correction headed Day+night still goes in.)
+function rhfDayShiftLate(text, P, rt) {   // "" = go ahead
+  if (!P || P.error || !rt || isNaN(rt) || /night/i.test(text)) return "";
+  const ist = new Date(rt.getTime() + 330 * 60000), mins = ist.getUTCHours() * 60 + ist.getUTCMinutes(), recv = ist.toISOString().slice(0, 10);
+  if (mins < WA_OLD_CUTOFF || P.dateISO >= recv) return "";
+  const dmy = x => x.slice(8, 10) + "." + x.slice(5, 7) + "." + x.slice(0, 4);
+  return `⚠️ RHF Day shift message came at ${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")} on ${dmy(recv)} with the date ${dmy(P.dateISO)} - wrong date? Not used`;
 }
 
 function waIsPermanentError(err) {
@@ -993,6 +1006,8 @@ async function waInboxFetch() {
           const rtISO = rt && !isNaN(rt) ? localDateToISO(rt) : null;
           if (!P0.error && rtISO && rtISO <= P0.dateISO) {
             res = { label, kind: "skip", isRetry: m.isRetry, note: "RHF day-shift message (before midnight)" };
+          } else if (rhfDayShiftLate(text, P0, rt)) {
+            res = { label, kind: "old", isRetry: m.isRetry, note: rhfDayShiftLate(text, P0, rt) };
           } else {
             let rr;
             try { rr = await submitRhfTransferMessage(text); } catch (e) { rr = { ok: false, error: "RHF transfer: " + e.message }; }
