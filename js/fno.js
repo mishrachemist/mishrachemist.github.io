@@ -788,7 +788,7 @@
   }
   const stRule = () => ruleBox("Stocks · monthly option", [["Score", "10 of 10 checks"], ["Nifty today", "0.5 % or more with the call"], ["Share's index", "not against the call"], ["SL", "auto 10–15 %, by the share's 15-min candles"], ["SL after the call", "not moved"], ["Sold", "1:2, SL or 15:15"]]);
   const ruleBox = (t, R) => `<div class="fBox"><div class="fHead">🎯 The rule <small>${t}</small></div>${R.map(([a, b]) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:12px"><span>${a}</span><b style="text-align:right">${b}</b></div>`).join("")}</div>`;
-  const nxRule = () => ruleBox("Nifty 50 · weekly option", [["Direction", "7 of 8 checks, EMA, Supertrend, RSI"], ["Yesterday", "closed with the call"], ["Today's range", "60 % or more of a usual day"], ["SL", "auto 5–15 %, by Nifty's 15-min candles"], ["SL after the call", "not moved"], ["Sold", "1:2, SL or 15:15"]]);
+  const nxRule = () => ruleBox("Nifty 50 · weekly option", [["Candles", "Dhan (else Yahoo); last one missing = no call"], ["When", "10:00–14:00, first 5 min of a candle"], ["Direction", "7 of 8 checks, EMA, Supertrend, RSI"], ["Yesterday", "closed with the call"], ["Today's range", "60 % or more of a usual day"], ["SL", "auto 5–15 %, by Nifty's 15-min candles"], ["SL after the call", "not moved"], ["Sold", "1:2, SL or 15:15"]]);
   // what became of every ⭐⭐⭐ call that was watched for the 5 minutes
   function hsBox(L) {
     const W = L.filter(e => e.hs), n = f => W.filter(f).length, row = (a, b) => `<div class="btR" style="display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:12px"><span>${a}</span><b>${b}</b></div>`; if (!W.length) return "";
@@ -1158,7 +1158,9 @@
   function days(B, mk) { mk = mk || MK.in; const m = new Map(); B.forEach(b => { const d = mDay(mk, b.t); if (!m.has(d)) m.set(d, []); m.get(d).push(b); }); return [...m.entries()].map(([d, bs]) => ({ d, bs, h: Math.max(...bs.map(x => x.h)), l: Math.min(...bs.map(x => x.l)), c: bs[bs.length - 1].c })); }
   // 25-Dec-2026: in market hours the newest finished candle must be there (it ended at most 15 minutes ago, 3 more allowed): with late data the checks would
   // judge an older price than the backtest does
-  const lateBars = (B, m) => mOpen(m) && mHM(m) >= m.win[0] && nowMs() / 1000 - (B[B.length - 1].t + SCR_CFG.TF) > SCR_CFG.TF + 180;
+  // 27-Dec-2026 (user): live, no more minutes are allowed: without the candle that has just ended there is no call (the backtest's replay, clock, stays as it was)
+  const slotNow = () => Math.floor(nowMs() / 1000 / SCR_CFG.TF) * SCR_CFG.TF;
+  const lateBars = (B, m) => mOpen(m) && mHM(m) >= m.win[0] && (clock ? nowMs() / 1000 - (B[B.length - 1].t + SCR_CFG.TF) > SCR_CFG.TF + 180 : B[B.length - 1].t + SCR_CFG.TF < slotNow());
   function niftyBias(bars, mk) {
     if (!bars) return { up: null, dn: null, txt: NF };
     const B = bars.filter(b => b.t + SCR_CFG.TF <= nowMs() / 1000); if (B.length < 25) return { up: null, dn: null, txt: NF }; if (lateBars(B, mk || MK.in)) return { up: null, dn: null, txt: "late data" };
@@ -1410,7 +1412,7 @@
   // 8 checks without VWAP and Volume with EMA, Supertrend and RSI, no resistance / support before 1:1, IV at most 1.3 × HV 20, SL from the Greeks, the nearest weekly ATM
   // option (the next one when it expires today / tomorrow; no theta limit), SL to 1:1 / 1:2 / 1:3 there, all booked at 1:4, out at 15:15.
   // Added for real trading only: a buyer and a seller today and a bid-ask of at most 3 %, as for the shares. Own Log entry (nx, key …|5), own messages, own count.
-  const NX = { S: "NIFTY", MIN: 7, SL: [5, 15, 0.75], N: 14 }, NXS = "nxSkip1";
+  const NX = { S: "NIFTY", MIN: 7, SL: [5, 15, 0.75], N: 14, FRESH: 300 }, NXS = "nxSkip1";
   // 🎯 Nifty strategy (26-Dec-2026, user; studied on 657 real calls of 5 years: 258 pass): yesterday's close moved with the call, and today's finished candles have used
   // 60 % or more of the average day's range (last 10 days). null = NOT FOUND = no call
   function nxFilter(P, fin, side) {
@@ -1425,8 +1427,10 @@
   async function scanNx(S, bars, m) {
     const r = S.nx = { q: { symbol: NX.S, side: 0, idx: true, lp: null, ch: null }, a: null, opt: null, ok: false, why: "", at: Date.now() }, no = w => { r.why = w; return r; };
     if (!bars) return no("candles " + NF); const D = days(bars, m), T = D[D.length - 1], P = D[D.length - 2]; if (!P || T.d !== mDate(m)) return no("no candles of today");
-    const fin = T.bs.filter(b => b.t + SCR_CFG.TF <= nowMs() / 1000), lp = T.bs[T.bs.length - 1].c; r.q.lp = lp; r.q.ch = (lp / P.c - 1) * 100; if (!fin.length) return no("first candle not finished");
-    const c = prefilter([{ symbol: NX.S, lastPrice: lp, open: T.bs[0].o, dayHigh: Math.max(lp, ...fin.map(b => b.h)), dayLow: Math.min(lp, ...fin.map(b => b.l)), previousClose: P.c, pChange: r.q.ch }], 1)[0];
+    // the side is judged at the first price of the running candle, as in the backtest - not at the price some minutes later
+    const fin = T.bs.filter(b => b.t + SCR_CFG.TF <= nowMs() / 1000), lc = T.bs[T.bs.length - 1], cur = slotNow(); r.q.lp = lc.c; r.q.ch = (lc.c / P.c - 1) * 100; if (!fin.length) return no("first candle not finished");
+    if (mOpen(m) && !fin.some(b => b.t === cur - SCR_CFG.TF)) return no("the last 15-min candle has not come yet: no call"); const lp = lc.t === cur && lc.o > 0 ? lc.o : fin[fin.length - 1].c;
+    const c = prefilter([{ symbol: NX.S, lastPrice: lp, open: T.bs[0].o, dayHigh: Math.max(lp, ...fin.map(b => b.h)), dayLow: Math.min(lp, ...fin.map(b => b.l)), previousClose: P.c, pChange: (lp / P.c - 1) * 100 }], 1)[0];
     if (!c) return no("no clear side today"); r.q.side = c.side; r.f2 = nxFilter(D.slice(0, -1), fin, c.side);
     const a = r.a = tenChecks(bars.map(b => Object.assign({}, b, { v: 0 })), S.nifty, c.side, m, true); if (!a) return no("too few candles");
     a.chk = a.chk.filter(x => x.k !== "vwap" && x.k !== "rvol"); a.of = 8; const hm = mHM(m), rsi = a.chk.find(x => x.k === "rsi");
@@ -1437,6 +1441,7 @@
     if (ONE) o.sl = nxSl(o.p, usual15(bars.filter(b => b.t + SCR_CFG.TF <= nowMs() / 1000))); if (!(o.sl > 0)) return no("SL " + NF);      // all booked at 1:2 of it
     const G = o.p - o.sl, V = ONE ? { t2: tick(o.p + 2 * G) } : { l1: tick(o.p + G), l2: tick(o.p + 2 * G), l3: tick(o.p + 3 * G), t2: tick(o.p + 4 * G) }; r.ok = true; r.lv = V;
     const key = `${istDate()}|opt|${NX.S}|${o.k}${o.type}|5`, was = logLoad().find(e => e.key === key); if (was) { r.why = "called at " + istHM(new Date(was.t * 1000)); r.lv = { l1: was.l1, l2: was.l2, l3: was.l3, t2: was.t2 }; Object.assign(o, { p: was.entry, sl: was.sl }); return r; }
+    const age = nowMs() / 1000 - cur; if (age > NX.FRESH) return no(`${Math.floor(age / 60)} min into the candle: calls only in its first ${NX.FRESH / 60} min`);
     // 26-Dec-2026 (user): the strategy is the only live Nifty rule. As in its backtest the first signal of a strike decides for the day: one that does not pass is not called later either
     if (ONE) { let Z = {}; try { Z = JSON.parse(localStorage.getItem(NXS) || "{}"); } catch (e) {} if (Z.d !== istDate()) Z = { d: istDate(), k: [] }; const id = o.k + o.type, had = Z.k.includes(id); if (had || !r.f2 || !r.f2.ok) { r.ok = false; if (!had && r.f2) { Z.k.push(id); try { localStorage.setItem(NXS, JSON.stringify(Z)); } catch (e) {} } return no(had ? `${id}: its first signal today did not pass` : ""); } }
     const lot = await lotOf(NX.S, o.exp).catch(() => null);
@@ -1448,11 +1453,37 @@
   }
   // Nifty against yesterday's close in %, now (null = no candles of today or of the day before)
   function dayMove(B, m) { if (!B || !B.length) return null; const D = days(B, m), T = D[D.length - 1], P = D[D.length - 2]; return P && P.c > 0 && T.d === mDate(m) && !lateBars(B, m) ? (T.c / P.c - 1) * 100 : null; }
+  // ---------- Nifty's 15-minute candles from Dhan (27-Dec-2026, user) ----------
+  // The backtest is made of Dhan's candles, so the live rule reads the same ones, of the same 21 days before today. The candle that has just ended must be there: it is asked for
+  // again for up to 40 seconds (NXD.W). Dhan's newest candle can be unfinished right after its end, so it is taken when the next one has begun, or at the last look. Without a
+  // token, or when Dhan does not answer: Yahoo, with the last candle from Dhan's seconds as before. Not even there = no call (scanNx).
+  const NXD = { W: [0, 3000, 5000, 7000, 10000, 15000], to: 0 }, nap = ms => new Promise(r => setTimeout(r, ms));
+  function dhBars(t) {
+    let j = null; try { j = JSON.parse(t); } catch (e) { return []; } const g = j && j.data && j.data.timestamp ? j.data : j || {}, T = g.timestamp || [], out = []; let last = 0;
+    T.forEach((t, i) => { const b = { t: +t, o: +g.open[i], h: +g.high[i], l: +g.low[i], c: +g.close[i], v: 0 }, s = (b.t + 19800) % 86400; if (b.t > last && b.t % 900 === 0 && s >= 33300 && s < 55800 && b.o > 0 && b.l > 0 && b.h >= b.l && b.c > 0) { out.push(b); last = b.t; } }); return out;
+  }
+  const last22 = B => { const D = [...new Set(B.map(b => istDate(new Date(b.t * 1000))))].slice(-22); return B.filter(b => istDate(new Date(b.t * 1000)) >= D[0]); };
+  async function nxBars(m, src) {
+    const live = mOpen(m) && mHM(m) >= m.win[0], day = n => istDate(new Date(nowMs() + n * 86400000)), has = (B, t) => !!B && B.some(b => b.t === t); let B = null, why = "";
+    if (typeof MoltrixApp.dhanGet !== "function") why = "app update needed"; else for (let k = 0; k < NXD.W.length; k++) {
+      if (NXD.W[k]) await nap(NXD.W[k]); const r = await callT(20000, "dhanGet", "intraday", JSON.stringify({ securityId: "13", exchangeSegment: "IDX_I", instrument: "INDEX", interval: "15", oi: false, fromDate: day(-40), toDate: day(NXD.to) }));
+      if (!r || r.s !== 200) { let c = ""; try { const j = JSON.parse(r.t); c = j.errorCode || j.data && Object.keys(j.data)[0] || ""; } catch (e) {} why = r && r.t === "no token" ? "no token" : /DH-90[12]|80[6-9]|810/.test(c) || r && r.s === 401 ? "token expired or no data plan" : "no answer" + (r && r.s ? " " + r.s : ""); if (!/^no answer/.test(why)) break; continue; }
+      const A = dhBars(r.t), z = A.length ? A[A.length - 1] : null; if (!z) { why = "no candles"; continue; } if (z.c < 5000 || z.c > 200000) { why = "not Nifty's candles"; break; }
+      const cur = slotNow(); if (!live) { B = A; break; } if (has(A, cur - 900) && (has(A, cur) || k === NXD.W.length - 1)) { B = A; break; }
+      if (has(A, cur - 900)) { B = A; continue; }      // there, but perhaps not finished: one more look
+      const s = secBars(A); if (has(s, cur - 900)) { B = s; break; }
+      why = "last candle late"; if (istDate(new Date(z.t * 1000)) !== day(0)) NXD.to = NXD.to ? 0 : 1;      // whether Dhan counts the last day in is not written: the other way is tried
+    }
+    if (B && live && !has(B, slotNow() - 900)) B = null; if (B) { src.name = "Dhan"; return last22(B); }
+    src.name = "Yahoo"; src.why = why;
+    for (let k = 0; k < 4; k++) { if (k) await nap(5000); B = secBars(await yahoo(m.bias, "15m", "1mo")) || B; if (!live || has(B, slotNow() - 900)) break; }
+    return B;
+  }
   // the INDEX part of a scan; first of all, right at the end of the candle
   async function nxRun(S, m) {
     if (secApi() && secApi().now("", 0, "")) { const s = Date.now() / 1000 % 900; if (s < 2) await new Promise(r => setTimeout(r, (2.2 - s) * 1000)); }
-    const nb = secBars(await yahoo(m.bias, "15m", "1mo")); S.nifty = niftyBias(nb, m); S.nmv = dayMove(nb, m);
-    try { await scanNx(S, nb, m); } catch (e) { S.nx = Object.assign(S.nx || {}, { ok: false, why: String(e && e.message || e) }); mzErrAdd("📊 INDEX call", S.nx.why); }
+    const src = {}, nb = await nxBars(m, src); S.nifty = niftyBias(nb, m); S.nmv = dayMove(nb, m);
+    try { await scanNx(S, nb, m); S.nx.src = src.name; S.nx.srcWhy = src.why; } catch (e) { S.nx = Object.assign(S.nx || {}, { ok: false, why: String(e && e.message || e) }); mzErrAdd("📊 INDEX call", S.nx.why); }
   }
   const callName = r => "BUY " + (r.q.side === -1 ? "PE" : "CE");
   // a phone notification for every NEW ⭐⭐⭐ call - once per option per day; every call still goes in the Log
@@ -1638,7 +1669,7 @@
     };
     const nxCard = r => { const a = r.a, o = r.opt, dn = r.q.side === -1; return `<div class="sHead">🎯 NIFTY strategy · weekly option</div><div class="sCard" data-scrsym="NIFTY"><div class="sTop"><b>NIFTY</b><span>${r.q.lp == null ? NF : r.q.lp.toFixed(2)} <small class="${r.q.ch >= 0 ? "fOk" : "fNo"}">${r.q.ch == null ? "" : (r.q.ch >= 0 ? "+" : "") + r.q.ch.toFixed(2) + " %"}</small></span>
           <i class="${r.ok ? dn ? "fSell" : "fBuy" : "fNone"}">${r.ok ? "BUY " + (dn ? "PE" : "CE") : "No call"}${a ? ` · ${a.score}/8` : ""}</i></div>${a ? `<div class="sChips">${a.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${SHORT[x.k]}</span>`).join("")}</div>` : ""}
-        ${r.ok && o ? `<div class="fLv sCe"><span>${o.k} ${o.type} · ${esc(o.exp)}</span><span>${f2(o.p)}</span><span class="fNo">SL ${f2(o.sl)}${slPct(o.p, o.sl)}</span></div><div class="fLv sCe"><span class="fOk">${r.lv.l2 ? `${r.lv.l1 ? `1:1 ${f2(r.lv.l1)} · ` : ""}1:2 ${f2(r.lv.l2)} · 1:3 ${f2(r.lv.l3)} · 1:4 ${f2(r.lv.t2)}` : `Book at ${f2(r.lv.t2)} (1:2)`}</span></div><div class="sMiss">${ONE ? MNY.line(logLoad().find(e => e.nx && e.day === istDate() && e.strike === o.k && e.type === o.type) || {}) : ""}</div>` : ""}${r.why ? `<div class="sMiss">${esc(r.why)}</div>` : ""}${r.q.side ? `<div class="sMiss">${r.f2 ? `${r.f2.ok ? "✅" : "❌"} Yesterday ${r.f2.y ? "with" : "against"} the call · range ${Math.round(r.f2.r)} % of a usual day${r.f2.ok ? "" : ", needs both"}` : NF}</div>` : ""}</div>`; };
+        ${r.ok && o ? `<div class="fLv sCe"><span>${o.k} ${o.type} · ${esc(o.exp)}</span><span>${f2(o.p)}</span><span class="fNo">SL ${f2(o.sl)}${slPct(o.p, o.sl)}</span></div><div class="fLv sCe"><span class="fOk">${r.lv.l2 ? `${r.lv.l1 ? `1:1 ${f2(r.lv.l1)} · ` : ""}1:2 ${f2(r.lv.l2)} · 1:3 ${f2(r.lv.l3)} · 1:4 ${f2(r.lv.t2)}` : `Book at ${f2(r.lv.t2)} (1:2)`}</span></div><div class="sMiss">${ONE ? MNY.line(logLoad().find(e => e.nx && e.day === istDate() && e.strike === o.k && e.type === o.type) || {}) : ""}</div>` : ""}${r.why ? `<div class="sMiss">${esc(r.why)}</div>` : ""}${r.q.side ? `<div class="sMiss">${r.f2 ? `${r.f2.ok ? "✅" : "❌"} Yesterday ${r.f2.y ? "with" : "against"} the call · range ${Math.round(r.f2.r)} % of a usual day${r.f2.ok ? "" : ", needs both"}` : NF}</div>` : ""}${r.src ? `<div class="sMiss">Candles: ${esc(r.src)}${r.srcWhy ? ` (Dhan: ${esc(r.srcWhy)})` : ""}</div>` : ""}</div>`; };
     const idxHtml = (S.nx ? nxCard(S.nx) : "") + (S.idx && S.idx.length ? `<div class="sHead">INDICES · option chain (not sent)</div>` + S.idx.map(idxCard).join("") : "") + (S.nx || S.idx && S.idx.length ? `<div class="sHead">SHARES</div>` : "");
     const L = q1(S, "list");
     if (!S.at) { L.innerHTML = S.busy ? "" : `<div class="fnoMsg">${native() ? "🔎 Scan now" : relay.busy ? "…" : "📱 No scan from the phone yet"}</div>`; return; }
@@ -1684,7 +1715,7 @@
     _bt: { usual15, nxSl, slTop: PICK.SL_TOP, MNY, stockOf, ONE, expsOf, analyse, quoteOf, ltp, lotOf, expISO, chainOnly, mktOpen: marketOpen, half: HS_ICON, hsOn, netOf, isDone, s3: { points: x => s3Points(x), cut: S3.cut, g: S3.g }, native, callT, yahoo, listOf, logLoad: () => logLoad(), prefilter, hvMedian, optCost, greeks, nCdf, tick, optLevels, niftyBias: b => niftyBias(b, MK.in), nxFilter, NX, tenChecks: (b, nb, side) => tenChecks(b, nb, side, MK.in), indexChecks: (b, nb, side) => tenChecks(b.map(x => x.v ? Object.assign({}, x, { v: 0 }) : x), nb, side, MK.in, true),
       PICK, AG, RISK_FREE, PER: SCRS.fno.per, TOP: SCRS.fno.optTop, day: t => mDay(MK.in, t), hm: t => mSlot(MK.in, t), at: (t, f) => { clock = t * 1000; try { return f(); } finally { clock = 0; } },
       lots: async () => { try { await lotCsv(); } catch (e) {} return lotLoad().l; }, redraw: () => renderLog(), saved: () => relayQueue() },
-    _test: { usual15, nxSl, stockOf, dayMove, secLog, secBars, nxRun, nxFilter, scanNx, NX, relayPack: s => relayPack(s), proofOf, proofBox, PROOF, sumRun, sumOnOpen, loadImg, SUM, quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
+    _test: { nxBars, NXD, slotNow, usual15, nxSl, stockOf, dayMove, secLog, secBars, nxRun, nxFilter, scanNx, NX, relayPack: s => relayPack(s), proofOf, proofBox, PROOF, sumRun, sumOnOpen, loadImg, SUM, quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
       indexTrend, pickChecks, scrChecks: (bars, nb, side) => tenChecks(bars, nb, side, MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); sumOnOpen(); });

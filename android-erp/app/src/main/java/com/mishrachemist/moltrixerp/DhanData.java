@@ -2,6 +2,7 @@ package com.mishrachemist.moltrixerp;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.text.InputType;
 import android.util.Base64;
 import android.view.WindowManager;
@@ -32,7 +33,7 @@ final class DhanData {
     private final Out out;
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
 
-    DhanData(Activity a, Out out) { store = new Creds(a, "dhan_token"); this.out = out; }
+    DhanData(Context a, Out out) { store = new Creds(a, "dhan_token"); this.out = out; }
 
     /** {"has":true,"exp":seconds} - when the token stops working (Dhan: 24 hours after it was made); never the token itself */
     String status() {
