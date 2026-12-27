@@ -7,7 +7,7 @@
    - No token, no plan, too many requests: a pause (OFF), everything goes the old way meanwhile.
    Only reading: the app has no other address of Dhan (DhanData.java). The token never comes to this page. */
 (function () {
-  const NF = null, TZ = 19800, ist = t => new Date((t + TZ) * 1000).toISOString(), dayOf = t => ist(t).slice(0, 10), now = () => Date.now() / 1000, today = () => dayOf(now()), sod = t => (t + TZ) % 86400, add = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])), TZ = 19800, ist = t => new Date((t + TZ) * 1000).toISOString(), dayOf = t => ist(t).slice(0, 10), now = () => Date.now() / 1000, today = () => dayOf(now()), sod = t => (t + TZ) % 86400, add = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
   const get = (k, z) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? z : v; } catch (e) { return z; } }, put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }, nap = ms => new Promise(r => setTimeout(r, ms)), num = v => v == null || v === "" || !isFinite(+v) ? null : +v, med = a => { const s = a.filter(v => v != null && isFinite(v)).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
   const OPEN = 33300, SHUT = 55800, OFF = "dhOff", CMP = "dhCmp1", CNT = "dhCnt", LST = "dhFoList", IDK = "dhIds1", W = { wait: ms => nap(ms) };
   const isOpen = () => { const t = now(), w = new Date((t + TZ) * 1000).getUTCDay(), s = sod(t); return w > 0 && w < 6 && s >= OPEN && s < SHUT; };
@@ -16,11 +16,16 @@
   const off = (why, min) => put(OFF, { t: Date.now() + min * 60000, why });
 
   // ---------- requests, one after the other: 5 a second for candles, 1 a second for prices, 1 in 3 seconds for an option chain ----------
-  const GAP = { d: 230, q: 1100, c: 3200 }, slot = { d: 0, q: 0, c: 0 };
+  const GAP = { d: 230, q: 1100, c: 3200 }, SLOW = { d: 700, q: 3000, c: 6000 }, slot = { d: 0, q: 0, c: 0 };
   async function turn(k) { const w = Math.max(0, slot[k] - Date.now()); slot[k] = Date.now() + w + GAP[k]; if (w) await W.wait(w); }
   async function ask(what, body, k) {
-    await turn(k); if (!ready()) throw new Error("Dhan is paused"); const r = await window.mzNativeCall("dhanGet", what, body ? JSON.stringify(body) : ""); if (r && r.s === 200) { if (what === "list") return r.t; return JSON.parse(r.t); }
-    const t = String(r && r.t || ""), c = (t.match(/DH-\d{3}|"(8\d\d)"/) || [""])[0].replace(/"/g, "");
+    let r = null, t = "", c = "";
+    // "too many requests" or no answer: this one is asked again and all the others wait with it; till 27-Dec-2026 noon the first refusal sent everything to Yahoo for a minute
+    for (let i = 0; i < 5; i++) {
+      await turn(k); if (!ready()) throw new Error("paused: " + ((get(OFF, null) || {}).why || "")); r = await window.mzNativeCall("dhanGet", what, body ? JSON.stringify(body) : ""); if (r && r.s === 200) { if (what === "list") return r.t; return JSON.parse(r.t); }
+      t = String(r && r.t || ""); c = (t.match(/DH-\d{3}|"(8\d\d)"/) || [""])[0].replace(/"/g, ""); const many = r && r.s === 429 || /^(DH-904|805)$/.test(c), lost = !(r && r.s) && t !== "no token" && t !== "not allowed" || r && r.s >= 500; if (!many && !(lost && i < 1)) break;
+      if (many) GAP[k] = Math.min(GAP[k] * 1.4, SLOW[k]); slot[k] = Math.max(slot[k], Date.now()) + (many ? 1500 * (i + 1) : 800);
+    }
     if (t === "no token" || r && r.s === 401 || /^(DH-90[12]|80[6-9]|810)$/.test(c)) off(t === "no token" ? "no token" : "token expired or no data plan", 15); else if (r && r.s === 429 || /^(DH-904|805)$/.test(c)) off("too many requests", 1);
     throw new Error("Dhan " + (r && r.s ? "HTTP " + r.s : "no answer") + (c ? " " + c : ""));
   }
@@ -54,15 +59,15 @@
     if (step < 86400) { const D = [...new Set(B.map(b => dayOf(b.t)))].slice(-sessions); B = B.filter(b => dayOf(b.t) >= D[0]); } return B;
   }
   const RANGE = { "1d": 1, "5d": 5, "1mo": 22, "3mo": 60 };
-  const count = k => { const c = get(CNT, null), d = today(), o = c && c.d === d ? c : { d }; o[k] = (o[k] || 0) + 1; put(CNT, o); };
-  async function yahoo(y, tf, range) { let B = null; try { const n = RANGE[range || "5d"]; if (n && (IX[y] || /\.NS$/.test(y))) B = await candles(y, tf || "5m", n); } catch (e) { B = null; } if (has() && (IX[y] || /\.NS$/.test(y))) count(B ? "D" : "Y"); return B; }
+  const count = (k, why) => { const c = get(CNT, null), d = today(), o = c && c.d === d ? c : { d }; o[k] = (o[k] || 0) + 1; if (why) { o.w = o.w || {}; o.w[why] = (o.w[why] || 0) + 1; } put(CNT, o); };
+  async function yahoo(y, tf, range) { let B = null, why = ""; try { const n = RANGE[range || "5d"]; if (n && (IX[y] || /\.NS$/.test(y))) B = await candles(y, tf || "5m", n); } catch (e) { B = null; why = String(e && e.message || e).replace(/^Dhan /, "").slice(0, 60); } if (has() && (IX[y] || /\.NS$/.test(y))) count(B ? "D" : "Y", B ? "" : why || (ready() ? "not in Dhan's list, or the last candle was late" : "paused: " + ((get(OFF, null) || {}).why || ""))); return B; }
 
   // ---------- option chain, prices, VIX: in NSE's form ----------
   async function chain(sym, exp, iso) {
     const ix = { NIFTY: 13, BANKNIFTY: 25, FINNIFTY: 27 }[sym], id = ix || (await ids())[sym]; if (!id || !iso) throw new Error("no number"); const j = await ask("optionchain", { UnderlyingScrip: id, UnderlyingSeg: ix ? "IDX_I" : "NSE_EQ", Expiry: iso }, "c"), d = j && j.data, sp = num(d && d.last_price), oc = d && d.oc; if (!(sp > 0) || !oc) throw new Error("empty");
     const K = scale(ix ? "cn" : "cs"), leg = (q, k) => { if (!q) return undefined; const o = num(q.oi) || 0, p = num(q.previous_oi) || 0; return { strikePrice: k, expiryDate: exp, underlyingValue: sp, lastPrice: num(q.last_price), buyPrice1: num(q.top_bid_price) || 0, sellPrice1: num(q.top_ask_price) || 0, impliedVolatility: num(q.implied_volatility) || 0, openInterest: Math.round(o / K), changeinOpenInterest: Math.round((o - p) / K), totalTradedVolume: num(q.volume) || 0, change: (num(q.last_price) || 0) - (num(q.previous_close_price) || 0) }; };
     const data = Object.keys(oc).map(k => ({ strikePrice: +k, expiryDate: exp, CE: leg(oc[k].ce, +k), PE: leg(oc[k].pe, +k) })).filter(r => r.strikePrice > 0 && (r.CE || r.PE)).sort((a, b) => a.strikePrice - b.strikePrice), at = data.reduce((a, r) => !a || Math.abs(r.strikePrice - sp) < Math.abs(a.strikePrice - sp) ? r : a, null);
-    if (data.length < 8 || !at || !(at.CE && at.CE.lastPrice > 0) || !(at.PE && at.PE.lastPrice > 0)) throw new Error("not complete"); return { src: "Dhan", records: { underlyingValue: sp, timestamp: "", data } };
+    if (data.length < 8 || !at || !(at.CE && at.CE.lastPrice > 0) || !(at.PE && at.PE.lastPrice > 0)) throw new Error("not complete"); return { src: "Dhan", oiBy: K, records: { underlyingValue: sp, timestamp: "", data } };
   }
   async function prices(L) {      // L = NSE's own list of the day (who is in it); one request for all of them and the VIX
     const m = await ids(), I = L.map(x => m[x.symbol]).filter(v => v > 0); if (I.length < L.length * 0.97) throw new Error("numbers missing"); const j = await ask("quote", { NSE_EQ: I, IDX_I: [VIX] }, "q"), q = j && j.data && j.data.NSE_EQ || {}, v = j && j.data && j.data.IDX_I && j.data.IDX_I[VIX], out = [];
@@ -79,7 +84,7 @@
   function likeChain(N, D) {
     const rn = N && (N.records || N).data || [], sp = num((D.records || {}).underlyingValue), by = new Map(rn.map(r => [num(r.strikePrice), r])), R = D.records.data.filter(r => by.has(r.strikePrice)), c = R.reduce((a, r, i) => Math.abs(r.strikePrice - sp) < Math.abs(R[a].strikePrice - sp) ? i : a, 0), near = (a, b, p) => a > 0 && b > 0 && Math.abs(a - b) <= Math.max(b * p, 1);
     let n = 0, p = 0, q = 0; const iv = [], k = []; R.slice(Math.max(0, c - 5), c + 6).forEach(r => ["CE", "PE"].forEach(y => { const a = r[y], b = by.get(r.strikePrice)[y]; if (!a || !b || !(num(b.totalTradedVolume) > 0) || !(num(b.lastPrice) > 0)) return; n++; if (near(a.lastPrice, num(b.lastPrice), 0.02)) p++; if (near(a.buyPrice1, num(b.buyPrice1), 0.03) && near(a.sellPrice1, num(b.sellPrice1), 0.03)) q++; if (num(b.impliedVolatility) > 0) iv.push(a.impliedVolatility - num(b.impliedVolatility)); if (num(b.openInterest) > 0) k.push(a.openInterest / num(b.openInterest)); }));
-    if (n < 6) return { why: "too few traded strikes", skip: 1 }; const v = med(iv.map(Math.abs)), z = { n, k: med(k), iv: med(iv) }; z.why = p < n * 0.8 ? `last price ${p}/${n}` : q < n * 0.8 ? `bid / ask ${q}/${n}` : v == null || v > 1.5 ? "IV " + (v == null ? "missing" : "off by " + v.toFixed(1)) : ""; return z;
+    if (n < 6) return { why: "too few traded strikes", skip: 1 }; const v = med(iv.map(Math.abs)), z = { n, k: (med(k) || 0) * (D.oiBy || 1), iv: med(iv) }; z.why = p < n * 0.8 ? `last price ${p}/${n}` : q < n * 0.8 ? `bid / ask ${q}/${n}` : v == null || v > 1.5 ? "IV " + (v == null ? "missing" : "off by " + v.toFixed(1)) : ""; return z;
   }
   function likePrices(N, D) { const m = new Map(D.map(r => [r.symbol, r])); let n = 0, a = 0, b = 0, c = 0; N.forEach(x => { const r = m.get(x.symbol), p = num(x.lastPrice), q = num(x.previousClose); if (!r || !(p > 0) || !(q > 0)) return; n++; if (Math.abs(r.lastPrice / p - 1) <= 0.004) a++; if (Math.abs(r.previousClose / q - 1) <= 0.001) b++; if (Math.abs(r.dayHigh / num(x.dayHigh) - 1) <= 0.003 && Math.abs(r.dayLow / num(x.dayLow) - 1) <= 0.003 && Math.abs(r.open / num(x.open) - 1) <= 0.002) c++; }); return n < 50 ? { why: "too few shares", skip: 1 } : { n, why: a < n * 0.95 ? `last price ${a}/${n}` : b < n * 0.98 ? `yesterday's close ${b}/${n}` : c < n * 0.95 ? `open / high / low ${c}/${n}` : "" }; }
   const busy = {}; async function weigh(k, f) { if (busy[k]) return; busy[k] = 1; try { const z = await f(); if (z && !z.skip) note(k, !z.why, z); } catch (e) { /* Dhan did not answer: no reading */ } finally { busy[k] = 0; } }
@@ -105,7 +110,7 @@
   function box() {
     if (!has()) return `<div class="fBox"><div class="fHead">📶 Data</div><div class="fBar"><span class="fStatus">Update the Moltrix app (☰ → App update): then the data comes from Dhan</span></div></div>`; const o = get(OFF, null), p = o && Date.now() < o.t ? o.why : "", c = get(CNT, {}), t = c.d === today() ? c : {}, li = (a, b, g) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:12px;border-top:1px dashed rgba(148,163,184,.2)"><span>${a}</span><b class="${g ? "fOk" : ""}" style="text-align:right">${b}</b></div>`;
     const row = (n, k) => { const x = of(k), f = fits(k); return li(n, p ? "NSE" : f ? "Dhan" : `NSE · comparing ${Math.min(x.L.length, NEED)}/${NEED}, day ${x.d.length}/${DAYS}${x.why ? " · " + x.why : ""}`, f && !p); };
-    return `<div class="fBox"><div class="fHead">📶 Data <small>Dhan first, else NSE / Yahoo</small></div>${p ? `<div class="fWarn">Dhan: ${p}. All data comes the old way.</div>` : ""}${li("Candles today", `Dhan ${t.D || 0} · Yahoo ${t.Y || 0}`, !p && t.D > 0)}${row("Nifty option chain", "cn")}${row("Shares' option chain", "cs")}${row("F&O shares, live price", "q")}${row("India VIX", "v")}</div>`;
+    return `<div class="fBox"><div class="fHead">📶 Data <small>Dhan first, else NSE / Yahoo</small></div>${p ? `<div class="fWarn">Dhan: ${p}. All data comes the old way.</div>` : ""}${li("Candles today", `Dhan ${t.D || 0} · Yahoo ${t.Y || 0}`, !p && t.D > 0)}${t.w ? li("Why Yahoo", Object.entries(t.w).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => esc(x[0]) + " (" + x[1] + ")").join("<br>")) : ""}${row("Nifty option chain", "cn")}${row("Shares' option chain", "cs")}${row("F&O shares, live price", "q")}${row("India VIX", "v")}</div>`;
   }
   window.mzDhan = { ready, has, candles, yahoo, route, ids, box, on: () => { try { localStorage.removeItem(OFF); } catch (e) {} }, _test: { W, bars, due, chain, prices, likeChain, likePrices, note, fits, scale, isoOf, IX, first, ask, slot, CMP, OFF } };
 })();
