@@ -259,24 +259,31 @@ function csClose(leave) { if (CS.tab && leave !== true) return;      /* in the C
 /* 28-Dec-2026 (user): the candles take two thirds of the height, all indicators below them together one third. The line above each of them can be pulled up or down; two quick taps on it
    bring the one third back. l = part of the indicators, w = their weights among each other; kept on this device. 26 px = the time axis, which stands in the last one.
    So many indicators that one would have less than 34 px: together they may take up to 60 % */
-let CS_PS = (() => { try { const x = JSON.parse(localStorage.getItem("csPane1") || "{}"); return { l: x.l >= 0.12 && x.l <= 0.75 ? x.l : 0, w: x.w && typeof x.w === "object" ? x.w : {} }; } catch (e) { return { l: 0, w: {} }; } })();
-const csPaneW = id => { const v = +CS_PS.w[id]; return v > 0.02 && v < 50 ? v : 1; };
+let CS_PS = (() => { try { const x = JSON.parse(localStorage.getItem("csPane1") || "{}"); return { l: x.l > 0.02 && x.l < 0.99 ? x.l : 0, w: x.w && typeof x.w === "object" ? x.w : {} }; } catch (e) { return { l: 0, w: {} }; } })();
+const csPaneW = id => { const v = +CS_PS.w[id]; return v >= 0.05 && v < 50 ? v : 1; };
 function csPaneHs(ids, H) {
   const n = ids.length; if (!n) return []; H = H || 480; let low = Math.round(H * (CS_PS.l || 1 / 3)); const need = n * 34 + 26; if (!CS_PS.l && low < need) low = Math.min(need, Math.round(H * 0.6));
-  const av = Math.max(n * 10, low - 26), S = ids.reduce((a, k) => a + csPaneW(k), 0), o = ids.map(k => Math.round(av * csPaneW(k) / S)); o[n - 1] += low - o.reduce((a, x) => a + x, 0); return o;
+  if (CS_PS.l) low = Math.max(n * 12 + 26, Math.min(H - CS_PMAIN, low)); const av = Math.max(n * 10, low - 26), S = ids.reduce((a, k) => a + csPaneW(k), 0), o = ids.map(k => Math.round(av * csPaneW(k) / S)); o[n - 1] += low - o.reduce((a, x) => a + x, 0); return o;
 }
 function csPaneLay() { const L = CS.charts.slice(1), b = $("csBox"); if (!L.length || !b || !b.clientHeight) return; const hs = csPaneHs(L.map(c => c.id), b.clientHeight); L.forEach((c, i) => { c.el.style.height = hs[i] + "px"; }); }
+/* 28-Dec-2026 (user): like TradingView - a line can be pulled as far as he likes: what lies on the side it moves to gets smaller, down to a strip (PMIN), then the next one behind it; the other
+   side gets the room. While it is pulled each chart is painted once a frame (resize; options are not set again), the rest follows when it is let go */
+const CS_PMIN = 18, CS_PMAIN = 30;
+function csPull(hs, k, dy) {      /* hs = heights without the date line, k = the line under hs[k]; dy > 0 = down. Gives new heights with the same sum */
+  const o = hs.slice(), mn = i => Math.min(hs[i], i ? CS_PMIN : CS_PMAIN), up = dy < 0; let left = Math.abs(dy), got = 0;
+  for (let i = up ? k : k + 1; left > 0 && i >= 0 && i < o.length; i += up ? -1 : 1) { const d = Math.min(left, o[i] - mn(i)); o[i] -= d; left -= d; got += d; }
+  o[up ? k + 1 : k] += got; return o;
+}
 function csSplit(el, id) {
-  const g = document.createElement("div"); g.className = "csSplit"; g.title = "Pull up or down · two taps: one third"; el.appendChild(g); let last = 0;
-  g.onpointerdown = e => { if (e.button) return; e.preventDefault(); e.stopPropagation(); const L = CS.charts.slice(1), k = L.findIndex(c => c.id === id), H = $("csBox").clientHeight; if (k < 0 || !H) return;
-    if (Date.now() - last < 350) { last = 0; CS_PS = { l: 0, w: {} }; try { localStorage.removeItem("csPane1"); } catch (x) {} csFit(); return; } last = Date.now();
-    const y0 = e.clientY, hs = L.map(c => c.el.offsetHeight), low = hs.reduce((a, x) => a + x, 0), pl = hs.map((x, i) => i === hs.length - 1 ? x - 26 : x); let raf = 0, moved = false; try { g.setPointerCapture(e.pointerId); } catch (x) {} g.classList.add("on");
-    const mv = ev => { const dy = ev.clientY - y0; if (!moved && Math.abs(dy) < 3) return; moved = true; last = 0;
-      if (k === 0) CS_PS.l = Math.max(Math.max(0.12, Math.min(0.6, (L.length * 24 + 26) / H)), Math.min(0.75, (low - dy) / H));
-      else { const d = Math.max(24 - pl[k - 1], Math.min(pl[k] - 24, dy)); if (!CS_PS.l) CS_PS.l = low / H; L.forEach((c, i) => { CS_PS.w[c.id] = Math.max(10, pl[i] + (i === k - 1 ? d : i === k ? -d : 0)) / 100; }); }
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; csFit(); }); };
-    const end = () => { g.removeEventListener("pointermove", mv); ["pointerup", "pointercancel"].forEach(n => g.removeEventListener(n, end)); g.classList.remove("on"); if (moved) { csFit(); try { localStorage.setItem("csPane1", JSON.stringify(CS_PS)); } catch (x) {} } };
-    g.addEventListener("pointermove", mv); ["pointerup", "pointercancel"].forEach(n => g.addEventListener(n, end)); };
+  const g = document.createElement("div"); g.className = "csSplit"; g.title = "Pull up or down · two taps: one third"; el.appendChild(g);
+  g.onpointerdown = e => { if (e.button) return; e.preventDefault(); e.stopPropagation(); const A = CS.charts, k = A.findIndex(c => c.id === id) - 1, H = $("csBox").clientHeight; if (k < 0 || !H) return;
+    if (e.timeStamp - (CS.spT || -1e9) < 350 && CS.spI === id) { CS.spT = 0; CS_PS = { l: 0, w: {} }; try { localStorage.removeItem("csPane1"); } catch (x) {} csFit(); return; } CS.spT = e.timeStamp; CS.spI = id;
+    const y0 = e.clientY, n = A.length, hs = A.map(c => c.el.offsetHeight), W = A.map(c => c.el.clientWidth); hs[n - 1] -= 26; let raf = 0, dy = 0, moved = false, cur = hs, had = hs.slice(); try { g.setPointerCapture(e.pointerId); } catch (x) {} g.classList.add("on"); document.body.style.cursor = "row-resize";
+    const draw = () => { raf = 0; cur = csPull(hs, k, dy); const px = cur.map((x, i) => x + (i === n - 1 ? 26 : 0)); for (let i = 1; i < n; i++) if (cur[i] !== had[i]) A[i].el.style.height = px[i] + "px"; for (let i = 0; i < n; i++) if (cur[i] !== had[i]) A[i].chart.resize(W[i], px[i], true); had = cur; const D = CS.dw; if (D && (D.tmp || D.list && D.list.length) && typeof csDwSched === "function") csDwSched(); };
+    const mv = ev => { const v = Math.round(ev.clientY - y0); if (!moved && Math.abs(v) < 3) return; moved = true; CS.spT = 0; if (v === dy) return; dy = v; if (!raf) raf = requestAnimationFrame(draw); };
+    const end = () => { g.removeEventListener("pointermove", mv); ["pointerup", "pointercancel", "lostpointercapture"].forEach(q => g.removeEventListener(q, end)); g.classList.remove("on"); document.body.style.cursor = ""; if (raf) cancelAnimationFrame(raf); if (!moved || CS.charts !== A) return; cur = csPull(hs, k, dy);
+      CS_PS.l = (cur.slice(1).reduce((a, x) => a + x, 0) + 26) / H; A.slice(1).forEach((c, i) => { CS_PS.w[c.id] = cur[i + 1] / 100; }); csFit(); try { localStorage.setItem("csPane1", JSON.stringify(CS_PS)); } catch (x) {} };
+    g.addEventListener("pointermove", mv); ["pointerup", "pointercancel", "lostpointercapture"].forEach(q => g.addEventListener(q, end)); };
 }
 function csFit() { csPaneLay(); CS.charts.forEach(c => { if (c.el && c.el.clientWidth) c.chart.applyOptions({ width: c.el.clientWidth, height: c.el.clientHeight }); });  if (CS.dw && typeof csDwSched === "function") csDwSched(); csWmSoon(); }
 
@@ -795,7 +802,7 @@ function csLeg(i, T, O, H, L, C, V) {
     "#csWrap{flex:1;position:relative;min-height:220px;margin-top:6px;display:flex}#csBox{flex:1;display:flex;flex-direction:column;gap:2px;overflow:hidden;min-width:0}" +
     ".csRs{margin-left:6px;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}.csRs.hi{background:rgba(16,185,129,.18);color:#34d399}.csRs.mid{background:rgba(251,191,36,.16);color:#fbbf24}.csRs.lo{background:rgba(239,68,68,.16);color:#f87171}.csRs.na{background:#1e293b;color:#94a3b8}" +
     ".csSplit{position:absolute;left:0;right:0;top:-6px;height:13px;z-index:3;cursor:row-resize;touch-action:none}.csSplit::before{content:\"\";position:absolute;left:0;right:0;top:6px;border-top:1px solid #334155}.csSplit::after{content:\"\";position:absolute;left:50%;top:4px;width:44px;height:5px;margin-left:-22px;border-radius:3px;background:#64748b}.csSplit:hover::before,.csSplit.on::before{border-top-color:#38bdf8}.csSplit:hover::after,.csSplit.on::after{background:#38bdf8}.csPane+.csPane>.csLab{pointer-events:none}@media(pointer:coarse){.csSplit{top:-11px;height:22px}.csSplit::before{top:11px}.csSplit::after{top:9px}}#csOv.csDay .csSplit::before{border-top-color:#cbd5e1}" +
-    ".csPane{position:relative;min-height:60px}.csPane:first-child>.csLab{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.csChips{position:absolute;left:6px;top:20px;z-index:4;display:flex;flex-wrap:wrap;gap:4px;max-width:calc(100% - 84px)}" +
+    ".csPane{position:relative;min-height:0}.csPane:first-child>.csLab{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.csChips{position:absolute;left:6px;top:20px;z-index:4;display:flex;flex-wrap:wrap;gap:4px;max-width:calc(100% - 84px)}" +
     ".csChip{display:inline-flex;align-items:center;gap:4px;background:rgba(15,23,42,.78);border:1px solid #24324d;border-radius:6px;padding:1px 2px 1px 6px;font-size:11px;color:#cbd5e1;white-space:nowrap}.csChip i{width:9px;height:9px;border-radius:2px;display:inline-block}" +
     ".csGear{background:transparent;border:0;color:#94a3b8;cursor:pointer;font-size:12px;padding:0 3px;line-height:1.4}.csGear:hover{color:#38bdf8}.csPg{position:absolute;left:2px;top:1px;z-index:4}.csLabP{left:24px!important}" +
     "#csCfg{display:none;position:absolute;right:0;top:0;bottom:0;width:min(380px,100%);overflow:auto;z-index:7;background:#0f172a;border:1px solid #334155;border-radius:10px;padding:8px 10px;box-sizing:border-box;font-size:13px}" +
