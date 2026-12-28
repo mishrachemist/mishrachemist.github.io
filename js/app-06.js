@@ -1483,6 +1483,7 @@ function openKashvi() {
     _askChatTarget = "kashviChat";
     askDataAppendMessage("Hi, I am Kashvi, how may I help you?", false);   // 11-Dec-2026: just the greeting
   }
+  try { if (window.kashviMore) kashviMore.show(); } catch (e) {}      // 28-Dec-2026: the morning brief, once a day
   setTimeout(() => document.getElementById("kashviInput").focus(), 200);
 }
 function closeKashvi() {

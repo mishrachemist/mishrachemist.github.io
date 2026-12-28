@@ -40,6 +40,7 @@ jobs:
           python3 -m http.server 8123 >/dev/null 2>&1 &
           sleep 2
           node tests/dhan.test.mjs
+          node tests/kashvi.test.mjs
       - name: WhatsApp message readers
         run: |
           python3 -m http.server 8123 >/dev/null 2>&1 &

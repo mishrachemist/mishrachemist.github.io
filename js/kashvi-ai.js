@@ -6,8 +6,8 @@
    If the brain cannot be reached, the old Kashvi (fixed rules) answers. */
 (function () {
   const BRAIN = "https://script.google.com/macros/s/AKfycbwkwsK06D2AEQNkgahm-tz5JrRHIBoq8u4idrEZ65gxpmxxFAaiOzOPrGP7fnPCvTjf/exec";
-  const MAX_ROUNDS = 6;
-  let hist = [];           // this session's conversation with the brain
+  const MAX_ROUNDS = 14, MAX_WAITS = 3;      // 28-Dec-2026: longer jobs; the free AI's limit is per minute, so she waits and goes on by herself
+  let hist = [], histOf = null;           // this session's conversation with the brain (28-Dec-2026: the day's last talk is picked up again after a restart)
   let busy = false;
   let lastReportAt = 0;    // set when a PDF / JPG preview opens
   let closeAfter = false;  // a screen was opened for the user: close the chat after the answer so it can be seen
@@ -89,14 +89,21 @@
     if (busy) { say("Please wait - I am still working on the last request.", false); return; }
     busy = true; closeAfter = false; hookPreviews();
     // ERP work (03-Dec-2026): start an entry, explain a run's log, heats still pending - done with the app's own code, no model
-    try { if (await erpLocal(question)) { busy = false; return; } }
+    const X = window.kashviMore;
+    try { if (X && await X.local(question)) { busy = false; return; } if (await erpLocal(question)) { busy = false; return; } }
     catch (e) { busy = false; say("⚠️ " + String(e && e.message || e).slice(0, 300), false); return; }
     const att = pendingAttach; pendingAttach = null; showAttach();
-    hist.push({ role: "user", content: att ? attachNote(att) + "\n---\n" + question : question });
     const thinking = say("Thinking...", false);
+    if (X) { const me = accountEmail(account) || ""; if (histOf !== me) { histOf = me; hist = X.lastTalk(); } }
+    let more = { text: "", data: [] }; try { if (X) more = await X.context(question, !!att); } catch (e) {}
+    hist.push({ role: "user", content: (att ? attachNote(att) + "\n---\n" + question : more.data.length ? question.slice(0, 1500) : question) + more.text });
+    let waits = 0;
     try {
       for (let round = 0; round < MAX_ROUNDS; round++) {
         const res = await brain();
+        if (!res.ok && res.limit && waits < MAX_WAITS) {      // the minute's limit of the free AI: wait, then the same step again
+          waits++; thinking.textContent = isHi(question) ? "फ्री AI की एक मिनट की सीमा आ गई - 1 मिनट में खुद आगे बढ़ूँगी..." : "The free AI's limit for this minute is reached - I go on by myself in 1 minute..."; await sleep(X && X.waitMs || 62000); thinking.textContent = "Thinking..."; round--; continue;
+        }
         if (!res.ok) throw Object.assign(new Error(res.error || "no reply"), { soft: !res.limit });
         const m = res.message;
         (res.steps || []).forEach(x => hist.push(x));   // the brain's own tools (web search, calculate), already done
@@ -115,7 +122,7 @@
         const answer = String(m.content || "").trim() || "NOT FOUND";
         hist.push({ role: "assistant", content: answer });
         say(answer, false);
-        trimHistory();
+        trimHistory(); if (X) X.keepTalk(hist);
         if (closeAfter && typeof closeKashvi === "function") setTimeout(closeKashvi, 1800);
         return;
       }
@@ -123,7 +130,8 @@
       say("I could not finish this - please ask in simpler steps.", false);
     } catch (e) {
       thinking.remove();
-      hist = hist.filter(x => x.role === "user" || (x.role === "assistant" && !x.tool_calls)).slice(-6);
+      hist = hist.filter(x => x.role === "user" || (x.role === "assistant" && !x.tool_calls)).slice(-6); if (X) hist.forEach(m => { if (m.role === "user") m.content = X.bare(m.content); });
+      if (more.data.length) { say("⚠️ " + e.message + "\n\n" + (isHi(question) ? "ऐप के आँकड़े:" : "The app's figures:") + "\n" + more.data.map(x => x[1]).join("\n\n"), false); return; }      // the AI is away: the figures themselves
       if (e.soft !== false && typeof answerAnyQuery === "function" && !/owner/.test(e.message)) {
         busy = false;
         const box = $("kashviChat"); if (box && box.lastChild) box.lastChild.remove();   // answerAnyQuery shows the question again
@@ -136,6 +144,7 @@
     // the free AI counts every word sent each time: finished turns keep only short tool results, and an attached
     // file only its first line (read_document still gives its text)
     hist.forEach(m => {
+      if (m.role === "user" && window.kashviMore) m.content = kashviMore.bare(m.content);
       if (m.role === "tool" && m.content.length > 700) m.content = m.content.slice(0, 700) + " …(cut - ask the tool again for more)";
       if (m.role === "user" && /^Attached: /.test(m.content) && !/^[^\n]* - text not repeated/.test(m.content)) { const i = m.content.indexOf("\n---\n"); m.content = m.content.split("\n")[0] + " - text not repeated" + (i > 0 ? m.content.slice(i) : ""); }
     });
@@ -145,7 +154,7 @@
   }
   async function brain() {
     const token = await getToken();
-    const r = await fetch(BRAIN + "?kashvi=1", { method: "POST", body: JSON.stringify({ token: token, messages: hist, lang: typeof uiLang === "function" ? uiLang() : "en", screen: currentScreen() }) });
+    const r = await fetch(BRAIN + "?kashvi=1", { method: "POST", body: JSON.stringify({ token: token, messages: window.kashviMore ? kashviMore.forBrain(hist) : hist, lang: typeof uiLang === "function" ? uiLang() : "en", screen: currentScreen() }) });
     if (!r.ok) throw new Error("Kashvi's brain did not answer (" + r.status + ")");
     return r.json();
   }
@@ -168,7 +177,7 @@
       case "read_document": return readDocument(String(a.name || ""), +a.part || 1);
       case "sheet_stats": return sheetStats(a);
       case "get_iso": return getIso(String(a.record || "all"), String(a.status || ""));
-      case "app_features": return appFeatures(String(a.query || ""));
+      case "app_features": { const d = window.kashviMore && await kashviMore.dataQuery(String(a.query || "")); return d || appFeatures(String(a.query || "")); }
       case "edit_photo": case "make_poster": case "edit_video": case "make_slideshow": case "generate_image": case "ai_edit_photo": case "list_media": {
         const M = window.kashviMedia; if (!M) return { error: "photo / video tools did not load - reopen the app" };
         if (name === "list_media") return { files: M.list() };
@@ -315,6 +324,8 @@
     // F&O log = option calls only
     for (const [ls, k, what] of [["fnoSigLog", "fno_signals", "F&O"]]) {
       let L = []; try { L = JSON.parse(localStorage.getItem(ls) || "[]"); } catch (e) {}
+      const all = L.length; L = L.filter(x => x.ts || x.nx);      // 28-Dec-2026: only real calls (⭐⭐⭐ stocks, 🎯 Nifty); options of the first step are not shown or sent
+      if (all && !L.length) { out[k] = "no call made yet"; continue; }
       if (L.length) {
         const lastDay = L[L.length - 1].day;
         out[k] = { day: lastDay, list: L.filter(x => x.day === lastDay).slice(-15).map(x => {
@@ -452,7 +463,7 @@
     const hi = log ? (lastHi !== null ? lastHi : (typeof uiLang === "function" && uiLang() === "hi")) : isHi(q), T = (h, e) => hi ? h : e;
     if (!log && /[A-Za-z\u0900-\u097F]{2,}/.test(q)) lastHi = hi;
     if (log) { erpAskDate = null; say(await explainLog(q, hi), false); return true; }
-    if (isPending(q)) { erpAskDate = null; say(await pendingHeats(dateIn(q), hi), false); return true; }
+    if (isPending(q) && !(window.kashviMore && kashviMore.topics(q).some(x => x !== "pending"))) { erpAskDate = null; say(await pendingHeats(dateIn(q), hi), false); return true; }
     if (erpAskDate && dateIn(q) && q.length < 40) { const { mode, hi: h0 } = erpAskDate; erpAskDate = null; await startEntry(dateIn(q), mode, h0); return true; }
     erpAskDate = null;
     if (isStart(q)) {
@@ -909,6 +920,8 @@
   }
 
   window.kashviAI = ask;
+  // for js/kashvi-more.js
+  window.__kv = { say, card, isHi, dateIn, today: todayIso, addDays: addDaysIso, heatsIn, offOf, getProduction, getOffspec, pendingHeats };
   // a photo -> its text, read by the brain's vision model (owner accounts); used by Reports -> SPECTRO
   window.kashviVision = async (file, question) => vision([await imageJpeg(file)], question);
 })();

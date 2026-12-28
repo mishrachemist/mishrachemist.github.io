@@ -131,6 +131,7 @@
     finally { checking = false; }
   }
   window.aopAlertCheck = force => check(!!force);
+  window.aopAlertData = async () => { const L = await listWip(); if (!L) throw new Error("sign in first"); const f = pick(L); return f ? await readWip(f.name) : null; };      // for Kashvi: only reads
 
   /* ---------- the screen ---------- */
   const st = (cls, t) => { const el = $("aalSt"); if (el) { el.className = "aovNote" + (cls ? " " + cls : ""); el.textContent = t || ""; } };

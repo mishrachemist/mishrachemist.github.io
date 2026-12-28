@@ -143,23 +143,26 @@
   const where = f => { const p = ((f.parentReference && f.parentReference.path) || "").replace(/^.*?root:\/?/, ""); return (p ? p + "/" : "") + f.name; };
 
   /* ---------- open + show ---------- */
+  async function read(files, force) {      // the newest weighbridge Excel into S.rows (only when it has changed)
+    if (force || !S.rows || S.id !== files[0].id || S.at !== files[0].lastModifiedDateTime) {
+      const token = await getToken(); let err = "";
+      for (const f of files.slice(0, 5)) {   // the newest one that is a weighbridge sheet
+        try {
+          const r = await fetch(`${G}/items/${f.id}/content`, { headers: { Authorization: "Bearer " + token } });
+          if (!r.ok) throw new Error("not readable (" + r.status + ")");
+          S.rows = parse(XLSX.read(new Uint8Array(await r.arrayBuffer()), { type: "array" }));
+          S.name = where(f); S.id = f.id; S.at = f.lastModifiedDateTime; err = ""; break;
+        } catch (e) { err = err || f.name + ": " + (e && e.message || e); }
+      }
+      if (err) throw new Error(err);
+    }
+  }
   async function open(force) {
     st("", "Reading…");
     try {
       const files = await list();
       if (!files.length) { $("tatInfo").textContent = ""; st("aovWarn", 'TAT Excel not found in OneDrive - keep it on the laptop Desktop with a name starting with "TAT" (e.g. TAT_APR-NOV26.xlsx).'); render(null); return; }
-      if (force || !S.rows || S.id !== files[0].id || S.at !== files[0].lastModifiedDateTime) {
-        const token = await getToken(); let err = "";
-        for (const f of files.slice(0, 5)) {   // the newest one that is a weighbridge sheet
-          try {
-            const r = await fetch(`${G}/items/${f.id}/content`, { headers: { Authorization: "Bearer " + token } });
-            if (!r.ok) throw new Error("not readable (" + r.status + ")");
-            S.rows = parse(XLSX.read(new Uint8Array(await r.arrayBuffer()), { type: "array" }));
-            S.name = where(f); S.id = f.id; S.at = f.lastModifiedDateTime; err = ""; break;
-          } catch (e) { err = err || f.name + ": " + (e && e.message || e); }
-        }
-        if (err) throw new Error(err);
-      }
+      await read(files, force);
       if (force) S.dn = null;
       const dn = await debitNotes();
       const vehicles = classify(S.rows, dn);
@@ -373,5 +376,7 @@
   $("tatMonth").addEventListener("change", lists);
   $("tatMat").addEventListener("change", lists);
   document.querySelectorAll('[data-subreport="tat"]').forEach(b => b.addEventListener("click", () => open(false)));
+  // for Kashvi (28-Dec-2026): the same vehicles and the same totals as this page, nothing is shown or changed
+  window.tatData = async () => { const files = await list(); if (!files.length) throw new Error("TAT Excel not found on the OneDrive Desktop"); await read(files, false); const dn = await debitNotes(), keep = [S.excl, S.dnMiss, S.dnHit], L = classify(S.rows, dn); [S.excl, S.dnMiss, S.dnHit] = keep; return { name: S.name, list: L, stats, warn: S.dnErr, first: L.length ? L[0].inIso : "", last: L.length ? L[L.length - 1].inIso : "" }; };
   window._tatTest = { parse, classify, stats, isoOf, hoursOf };
 })();

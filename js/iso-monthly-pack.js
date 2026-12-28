@@ -593,6 +593,7 @@
     }).filter(d => d.tot > 0);
   }
 
+  window.rmqDays = async ym => monthData(await getToken(), ym);      // for Kashvi: the RM mix of every day of a month
   async function load() {
     const st = $("status");
     if (!window.__iso) { alert("Please wait for the app to finish loading."); return; }
