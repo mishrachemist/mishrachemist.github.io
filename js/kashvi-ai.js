@@ -119,7 +119,8 @@
           continue;
         }
         thinking.remove();
-        const answer = String(m.content || "").trim() || "NOT FOUND";
+        let answer = String(m.content || "").trim() || "NOT FOUND";
+        const inner = /\bDATA (?:tat|aop|stock|grn|fno|why|production|offspec|pending|<)|\b[Aa]pp[_\W]features?\b.{0,20}quer/; if (inner.test(answer)) answer = answer.split(/(?<=[.!?।])\s+|\n+/).filter(x => !inner.test(x)).join(" ").trim() || "NOT FOUND";      // 28-Dec-2026: her inner command is not for the user
         hist.push({ role: "assistant", content: answer });
         say(answer, false);
         trimHistory(); if (X) X.keepTalk(hist);

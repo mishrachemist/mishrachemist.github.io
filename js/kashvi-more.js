@@ -20,7 +20,7 @@
 
   // answered by the app itself, no AI: true = done
   async function local(q) {
-    const k = K(), hi = k.isHi(q) || /\b(?:bho?ol|bhul|jao|jaana|rakh\w*|yaa?d|mer[aei]|subah|sab)\b/i.test(q), T = (h, e) => hi ? h : e; let m;
+    const k = K(), hi = hindi(q) || /\b(?:bho?ol|bhul|jao|jaana|rakh\w*|sab)\b/i.test(q) || typeof uiLang === "function" && uiLang() === "hi", T = (h, e) => hi ? h : e; let m;
     if (!who()) return false;
     if (/^\s*(?:(?:morning\s+)?brief|subah\s+(?:ki|wali)\s+(?:brief|report)|सुबह\s+(?:की|वाली)\s+(?:ब्रीफ|रिपोर्ट))\s*(band|off|stop|chalu|on|start|बंद|चालू)/i.test(q)) {
       const off = /band|off|stop|बंद/i.test(q); set("kvBriefOff", off ? 1 : 0); k.say(off ? T("सुबह की ब्रीफ बंद।", "Morning brief is off.") : T("सुबह की ब्रीफ चालू।", "Morning brief is on."), false); return true; }
@@ -62,10 +62,12 @@
   /* ===================== the data, as short lines ===================== */
   const thisMonth = () => { const t = K().today(); return { from: t.slice(0, 8) + "01", to: t }; };
   async function tat(p) {
-    if (!window.tatData) return "TAT: NOT FOUND (its page is not loaded)"; p = p || thisMonth(); const D = await tatData(), V = D.list.filter(r => r.inIso >= p.from && r.inIso <= p.to);
+    if (!window.tatData) return "TAT: NOT FOUND (its page is not loaded)"; p = p || thisMonth(); const D = await tatData(); let V = D.list.filter(r => r.inIso >= p.from && r.inIso <= p.to), none = "";
+    // 28-Dec-2026 (user's screenshot): the file ended before the month asked for: say up to which date it goes and give its newest month
+    if (!V.length && D.last && p.from > D.last) { none = `NOT FOUND: the TAT Excel has no vehicle of ${span(p)}; its last vehicle came in on ${dm(D.last)}. Tell the user this first and that the newer weighbridge data must be added to the Excel. Then give the newest month in the file:`; const m = D.last.slice(0, 7); p = { from: m + "-01", to: D.last }; V = D.list.filter(r => r.inIso.slice(0, 7) === m); }
     const hd = `TAT, vehicles in ${span(p)}, file ${D.name} (vehicles from ${dm(D.first)} to ${dm(D.last)}). Target Lumps / Fines 8 h, Scrap 6 h. Every % is of all vehicles of the line.`;
     if (!V.length) return hd + "\nNOT FOUND: no vehicle of these dates in the file."; const row = (n, L) => { const s = D.stats(L); return `${n}: ${s.n} vehicles, within TAT ${s.within} (${pc(s.pWithin)}), over TAT ${s.over} (${pc(s.pOver)}); reasons of the over ones: came at night ${s.lNight}, breakdown / no space in yard ${s.lYard}, complaint (debit note) ${s.xdn}, quality issue (Scrap) ${s.lQual}; average TAT without complaint vehicles ${s.avg == null ? "NOT FOUND" : f2(s.avg) + " h"}`; };
-    const M = [...new Set(V.map(r => r.mat))]; return [hd].concat(D.warn ? ["⚠️ " + D.warn] : [], M.length > 1 ? [row("All", V)] : [], M.map(m => row(m, V.filter(r => r.mat === m)))).join("\n");
+    const M = [...new Set(V.map(r => r.mat))]; return (none ? [none] : []).concat([hd], D.warn ? ["⚠️ " + D.warn] : [], M.length > 1 ? [row("All", V)] : [], M.map(m => row(m, V.filter(r => r.mat === m)))).join("\n");
   }
   async function aop() {
     if (!window.aopAlertData) return "AOP: NOT FOUND (its page is not loaded)"; const D = await aopAlertData(); if (!D) return "AOP: NOT FOUND (no Next FY AOP (WIP) file in OneDrive)";
@@ -127,11 +129,13 @@
   const topics = q => { let L = TOP.filter(x => x[2](q)).map(x => x[0]); if (L.includes("why")) L = L.filter(x => x !== "production" && x !== "offspec"); return L; };
   // the app has its own tools for these; they are read in advance only in a question with several parts (fewer rounds for the free AI)
   const OWN = ["production", "offspec", "pending"], run = async (n, p) => { const x = TOP.find(y => y[0] === n); try { return await x[1](p); } catch (e) { return n + ": could not be read (" + errT(e) + "), so NOT FOUND"; } };
+  // Hindi typed in Roman letters; "do", "me", "is", "the" ... are English words too and do not count
+  const hindi = q => /[\u0900-\u097F]/.test(q) || /\b(?:kya|kyu|kyun|kyon|kitn[aei]|kaun\w*|kais[aei]|kahan|kab|hai|hain|hua|hui|hue|tha|thi|mahin[ae]|haft[ae]|aaj|kal|parso|raha|rahi|rahe|gaya|gayi|gaye|batao|bataiye|bata|dikha\w*|kholo|khol\w*|kar[oie]\w*|kijiye|dijiye|nahi|nahin|aur|mer[aei]|andar|upar|baa?ki|bachi|bache|zyada|jyada|badh\w*|ghat\w*|subah|wal[aei]|yaa?d|bhool|mein|ka|ki|ke)\b/i.test(q);
   const MARK = "\n\n[From the app, not typed by the user]\n";
   async function context(q, attached) {
     let L = topics(q); if (L.every(x => OWN.includes(x)) && L.length < 2) L = []; if (attached) L = []; const p = period(q), N = mem(), data = []; for (const n of L.slice(0, 5)) data.push([n, await run(n, p)]);
-    let room = 4850 - Math.min(q.length, 1500) - MARK.length; const note = N.length ? "Notes the user asked you to keep: " + N.map(x => x.x).join(" | ").slice(0, attached ? 300 : 900) + "\n" : "", how = "For more figures call app_features with the query 'DATA <what> <from> <to>' (dates YYYY-MM-DD); what = tat, aop, stock (physical stock verification), fno (calls, paper robot, rules), why (S / P / C / off-spec / RM mix against the days before), production, offspec, pending (ERP).";
-    if (attached) return { text: note ? MARK + note : "", data }; room -= note.length + how.length + 90; const each = data.length ? Math.floor(room / data.length) : 0, body = data.map(([n, t]) => t.length > each ? t.slice(0, each - 60) + " …(cut: ask DATA " + n + " alone for the rest)" : t).join("\n\n");
+    let room = 4850 - Math.min(q.length, 1500) - MARK.length; const note = N.length ? "Notes the user asked you to keep: " + N.map(x => x.x).join(" | ").slice(0, attached ? 300 : 900) + "\n" : "", how = (hindi(q) ? "Reply in Hindi, in Devanagari script. " : "") + "For you only, never write this to the user or tell him to do it: when you need more figures, yourself call app_features with the query 'DATA <what> <from> <to>' (dates YYYY-MM-DD); what = tat, aop, stock (physical stock verification), fno (calls, paper robot, rules), why (S / P / C / off-spec / RM mix against the days before), production, offspec, pending (ERP).";
+    if (attached) return { text: note || hindi(q) ? MARK + note + (hindi(q) ? "Reply in Hindi, in Devanagari script." : "") : "", data }; room -= note.length + how.length + 90; const each = data.length ? Math.floor(room / data.length) : 0, body = data.map(([n, t]) => t.length > each ? t.slice(0, each - 60) + " …(cut: ask DATA " + n + " alone for the rest)" : t).join("\n\n");
     return { text: MARK + note + (body ? "Figures read just now, answer from them:\n" + body + "\n" : "") + how, data };
   }
   async function dataQuery(s) { const m = /^\s*data\s+([a-z]+)(?:\s+(\d{4}-\d{2}-\d{2}))?(?:\s*(?:to|\s|-)\s*(\d{4}-\d{2}-\d{2}))?/i.exec(s); if (!m) return null; const n = m[1].toLowerCase(); if (!TOP.some(x => x[0] === n)) return { error: "what must be one of: " + TOP.map(x => x[0]).join(", ") }; let p = m[2] ? { from: m[2], to: m[3] || m[2] } : null; if (p && p.from > p.to) p = { from: p.to, to: p.from }; return { data: await run(n, p) }; }
@@ -174,5 +178,5 @@
   }
   function show() { const S = get("kvBrief:" + who(), {}); if (!who() || S.d !== K().today() || S.seen || !S.text || get("kvBriefOff", 0)) return; S.seen = 1; set("kvBrief:" + who(), S); quiet(S.text); }
   setTimeout(morning, 25000); setInterval(morning, 10 * 6e4); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") setTimeout(morning, 8000); });
-  window.kashviMore = { local, topics, context, dataQuery, forBrain, bare, keepTalk, lastTalk, show, MARK, _test: { period, brief, morning, mem, isCall, run, pearson } };
+  window.kashviMore = { local, topics, context, dataQuery, forBrain, bare, keepTalk, lastTalk, show, MARK, _test: { hindi, period, brief, morning, mem, isCall, run, pearson } };
 })();
