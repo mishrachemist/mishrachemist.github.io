@@ -909,10 +909,12 @@
   // their option chain (premium) is read again. On any change the calls go to OneDrive and
   // the Moltrix Calls script is pinged, so Moltrix Edge posts T1 / T2 / SL / square-off within about a minute.
   const WATCH_UNTIL = "15:31";
+  // 28-Dec-2026: only calls that are shown and sent (⭐⭐⭐ stocks, 🎯 Nifty). The first step's options (pk, not shown since 25-Dec-2026) were counted too: "2 call(s) open" with no call made
+  const watched = e => (ONE ? e.ts || e.nx : e.pk || e.ds || e.ts || e.hs || e.nx) && !e.final && /^(PENDING|ACTIVE|WAITING)/.test(e.status || "");
   function watchList() {
     if (!marketOpen() || istHM() >= WATCH_UNTIL) return [];
     const d = istDate();
-    return logLoad().filter(e => e.day === d && !e.final && (e.pk || e.ds || e.ts || e.hs || e.nx) && /^(PENDING|ACTIVE|WAITING)/.test(e.status || ""));
+    return logLoad().filter(e => e.day === d && watched(e));
   }
   let watchBusy = false;
   async function bgWatch() {
@@ -1741,7 +1743,7 @@
     _bt: { usual15, nxSl, slTop: PICK.SL_TOP, MNY, stockOf, stDay: ST.DAY, ONE, expsOf, analyse, quoteOf, ltp, lotOf, expISO, chainOnly, mktOpen: marketOpen, half: HS_ICON, hsOn, netOf, isDone, s3: { points: x => s3Points(x), cut: S3.cut, g: S3.g }, native, callT, yahoo, listOf, logLoad: () => logLoad(), prefilter, hvMedian, optCost, greeks, nCdf, tick, optLevels, niftyBias: b => niftyBias(b, MK.in), nxFilter, NX, tenChecks: (b, nb, side) => tenChecks(b, nb, side, MK.in), indexChecks: (b, nb, side) => tenChecks(b.map(x => x.v ? Object.assign({}, x, { v: 0 }) : x), nb, side, MK.in, true),
       PICK, AG, RISK_FREE, PER: SCRS.fno.per, TOP: SCRS.fno.optTop, day: t => mDay(MK.in, t), hm: t => mSlot(MK.in, t), at: (t, f) => { clock = t * 1000; try { return f(); } finally { clock = 0; } },
       lots: async () => { try { await lotCsv(); } catch (e) {} return lotLoad().l; }, redraw: () => renderLog(), saved: () => relayQueue() },
-    _test: { nxBars, NXD, slotNow, usual15, nxSl, stockOf, nrText, dayMove, secLog, secBars, nxRun, nxFilter, scanNx, NX, relayPack: s => relayPack(s), proofOf, proofBox, PROOF, sumRun, sumOnOpen, loadImg, SUM, quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
+    _test: { nxBars, NXD, slotNow, usual15, nxSl, stockOf, nrText, dayMove, secLog, secBars, nxRun, nxFilter, scanNx, NX, relayPack: s => relayPack(s), proofOf, proofBox, PROOF, sumRun, sumOnOpen, loadImg, SUM, quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, watched, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
       indexTrend, pickChecks, scrChecks: (bars, nb, side) => tenChecks(bars, nb, side, MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); sumOnOpen(); });

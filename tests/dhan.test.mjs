@@ -46,6 +46,9 @@ const r=await p.evaluate(async()=>{const o=[];let n=0;const ok=(t,c,x)=>{n++;if(
  W.ivoff=4;at('2026-12-31T10:00:00');const N=await T.first('zz',async()=>null,async()=>null,()=>({skip:1})),Q=await (async()=>{const n=JSON.parse(JSON.stringify(await new Promise(async r=>r(await ch('NIFTY',1)))));return T.likeChain(n,await T.chain('NIFTY','05-Jan-2027','2027-01-05'))})();ok('IV off is seen',/IV/.test(Q.why),Q);W.ivoff=0;
  ok('market closed: no comparing',(()=>{at('2026-12-27T11:00:00');return true})());clr();await ch(W.fo[9]);await nx();
  ok('box',/Nifty option chain/.test(D.box()));return [n,o]});
+// the live watch counts only calls that are shown (28-Dec-2026: "2 call(s) open" with no call made)
+{const w=await p.evaluate(()=>{const T=mzFno._test,keep=T.logLoad(),t=Date.parse('2026-12-28T04:30:00Z')/1000,e=(k,x)=>Object.assign({key:k,kind:'opt',day:'2026-12-28',sym:'X',strike:1,type:'CE',exp:'x',t,entry:10,sl:9,t1:11,t2:12,status:'ACTIVE'},x),o=[],on=__W.now,n=(...L)=>{T.logSave(L);o.push(mzFno.watchCount())};__W.now=Date.parse('2026-12-28T13:48:00+05:30');
+try{n(e('a',{pk:true}),e('b',{pk:true}));n(e('a',{pk:true}),e('a|3',{ts:true}),e('b',{pk:true}));n(e('c',{pk:true,late:3}),e('d|5',{nx:true,status:'ACTIVE \u00b7 1:1'}),e('a|3',{ts:true}));n(e('a|3',{ts:true,status:'SL'}),e('d|5',{nx:true,final:1}));n(e('y|3',{ts:true,day:'2026-12-24'}))}finally{T.logSave(keep);__W.now=on}return o.join()});r[0]++;if(w!=='0,1,2,0,0')r[1].push('live watch counts '+w)}
 console.log('checked',r[0],'wrong',r[1].length);r[1].slice(0,20).forEach(x=>console.log(x));
 await p.evaluate(()=>{localStorage.removeItem('dhCmp1')});await p.reload({waitUntil:'domcontentloaded'});await p.waitForTimeout(5000);
 const ok=(t,c,x)=>{N++;if(!c){bad++;console.log('WRONG',t,JSON.stringify(x===undefined?null:x).slice(0,400))}};let N=0,bad=0;
