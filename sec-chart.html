@@ -273,7 +273,29 @@ function csRsrShow() {
 function csKill() { if (CS.dw) CS.dw.ctx = null; CS.charts.forEach(c => { try { c.chart.remove(); } catch (e) {} }); CS.charts = []; const b = $("csBox"); if (b) b.innerHTML = ""; }
 function csClose(leave) { if (CS.tab && leave !== true) return;      /* in the Chart tab it stays open */
   if (CS.dw && typeof csDwFlush === "function") csDwFlush(); const ov = $("csOv"); if (ov) ov.style.display = "none"; csKill(); clearInterval(CS.wlT); CS.wlT = 0; }
-function csFit() { CS.charts.forEach(c => { if (c.el && c.el.clientWidth) c.chart.applyOptions({ width: c.el.clientWidth, height: c.el.clientHeight }); });  if (CS.dw && typeof csDwSched === "function") csDwSched(); csWmSoon(); }
+/* 28-Dec-2026 (user): the candles take two thirds of the height, all indicators below them together one third. The line above each of them can be pulled up or down; two quick taps on it
+   bring the one third back. l = part of the indicators, w = their weights among each other; kept on this device. 26 px = the time axis, which stands in the last one.
+   So many indicators that one would have less than 34 px: together they may take up to 60 % */
+let CS_PS = (() => { try { const x = JSON.parse(localStorage.getItem("csPane1") || "{}"); return { l: x.l >= 0.12 && x.l <= 0.75 ? x.l : 0, w: x.w && typeof x.w === "object" ? x.w : {} }; } catch (e) { return { l: 0, w: {} }; } })();
+const csPaneW = id => { const v = +CS_PS.w[id]; return v > 0.02 && v < 50 ? v : 1; };
+function csPaneHs(ids, H) {
+  const n = ids.length; if (!n) return []; H = H || 480; let low = Math.round(H * (CS_PS.l || 1 / 3)); const need = n * 34 + 26; if (!CS_PS.l && low < need) low = Math.min(need, Math.round(H * 0.6));
+  const av = Math.max(n * 10, low - 26), S = ids.reduce((a, k) => a + csPaneW(k), 0), o = ids.map(k => Math.round(av * csPaneW(k) / S)); o[n - 1] += low - o.reduce((a, x) => a + x, 0); return o;
+}
+function csPaneLay() { const L = CS.charts.slice(1), b = $("csBox"); if (!L.length || !b || !b.clientHeight) return; const hs = csPaneHs(L.map(c => c.id), b.clientHeight); L.forEach((c, i) => { c.el.style.height = hs[i] + "px"; }); }
+function csSplit(el, id) {
+  const g = document.createElement("div"); g.className = "csSplit"; g.title = "Pull up or down · two taps: one third"; el.appendChild(g); let last = 0;
+  g.onpointerdown = e => { if (e.button) return; e.preventDefault(); e.stopPropagation(); const L = CS.charts.slice(1), k = L.findIndex(c => c.id === id), H = $("csBox").clientHeight; if (k < 0 || !H) return;
+    if (Date.now() - last < 350) { last = 0; CS_PS = { l: 0, w: {} }; try { localStorage.removeItem("csPane1"); } catch (x) {} csFit(); return; } last = Date.now();
+    const y0 = e.clientY, hs = L.map(c => c.el.offsetHeight), low = hs.reduce((a, x) => a + x, 0), pl = hs.map((x, i) => i === hs.length - 1 ? x - 26 : x); let raf = 0, moved = false; try { g.setPointerCapture(e.pointerId); } catch (x) {} g.classList.add("on");
+    const mv = ev => { const dy = ev.clientY - y0; if (!moved && Math.abs(dy) < 3) return; moved = true; last = 0;
+      if (k === 0) CS_PS.l = Math.max(Math.max(0.12, Math.min(0.6, (L.length * 24 + 26) / H)), Math.min(0.75, (low - dy) / H));
+      else { const d = Math.max(24 - pl[k - 1], Math.min(pl[k] - 24, dy)); if (!CS_PS.l) CS_PS.l = low / H; L.forEach((c, i) => { CS_PS.w[c.id] = Math.max(10, pl[i] + (i === k - 1 ? d : i === k ? -d : 0)) / 100; }); }
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; csFit(); }); };
+    const end = () => { g.removeEventListener("pointermove", mv); ["pointerup", "pointercancel"].forEach(n => g.removeEventListener(n, end)); g.classList.remove("on"); if (moved) { csFit(); try { localStorage.setItem("csPane1", JSON.stringify(CS_PS)); } catch (x) {} } };
+    g.addEventListener("pointermove", mv); ["pointerup", "pointercancel"].forEach(n => g.addEventListener(n, end)); };
+}
+function csFit() { csPaneLay(); CS.charts.forEach(c => { if (c.el && c.el.clientWidth) c.chart.applyOptions({ width: c.el.clientWidth, height: c.el.clientHeight }); });  if (CS.dw && typeof csDwSched === "function") csDwSched(); csWmSoon(); }
 
 /* ---- indicator maths (arrays in, arrays out, null where not defined) ---- */
 function csSmaA(a, n) { const o = Array(a.length).fill(null); let s = 0, k = 0; for (let i = 0; i < a.length; i++) { if (a[i] === null) { s = 0; k = 0; continue; } s += a[i]; k++; if (k > n) { s -= a[i - n]; k = n; } if (k === n) o[i] = s / n; } return o; }
@@ -470,8 +492,8 @@ function csDraw(d, keepRange) {
   const panes = [];
   if (I.rsi) panes.push("rsi"); if (I.macd) panes.push("macd"); if (I.sto) panes.push("sto"); if (I.adx) panes.push("adx"); if (I.atr) panes.push("atr"); if (I.rs) panes.push("rs"); if (I.obv && hasVol) panes.push("obv");
   { const tl = $("csTool"); if (tl && CS.dw) tl.style.width = CS.dw.on ? (window.innerWidth <= 600 ? 40 : 44) + "px" : "0"; }      /* before the panes are measured */
-  const box = $("csBox"), ph = (box.clientWidth < 600 ? 70 : panes.length > 2 ? 84 : 104);
-  const mk = (id, h, last) => { const el = document.createElement("div"); el.className = "csPane"; el.style.height = h ? h + "px" : ""; if (!h) el.style.flex = "1"; box.appendChild(el);
+  const box = $("csBox"), ph = csPaneHs(panes, box.clientHeight);
+  const mk = (id, h, last) => { const el = document.createElement("div"); el.className = "csPane"; el.style.height = h ? h + "px" : ""; if (!h) el.style.flex = "1"; else { el.style.minHeight = "0"; el.style.flex = "none"; csSplit(el, id); } box.appendChild(el);
     const lab = document.createElement("div"); lab.className = "csLab"; el.appendChild(lab);
     const ch = LC.createChart(el, { width: el.clientWidth || box.clientWidth, height: el.clientHeight || h || 200, layout: { background: { color: "transparent" }, textColor: CS_DAY ? "#1b2130" : "#c9cfdb", fontSize: 12 },   /* the pane's graph paper shows through */
       grid: { vertLines: { visible: CS_BG === "grid", color: CS_DAY ? "rgba(27,33,48,.07)" : "rgba(201,207,219,.06)" }, horzLines: { visible: CS_BG === "grid", color: CS_DAY ? "rgba(27,33,48,.07)" : "rgba(201,207,219,.06)" } }, rightPriceScale: { borderColor: CS_DAY ? "#dfe3ea" : "#262b38", minimumWidth: 66 },
@@ -545,7 +567,7 @@ function csDraw(d, keepRange) {
 
   /* lower panes */
   panes.forEach((p, j) => {
-    const P = mk(p, ph + (j === panes.length - 1 ? 26 : 0), j === panes.length - 1), ch = P.chart;
+    const P = mk(p, ph[j], j === panes.length - 1), ch = P.chart;
     const lvl = (s, vals) => vals.forEach(v => s.createPriceLine({ price: v, color: "#334155", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" }));
     { const g = document.createElement("button"); g.type = "button"; g.className = "csGear csPg"; g.dataset.cfg = p; g.title = "Settings"; g.innerHTML = csSvg(CS_IC.gear); g.onclick = e => { e.stopPropagation(); csCfg(p); }; const lw = document.createElement("div"); lw.className = "csLwP"; P.el.appendChild(lw); lw.appendChild(P.lab); P.lab.classList.add("csLabP");
       const ey = document.createElement("button"); ey.type = "button"; ey.className = "csEye csEyeP" + (CS_HID[p] ? " hid" : ""); ey.title = CS_HID[p] ? "Show" : "Hide"; ey.innerHTML = CS_HID[p] ? CS_ICO.off : CS_ICO.eye;
@@ -701,8 +723,18 @@ function csWlLoad() {
   const m = csWlM(), w = $("csWl"); if (!CS.wls[m]) w.innerHTML = `<div class="csWlH"><b>Watchlist</b></div><div class="src" style="padding:6px">Loading…</div>`;
   csWlGet(m, W => { csStarUi(); if (csWlM() !== m) return; CS.wl = W; csWlDraw(); csWlPrices(); }, e => { if (csWlM() === m) w.innerHTML = `<div class="csWlH"><b>Watchlist</b></div><div class="src" style="padding:6px">NOT FOUND — ${lgEsc(String(e && e.message || e))}</div>`; });
 }
+/* 28-Dec-2026 (user): the short code of an index, commodity or currency under its name (a share's name is its symbol already) */
+function csWlC(s) { if (s.charAt(0) !== "@") return ""; const c = (CS_CATY[s.slice(1).toUpperCase()] || "").replace(/^\^/, "").replace(/\.(NS|BO|SS|MI)$/, ""); return c && c.toUpperCase() !== s.slice(1).toUpperCase() ? `<small>${lgEsc(c)}</small>` : ""; }
+/* a name is pulled up or down by its ⠿, with the mouse or a finger; the order is saved in the list. Near the edge the list scrolls by itself */
+function csWlMove(e, W) {
+  if (e.button) return; const g = e.currentTarget, row = g.closest(".csWlR"), box = row.parentElement, w = $("csWl"), was = [...box.children].map(x => x.dataset.s).join("|"); let y = e.clientY, t = 0; e.preventDefault(); e.stopPropagation(); try { g.setPointerCapture(e.pointerId); } catch (x) {} CS.wlDrag = 1; row.classList.add("mv");
+  const put = () => { const L = [...box.children]; const i = L.indexOf(row); let to = L.length; for (let k = 0; k < L.length; k++) { if (k === i) continue; const q = L[k].getBoundingClientRect(); if (y < q.top + q.height / 2) { to = k; break; } } if (to > i) for (let k = i + 1; k < to; k++) box.insertBefore(L[k], row); else for (let k = i - 1; k >= to; k--) box.insertBefore(L[k], row.nextSibling); };      /* the others change their place: a row taken out of the page would lose the finger */
+  const mv = ev => { y = ev.clientY; put(); }, end = () => { clearInterval(t); g.removeEventListener("pointermove", mv); ["pointerup", "pointercancel", "lostpointercapture"].forEach(n => g.removeEventListener(n, end)); if (!CS.wlDrag) return; CS.wlDrag = 0; row.classList.remove("mv"); const L = [...box.children].map(x => x.dataset.s); if (L.join("|") !== was && CS.wl === W && L.length === W.list.length) { W.list = L; csWlSave(); } csWlDraw(); };
+  t = setInterval(() => { const q = w.getBoundingClientRect(), d = y < q.top + 70 ? -9 : y > q.bottom - 34 ? 9 : 0; if (d) { const a = w.scrollTop; w.scrollTop += d; if (w.scrollTop !== a) put(); } }, 24);
+  g.addEventListener("pointermove", mv); ["pointerup", "pointercancel", "lostpointercapture"].forEach(n => g.addEventListener(n, end));
+}
 function csWlDraw() {
-  const W = CS.wl, w = $("csWl"); if (!W || !w) return;
+  const W = CS.wl, w = $("csWl"); if (!W || !w || CS.wlDrag) return;
   const cur = csWlCur(), canAdd = cur && !W.list.includes(cur), top = w.scrollTop, typed = $("csWlIn") ? $("csWlIn").value : "", foc = document.activeElement === $("csWlIn");
   w.innerHTML = `<div class="csWlH"><b>Watchlists · ${W.m === "us" ? "US" : "NSE"}</b><button type="button" id="csWlX" title="Hide">✕</button></div>` +
     `<div class="csWlS"><select id="csWlSel" title="Choose a list">${W.lists.map((l, i) => `<option value="${i}" ${i === W.a ? "selected" : ""}>${lgEsc(l.n)} (${l.s.length})</option>`).join("")}<option value="+">＋ New list…</option></select>` +
@@ -711,8 +743,8 @@ function csWlDraw() {
     (canAdd ? `<button type="button" id="csWlCur" class="csWlCur">➕ ${lgEsc(csWlN(cur))}</button>` : "") +
     `<button type="button" id="csWlCat" class="csWlCur csWlCatB${CS.cat ? " on" : ""}">📚 Index · Sector · ETF · Gold · Dollar</button>` +
     (CS.cat ? `<div class="csCat">${CS_CAT.map((g, i) => `<details data-g="${i}"${CS.catO === i ? " open" : ""}><summary>${lgEsc(g[0])}<em>${g[1].length}</em></summary><div class="csCatA"><button type="button" data-all="${i}">＋ Add all</button><button type="button" data-new="${i}">＋ As a new list</button></div>${g[1].map((x, j) => { const s = csCatS(x, W.m), h = W.list.includes(s); return `<div class="csCatR" data-s="${lgEsc(s)}"><span title="Open the chart">${lgEsc(x[0])}${x[2] ? `<small>${lgEsc(x[2])}</small>` : ""}</span><button type="button" class="${h ? "on" : ""}" title="${h ? "Remove from this list" : "Add to this list"}">${h ? "★" : "☆"}</button></div>`; }).join("")}</details>`).join("")}</div>` :
-    `<div class="csWlK"><span>Symbol</span><span>Last</span><span>Chg%</span></div><div class="csWlL">${W.list.length ? W.list.map(s => { const q = W.q[s] || {}, up = typeof q.ch === "number" ? q.ch >= 0 : null;
-      return `<div class="csWlR ${s === cur ? "on" : ""}" data-s="${lgEsc(s)}"><span class="csWlN" title="${lgEsc(csWlN(s))}">${lgEsc(csWlN(s))}</span><span class="csWlL1">${typeof q.p === "number" ? csWlF(q.p) : ""}</span><span class="csWlP ${up === null ? "" : up ? "up" : "dn"}" title="${typeof q.p === "number" ? "Price " + csWlF(q.p) : ""}">${typeof q.ch === "number" ? (q.ch > 0 ? "+" : "") + q.ch.toFixed(2) + "%" : q.err ? "NOT FOUND" : "…"}</span><button type="button" class="csWlD" data-s="${lgEsc(s)}" title="Remove">🗑</button></div>`; }).join("")
+    `<div class="csWlK"><span>Symbol</span><span>Chg%</span></div><div class="csWlL">${W.list.length ? W.list.map(s => { const q = W.q[s] || {}, up = typeof q.ch === "number" ? q.ch >= 0 : null;
+      return `<div class="csWlR ${s === cur ? "on" : ""}" data-s="${lgEsc(s)}"><span class="csWlG" title="Drag up or down">⠿</span>${s.charAt(0) === "@" ? lg(csWlN(s), "org", csWlN(s)) : lg(s, W.m)}<span class="csWlN" title="${lgEsc(csWlN(s))}">${lgEsc(csWlN(s))}${csWlC(s)}</span><span class="csWlP ${up === null ? "" : up ? "up" : "dn"}" title="${typeof q.p === "number" ? "Price " + csWlF(q.p) : ""}">${typeof q.ch === "number" ? (q.ch > 0 ? "+" : "") + q.ch.toFixed(2) + "%" : q.err ? "NOT FOUND" : "…"}</span><button type="button" class="csWlD" data-s="${lgEsc(s)}" title="Remove">🗑</button></div>`; }).join("")
       : `<div class="src" style="padding:8px">Nothing here yet — type names above and tap ➕, or open 📚</div>`}</div>`);
   w.scrollTop = top; if (typed) $("csWlIn").value = typed; if (foc) $("csWlIn").focus();
   const go = () => { csWlSave(); csWlDraw(); csWlPrices(); csStarUi(); }, done = r => { if (r.left) csSay(`${r.left} left out: a list holds 100`); go(); };
@@ -742,6 +774,7 @@ function csWlDraw() {
     W.lists.splice(W.a, 1); if (!W.lists.length) W.lists.push({ n: "Watchlist 1", s: [] }); W.a = Math.min(W.a, W.lists.length - 1);
     go();
   };
+  w.querySelectorAll(".csWlG").forEach(g => { g.onclick = e => e.stopPropagation(); g.onpointerdown = e => csWlMove(e, W); });
   w.querySelectorAll(".csWlD").forEach(b => b.onclick = e => { e.stopPropagation(); W.list = W.list.filter(x => x !== b.dataset.s); csWlSave(); csWlDraw(); csStarUi(); });
   w.querySelectorAll(".csWlR").forEach(r => r.onclick = () => { if (r.dataset.s === cur) return; if (window.innerWidth < 900) csWlShow(false, false); csOpen(r.dataset.s, W.m, null); });
 }
@@ -778,6 +811,7 @@ function csLeg(i, T, O, H, L, C, V) {
     ".csTf{display:block;width:100%;text-align:left;background:transparent;border:0;color:#e5e9f2;padding:6px 14px;font-size:13px;cursor:pointer}.csTf:hover{background:#1e293b}.csTf.on{background:#1d4ed8;color:#fff}" +
     "#csWrap{flex:1;position:relative;min-height:220px;margin-top:6px;display:flex}#csBox{flex:1;display:flex;flex-direction:column;gap:2px;overflow:hidden;min-width:0}" +
     ".csRs{margin-left:6px;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}.csRs.hi{background:rgba(16,185,129,.18);color:#34d399}.csRs.mid{background:rgba(251,191,36,.16);color:#fbbf24}.csRs.lo{background:rgba(239,68,68,.16);color:#f87171}.csRs.na{background:#1e293b;color:#94a3b8}" +
+    ".csSplit{position:absolute;left:0;right:0;top:-6px;height:13px;z-index:3;cursor:row-resize;touch-action:none}.csSplit::before{content:\"\";position:absolute;left:0;right:0;top:6px;border-top:1px solid #334155}.csSplit::after{content:\"\";position:absolute;left:50%;top:4px;width:44px;height:5px;margin-left:-22px;border-radius:3px;background:#64748b}.csSplit:hover::before,.csSplit.on::before{border-top-color:#38bdf8}.csSplit:hover::after,.csSplit.on::after{background:#38bdf8}.csPane+.csPane>.csLab{pointer-events:none}@media(pointer:coarse){.csSplit{top:-11px;height:22px}.csSplit::before{top:11px}.csSplit::after{top:9px}}#csOv.csDay .csSplit::before{border-top-color:#cbd5e1}" +
     ".csPane{position:relative;min-height:60px}.csPane:first-child>.csLab{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.csChips{position:absolute;left:6px;top:20px;z-index:4;display:flex;flex-wrap:wrap;gap:4px;max-width:calc(100% - 84px)}" +
     ".csChip{display:inline-flex;align-items:center;gap:4px;background:rgba(15,23,42,.78);border:1px solid #24324d;border-radius:6px;padding:1px 2px 1px 6px;font-size:11px;color:#cbd5e1;white-space:nowrap}.csChip i{width:9px;height:9px;border-radius:2px;display:inline-block}" +
     ".csGear{background:transparent;border:0;color:#94a3b8;cursor:pointer;font-size:12px;padding:0 3px;line-height:1.4}.csGear:hover{color:#38bdf8}.csPg{position:absolute;left:2px;top:1px;z-index:4}.csLabP{left:24px!important}" +
@@ -846,7 +880,7 @@ function csLeg(i, T, O, H, L, C, V) {
 .csLgd .csRsBig{position:static;font-size:12px;font-weight:600;padding:1px 7px;border-radius:4px;margin-top:2px}
 .csDs,.csDh,.csDf,.csDtr{border-radius:6px;background:#171b26;border-color:#2d3343}
 #csWl{width:236px;flex:0 0 236px;margin:0;border:0;border-left:1px solid #262b38;border-radius:0;background:#0f1219}.csWlH{background:#0f1219;border-color:#262b38;height:38px;box-sizing:border-box}.csWlR{border-top:0;padding:6px 8px;font-size:12.5px}.csWlR:hover{background:#1c212d}.csWlR.on{background:#1b2744}.csWlN{font-weight:500}
-.csWlK{display:flex;gap:6px;padding:4px 30px 4px 8px;color:#8b93a5;font-size:11px;border-bottom:1px solid #262b38}.csWlK span:first-child{flex:1}.csWlK span+span,.csWlL1,.csWlP{width:62px;text-align:right;flex:0 0 62px;font-variant-numeric:tabular-nums}
+.csWlG{flex:none;color:#64748b;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;font-size:15px;line-height:1;padding:7px 5px;margin:-7px -4px -7px -6px}.csWlR.mv{background:#1b2744;outline:1px solid #38bdf8;outline-offset:-1px}.csWlR.mv .csWlG{cursor:grabbing;color:#38bdf8}.csWlR .lgw{margin-right:0}.csWlN small{display:block;color:#8b93a5;font-size:10px;line-height:1.2;font-weight:400;overflow:hidden;text-overflow:ellipsis}#csOv.csDay .csWlR.mv{background:#dbeafe}.csWlK{display:flex;gap:6px;padding:4px 30px 4px 8px;color:#8b93a5;font-size:11px;border-bottom:1px solid #262b38}.csWlK span:first-child{flex:1}.csWlK span+span,.csWlL1,.csWlP{width:62px;text-align:right;flex:0 0 62px;font-variant-numeric:tabular-nums}
 .csRail{flex:0 0 auto;display:none;flex-direction:column;gap:2px;align-items:center;width:42px;border-left:1px solid #262b38;padding:5px 0;box-sizing:border-box}
 #csBot{flex:0 0 32px;height:32px;display:flex;align-items:center;gap:0;padding:0 6px;border-top:1px solid #262b38;box-sizing:border-box;overflow:hidden}#csBot button{height:26px;min-width:0;padding:0 7px!important;font-size:12.5px}#csRg{display:inline-flex;flex:0 0 auto}
 #csBot #csFoot{flex:1 1 0;min-width:0;margin:0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;font-size:11px;color:#8b93a5}#csClk{font-size:12px;color:#c9cfdb;white-space:nowrap;margin:0 6px;font-variant-numeric:tabular-nums}
