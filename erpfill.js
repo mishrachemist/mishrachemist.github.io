@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.29.10";
+  const VERSION = "2026.12.29.11";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -1674,6 +1674,77 @@
     return { vr: /^\(/.test(v2) ? vr : v2, left: r.left };
   }
 
+  /* ================= Production QC: approve (29-Dec-2026, user) =================
+     Every UNAPPROVED QC of the ticked heats, one after the other: its row in the list -> ✓ -> the QC opens with Approve / Back -> Approve. Before Approve the open QC must be the
+     one asked for (voucher and batch) and every test in it must say Pass; else it is left as it is and told. At the end the list is read again: only what the ERP shows as Approved counts. */
+  const QCAP_DONE_KEY = "moltrixErpQcApproved";  // date|heat -> QC numbers the ERP shows as approved
+  const qcapBatches = h => [...new Set((h.lines || []).map(l => l.batch).filter(Boolean))];
+  async function qcapSearch(p) {
+    if (!qlBox("Batch Number")) { const c = qlCard(), ic = c && [...c.querySelectorAll("ion-icon[name=search-outline]")].filter(vis)[0]; if (!ic) throw new Error("the search of the Production QC list was not found"); click(ic.closest("ion-button, button") || ic); await waitFor(() => qlBox("Batch Number"), 8000, "the column search of the list"); }
+    const bx = qlBox("Batch Number"); bx.focus(); setIn.call(bx, `%${p}%`); ["input", "change"].forEach(t => bx.dispatchEvent(new Event(t, { bubbles: true }))); keyEv(bx, "Enter");
+    const { R } = await qlSettled(x => x.batch.includes(p), `the QC list of batch ${p}`), st = qlCol("Status"); if (st < 0) throw new Error('the Production QC list has no "Status" column');
+    const pg = [...(qlCard() || document).querySelectorAll("select")].filter(vis).pop();
+    return { R: R.map(x => Object.assign(x, { status: txt(x.tr.children[st]) })), more: R.length > 0 && !!pg && pg.options.length > 1 };
+  }
+  async function qcapList(date, batches) {
+    await backToQcListing(); await listPeriod(date); await qlSettled(() => true, "the Production QC list");
+    const want = new Set(batches), out = new Map(), add = R => R.forEach(x => { if (want.has(x.batch)) out.set(x.vr, { vr: x.vr, batch: x.batch, ok: /^approved$/i.test(x.status), status: x.status }); });
+    for (const p of [...new Set(batches.map(b => (/^(.*\/)[^\/]+$/.exec(b) || [])[1] || b))]) { const r = await qcapSearch(p); if (!r.more) { add(r.R); continue; }
+      for (const b of batches) if (b.startsWith(p)) { const q = await qcapSearch(b); if (q.more) throw new Error(`more QC of ${b} than one page of the list shows`); add(q.R); } }
+    return [...out.values()].sort((a, b) => a.vr < b.vr ? -1 : 1);
+  }
+  async function qcApproveOne(x, date, log) {
+    await backToQcListing(); const row = () => (qlRows() || []).find(r => r.vr === x.vr);
+    // after an Approve the ERP may show its list from the start again
+    if (!row()) { await sleep(1500); if (!row()) await qcapSearch(x.batch); if (!row()) { await listPeriod(date); await qlSettled(() => true, "the Production QC list"); await qcapSearch(x.batch); } }
+    const clean = t => t.replace(/^(Failed|Information)\s*/i, "").replace(/Know More.*$/i, "").replace(/\s*OK$/, "").trim();
+    let opened = false, already = false;
+    for (let t = 0; t < 2 && !opened; t++) {
+      const r = await waitFor(row, 20000, `QC ${x.vr} in the list`); click(r.tr.children[1]); await sleep(900);
+      const tick = await waitFor(() => { const i = [...(qlCard() || document).querySelectorAll("ion-icon[name^=checkmark]")].filter(vis).pop(); return i && (i.closest("ion-button, button") || i); }, 15000, "the Approve (✓) button above the QC list"); click(tick);
+      try { await waitFor(() => { const a = alertBox(); if (a) { if (/already\s+approved/i.test(a.text)) { already = true; return true; } throw new Error("ERP said: " + clean(a.text).slice(0, 200)); } return btn(/^Approve$/); }, 20000, `QC ${x.vr} to open for Approve`); opened = true; }
+      catch (e) { if (t || /^ERP said/.test(e.message)) throw e; await backToQcListing(); }
+    }
+    if (already) { const a = alertBox(); if (a) await closeAlert(a); await backToQcListing(); return "already"; }
+    const boxOf = id => [...document.querySelectorAll("#" + id)].filter(vis).map(e => String(e.value || (e.querySelector("input") || {}).value || "").trim()).pop() || "";
+    // never approve another QC
+    await waitFor(() => boxOf("VRNO") === x.vr, 15000, `QC ${x.vr} to show in the open form`);
+    await waitFor(() => qcRowsNow().length, 20000, "the QC's test list"); await sleep(700);
+    const b = field("Batch No.").inp.value.trim(); if (b !== x.batch) throw new Error(`QC ${x.vr} shows batch "${b}", the list said ${x.batch}`);
+    const T = qcRowsNow(), notP = T.filter(tr => (tr.querySelector("ion-select") || {}).value !== "P").map(tr => ((inpOf(tr, "TEST_NAME") || {}).value || inpOf(tr, "TEST_CODE").value).trim());
+    if (notP.length) { await backToQcListing(); throw Object.assign(new Error(`${notP.join(", ")}: status is not Pass - look at this QC in the ERP yourself`), { skip: true }); }
+    if (window.MZF_DRY) { await backToQcListing(); return "dry"; }
+    await doAction(/^Approve$/, "Approve");
+    const a = await waitFor(() => alertBox() || (onQcListing() ? { none: true } : null), 60000, "the ERP to answer Approve");
+    if (!a.none) { const t = clean(a.text); await closeAlert(a); if (!/approv/i.test(t) || /\bnot\b|fail|error|rights|cannot|can't|unable/i.test(t)) throw new Error("ERP said: " + t.slice(0, 200)); }
+    await backToQcListing(); return "ok";
+  }
+  async function startQcApprove() {
+    const trialBox = panel().querySelector("#mzfTrial"), trial = !!(trialBox && trialBox.checked), dry0 = window.MZF_DRY, date = data.date;
+    const H = [...panel().querySelectorAll("#mzfBody input[type=checkbox][data-i]")].filter(c => c.checked).map(c => data.heats[+c.dataset.i]); if (!H.length) { log("No heat selected.", "err"); return; }
+    if (trial) window.MZF_DRY = true; keepAwake(true); MZF.busy = true; STOP = false; const t0 = Date.now(); let okN = 0, total = 0;
+    log(`Starting Approve QC: ${H.length} heat(s) of ${date}${trial ? " (trial: the first one is only opened, not approved)" : ""}`, "h");
+    try {
+      const B = [...new Set([].concat(...H.map(qcapBatches)))]; if (!B.length) throw new Error("no batch number in the data");
+      const L = await qcapList(date, B), todo = L.filter(x => !x.ok); total = L.length; okN = L.length - todo.length;
+      log(`In the ERP: ${L.length} QC - ${okN} approved, ${todo.length} to approve`, "h");
+      H.forEach(h => { const b = qcapBatches(h), n = L.filter(x => b.includes(x.batch)).length, m = (h.lines || []).length; if (n < m) log(`   Heat ${h.heat}: ${m} billet line(s) in the logsheet, only ${n} QC in the ERP - make the rest with QC first`, "err"); });
+      let last = "";
+      for (const x of trial ? todo.slice(0, 1) : todo) {
+        try { const r = await qcApproveOne(x, date, log); last = "";
+          if (r === "dry") log(`   ${x.vr} (${x.batch}) opened, voucher, batch and all tests are right - trial, not approved`, "ok"); else log(`   ${r === "already" ? `${x.vr} (${x.batch}) was approved already` : `approved ${x.vr} (${x.batch})`} ✓`, "ok"); }
+        catch (e) { if (e.message === "Stopped by user") throw e; log(`   ✗ ${x.vr} (${x.batch}): ${e.message}${e.skip ? "" : whereOf(e)} - NOT approved`, "err"); if (e.skip) continue;
+          if (/right/i.test(e.message) || e.message.replace(x.vr, "") === last) { log("   Stopped - the others would fail the same way; send me a screenshot of this.", "err"); break; } last = e.message.replace(x.vr, ""); try { const a = alertBox(); if (a) await closeAlert(a); await backToQcListing(); } catch (e2) {} }
+      }
+      const E = trial || !todo.length ? L : await qcapList(date, B); okN = E.filter(x => x.ok).length; total = E.length;
+      if (!trial && todo.length) { const left = E.filter(x => !x.ok); if (left.length) log(`   the ERP still shows as unapproved: ${left.map(x => `${x.vr} (${x.batch})`).join(", ")}`, "err"); }
+      H.forEach(h => { const b = qcapBatches(h), q = E.filter(x => b.includes(x.batch)); if (!q.length || q.length < (h.lines || []).length || !q.every(x => x.ok)) return; const v = q.map(x => x.vr).join(", "); remember(`${date}|${h.heat}`, v, QCAP_DONE_KEY); mzfEvent("qcapprove", date, h.heat, v);
+        try { if (appWin) appWin.postMessage({ type: "moltrix-erp-done", mode: "qcapprove", date, heat: h.heat, vr: v, missing: [] }, APP_ORIGIN); } catch (e) {} });
+    } catch (e) { log(`✗ ${e.message}${whereOf(e)}`, "err"); }
+    log(`Finished: ${okN} of ${total} QC are approved in the ERP (${Math.round((Date.now() - t0) / 1000)} s).`, "h");
+    window.MZF_DRY = dry0; keepAwake(false); MZF.busy = false; STOP = false; renderData();
+  }
+
   /* ================= Indent (Purchase Requisition [IP:INDI]) / Requisition - Store Issue [NI:REQI] ================= */
   const IRQ_DONE_KEY = "moltrixErpIrqDone";   // list id -> voucher no
   const IRQ = {
@@ -2616,6 +2687,15 @@
          <span style="color:#8ea3c4;font-size:11px"> Start on the Production QC screen. Keep this tab in front.</span></div>`;
       return;
     }
+    if (mode === "qcapprove") {
+      const ap = store(QCAP_DONE_KEY);
+      b.innerHTML = `<div style="margin-bottom:6px"><b>${data.date}</b> · Approve Production QC</div>` +
+        data.heats.map((h, i) => { const v = ap[`${data.date}|${h.heat}`]; return `<label style="display:flex;gap:6px;align-items:center;margin:2px 0"><input type="checkbox" data-i="${i}" ${v ? "" : "checked"}><span>Heat ${h.heat} · ${(h.lines || []).length} line(s)${v ? ` <span style="color:#9be7a0">(approved)</span>` : ""}</span></label>`; }).join("") +
+        `<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="mzfTrial"> Trial - only open the first one, don't approve</label>` +
+        `<div style="margin-top:8px"><button data-a="start" style="background:#d4a017;color:#10213a;border:0;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer">Start</button>
+         <span style="color:#8ea3c4;font-size:11px"> Start on the Production QC screen. Keep this tab in front.</span></div>`;
+      return;
+    }
     if (mode === "verify" || mode === "fix") {
       const dv = dayVrOf(data.date);
       b.innerHTML = `<div style="margin-bottom:6px"><b>${data.date}</b> · Check the production vouchers against the logsheet (billet lines)${mode === "fix" ? " and put them right" : " - only reads, nothing is changed"}</div>` +
@@ -2679,6 +2759,7 @@
     if (data.mode === "indent" || data.mode === "req") return startIrq();
     if (data.mode === "verify" || data.mode === "fix") return startVerify(data.mode === "fix");
     if (data.mode === "grnmulti") return startGrn();
+    if (data.mode === "qcapprove") return startQcApprove();
     const m2m = data.mode === "m2m", trialBox = panel().querySelector("#mzfTrial"), trial = (m2m || data.mode === "qc") && !!(trialBox && trialBox.checked), dry0 = window.MZF_DRY;
     let picked = [...panel().querySelectorAll("#mzfBody input[type=checkbox][data-i]")].filter(c => c.checked).map(c => data.heats[+c.dataset.i]);
     if (!picked.length) { log("No heat selected.", "err"); return; }
@@ -2857,7 +2938,7 @@
     appWin = ev.source || appWin; takeData(ev.data.payload, "");
   });
   // phone: Moltrix "Copy for ERP" puts  MOLTRIX-ERP1 {json}  on the clipboard; it is pasted into the panel
-  const MODES = ["full", "prod", "cons", "approve", "qc", "m2m", "indent", "req", "verify", "fix", "grnmulti"];
+  const MODES = ["full", "prod", "cons", "approve", "qc", "m2m", "indent", "req", "verify", "fix", "grnmulti", "qcapprove"];
   function loadPasted(t) {
     t = String(t || "").trim();
     const m = t.match(/^MOLTRIX-ERP1\s+([\s\S]+)$/);

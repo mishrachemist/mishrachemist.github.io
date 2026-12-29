@@ -448,9 +448,9 @@
   const looksLog = q => q.length > 60 && /(✓|✗|NOT saved|Finished:\s*\d|One voucher for|check before saving|\bbillet\s+\S+\s+\d+\s*Mtr)/i.test(q);
   const isPending = q => /(baaki|baki|bachi|bache|pending|remaining|left|reh\s*ga|rah\s*ga|बाकी|बची|बचे|रह\s*ग)/i.test(q) && /(erp|ईआरपी|heat|हीट|entry|entri|एंट्री)/i.test(q);
   const isStart = q => !/(kaise|kyu|kyon|kya\s+hai|kab|how|why|what|when|कैसे|क्यों|क्या\s+है|कब)/i.test(q) && /(\berp\b|ईआरपी)/i.test(q) && /(entry|entri|एंट्री|kar\s*do|karo|kariye|kijiye|daal|chala|start|send|bhej|भेज|करो|कर\s*दो|कीजिए|चला|डाल)/i.test(q);
-  const MODE_LBL = { full: ["प्रोडक्शन + RM", "Production + RM"], cons: ["RM जोड़ना", "Add RM"], approve: ["Approve", "Approve"], qc: ["QC", "QC"], m2m: ["M2M (SMS2 → BLRM)", "M2M (SMS2 → BLRM)"] };
+  const MODE_LBL = { full: ["प्रोडक्शन + RM", "Production + RM"], cons: ["RM जोड़ना", "Add RM"], approve: ["Approve", "Approve"], qc: ["QC", "QC"], qcapprove: ["QC Approve", "QC Approve"], m2m: ["M2M (SMS2 → BLRM)", "M2M (SMS2 → BLRM)"] };
   function modeIn(q) {
-    if (/\bqc\b|क्यूसी/i.test(q)) return "qc";
+    if (/\bqc\b|क्यूसी/i.test(q)) return /approv|अप्रूव/i.test(q) ? "qcapprove" : "qc";
     if (/approv|अप्रूव/i.test(q)) return "approve";
     if (/\bm2m\b|transfer|ट्रांसफर/i.test(q)) return "m2m";
     if (/\brm\b|consum|कंज़्यूम|कंज्यूम/i.test(q) && !/production|प्रोडक्शन/i.test(q)) return "cons";
@@ -575,7 +575,7 @@
       out.push(`📅 ${dmy}: ${heats.length} heats`);
       if (!anyRec) { out.push("   " + T("इस तारीख का Moltrix में कोई रिकॉर्ड नहीं - Moltrix से हुई entries 03-12-2026 से ही दर्ज होती हैं, हाथ से हुई entries यहाँ नहीं दिखतीं।",
         "NOT FOUND in Moltrix's record - entries through Moltrix are recorded from 03-12-2026 on; entries made by hand don't show here.")); continue; }
-      [["prod", T("प्रोडक्शन", "Production"), heats], ["approve", "Approve", heats], ["qc", "QC", heats], ["m2m", "M2M", rolled]].forEach(([k, name, list]) => {
+      [["prod", T("प्रोडक्शन", "Production"), heats], ["approve", "Approve", heats], ["qc", "QC", heats], ["qcapp", "QC Approve", heats], ["m2m", "M2M", rolled]].forEach(([k, name, list]) => {
         if (!list.length) return;
         const left = list.filter(h => !st(h)[k]);
         out.push(`   ${name}: ` + (left.length ? T(`बाकी ${left.length} - ${left.join(", ")}`, `pending ${left.length} - ${left.join(", ")}`) : T("✓ सब हो गईं", "✓ all done")));

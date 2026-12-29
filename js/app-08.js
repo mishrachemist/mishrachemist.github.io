@@ -1132,7 +1132,7 @@ async function erpDayVrSave(date, vr) {
    from the Moltrix ERP phone app (MoltrixApp.erpEvents). Only entries made through Moltrix from 03-Dec-2026 on are in it. */
 const ERP_HEATST_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/erp_heat_status.json:/content";
 const erpHeatStLocal = () => { try { return JSON.parse(localStorage.getItem("erpHeatSt") || "{}") || {}; } catch (e) { return {}; } };
-const erpStepOf = mode => ({ full: "prod", prod: "prod", approve: "approve", qc: "qc", m2m: "m2m" })[mode] || "";
+const erpStepOf = mode => ({ full: "prod", prod: "prod", approve: "approve", qc: "qc", m2m: "m2m", qcapprove: "qcapp" })[mode] || "";
 function erpHeatStMerge(into, evs) {
   let n = 0;
   (evs || []).forEach(e => {
@@ -1192,6 +1192,8 @@ if (/Android/i.test(navigator.userAgent) && !erpBridge) document.body.classList.
 function erpPayload(d, mode) {
   const dmy = d.dateISO.split("-").reverse().join("-");
   const bad = [];
+  if (mode === "qcapprove")   // 29-Dec-2026: only which heats / batches - the QC themselves are looked up in the ERP
+    return { bad, payload: { v: 1, mode, date: dmy, heats: d.vouchers.map(v => ({ heat: v.heat, date: dmy, mt: v.erpMt, rm: [], lines: v.lines.map(l => ({ code: l.sms2Code, batch: l.batch, len: l.len, size: l.size })) })) } };
   if (mode === "m2m") {   // hot charging only (Ref No ends in R): SMS2 (F03..) -> BLRM (R06..), same billet; the ERP takes one
     // Received line per voucher when there are several Issued lines, so one voucher per heat AND length
     const heats = [];
@@ -1262,6 +1264,7 @@ const ERP_MODE_NOTE = {
   full: "ONE production voucher per date: the heats' billet lines (+ one RM line of 0.001 MT in a new voucher) - later heats of the date go into the same voucher; the consumption later with Add RM.",
   cons: "The TOTAL RM consumption of all heats of the date into the date's voucher (only what is missing is added).",
   qc: "One QC for every billet line of the heat: BIS Doc Final row, Length = the length of that size. A size that has its QC in the ERP already is left out. The tests the ERP has get entered and saved; run it again later and the tests still empty are added to the same QC (needs Edit rights on Production QC in the ERP).",
+  qcapprove: "Approves every unapproved Production QC of the date's heats (✓ → Approve). A QC with a test that is not Pass is left for you.",
   approve: "Approves the date's production voucher (✓ → Approve).",
   m2m: "Hot charging (R) billets, series BL - one voucher per heat and length.",
   verify: "Reads the date's production vouchers and compares every billet line with the logsheet (item, Batch / Ref, pcs, C/F, MT, UOM, godown). Nothing changes until you press ✔ Correct: wrong lines are filled again, missing lines added, extra lines removed. Approved vouchers are only checked."
@@ -1303,7 +1306,7 @@ async function erpBuildPayload() {
   } else {
     ({ bad, payload } = erpPayload(erpEntryData, mode));
     if (bad.length) { alert("Can't send - " + bad.join("; ")); return null; }
-    if (mode !== "m2m") { const dv = (await erpDayVrLoad())[payload.date]; if (dv) { payload.dayVr = dv; if (mode === "full") erpSendLog(`Voucher of ${payload.date}: ${dv} - the heats are added to it.`); } }
+    if (mode !== "m2m" && mode !== "qcapprove") { const dv = (await erpDayVrLoad())[payload.date]; if (dv) { payload.dayVr = dv; if (mode === "full") erpSendLog(`Voucher of ${payload.date}: ${dv} - the heats are added to it.`); } }
   }
   return payload;
 }
