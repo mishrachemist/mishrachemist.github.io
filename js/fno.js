@@ -378,7 +378,8 @@
     if (T) { let in_ = 0; T.then(() => { in_ = 1; }); await Promise.resolve(); if (!in_) { d.sig = signal(ch, a, d.tr); d.g = (state.data[sym] || {}).g; state.data[sym] = d; if (state.sel === sym) { state.got = 1; renderAll(); } } d.tr = await T; }
     d.sig = signal(ch, a, d.tr);
     logWatchOptions(sym, ch);
-    if (!(ONE && isIndex(sym)) && d.sig.sl && /^BUY (CE|PE)$/.test(d.sig.signal)) logAdd({ kind: "opt", src: "chain", sym, exp, strike: d.sig.strike, type: d.sig.type, t: Math.floor(Date.now() / 1000), entry: d.sig.prem, sl: d.sig.sl, t1: d.sig.t1, t2: d.sig.t2,
+    // 29-Dec-2026 (user): the chain page gives no BUY CE / BUY PE any more (an old 6-point checklist, not the tested strategy: no expiry rule, SL up to 25 %) and puts nothing in the Log
+    if (!ONE && d.sig.sl && /^BUY (CE|PE)$/.test(d.sig.signal)) logAdd({ kind: "opt", src: "chain", sym, exp, strike: d.sig.strike, type: d.sig.type, t: Math.floor(Date.now() / 1000), entry: d.sig.prem, sl: d.sig.sl, t1: d.sig.t1, t2: d.sig.t2,
       score: d.sig.best.pass, of: d.sig.best.chk.length, ck: ckOf(d.sig.best.chk), pcr: d.a.pcr, dte: dte(exp) });
     state.data[sym] = d; chainKeep(d);
     return d;
@@ -519,7 +520,7 @@
         <div class="fTile"><small>Resistance (CE OI)</small><b>${a.res ?? NF}</b></div>
         <div class="fTile"><small>India VIX</small><b>${state.vix === null ? NF : state.vix.toFixed(2)}</b></div>
       </div>
-      ${ONE && isIndex(d.sym) ? "" : `<div class="fBox"><div class="fHead">🎯 Signal <i class="${sigCls(s.signal)}">${esc(s.signal)}</i></div>
+      ${ONE ? "" : `<div class="fBox"><div class="fHead">🎯 Signal <i class="${sigCls(s.signal)}">${esc(s.signal)}</i></div>
         ${s.sl ? `<div class="fLv"><span>${esc(s.strike + " " + s.type)}</span><span>Entry ${f2(s.prem)}</span><span class="fNo">SL ${f2(s.sl)}${slPct(s.prem, s.sl)}</span><span class="fOk">Book at ${f2(s.t2)} (1:2)</span></div>` : ""}
         <div class="fTwo"><div><div class="fSub">BUY CE ${s.ce.pass}/${s.ce.chk.length}</div><ul class="fChk">${chkList(s.ce)}</ul></div>
         <div><div class="fSub">BUY PE ${s.pe.pass}/${s.pe.chk.length}</div><ul class="fChk">${chkList(s.pe)}</ul></div></div></div>`}
@@ -558,7 +559,7 @@
   }
   function rulesText() {
     const c = FNO_CFG;
-    return `BUY CE: 5-min EMA9 > EMA21 and price above EMA21; price above VWAP (stocks) or up in the last 15 min (indices); PCR ≥ ${c.PCR_BULL}; ATM ± ${c.NEAR_STEPS} put writing more than call writing; ≥ ${c.ROOM_PCT} % room to the biggest CE OI strike; ${c.SIG_WINDOW[0]}–${c.SIG_WINDOW[1]}. BUY PE: the mirror (PCR ≤ ${c.PCR_BEAR}). ATM option; SL −${c.SL_PCT} %, book at +${c.T2_PCT} % of the premium. ` +
+    return (ONE ? "No calls on this page: they come only from the 🔎 Screener (⭐⭐⭐ Stocks, 🎯 Nifty). " : `BUY CE: 5-min EMA9 > EMA21 and price above EMA21; price above VWAP (stocks) or up in the last 15 min (indices); PCR ≥ ${c.PCR_BULL}; ATM ± ${c.NEAR_STEPS} put writing more than call writing; ≥ ${c.ROOM_PCT} % room to the biggest CE OI strike; ${c.SIG_WINDOW[0]}–${c.SIG_WINDOW[1]}. BUY PE: the mirror (PCR ≤ ${c.PCR_BEAR}). ATM option; SL −${c.SL_PCT} %, book at +${c.T2_PCT} % of the premium. `) +
       `Gamma alert: expiry day after ${c.GAMMA_FROM}, an ATM ± 2 premium up ≥ ${c.GAMMA_JUMP_PCT} % within ${c.GAMMA_WIN_MIN} min (on this screen; with 🔔 Background watch ON the app also watches all 4 indices on their own expiry day, 11:00–15:30, with the screen off - a notification shows while it runs). ` +
       `Option selling: sell the biggest-OI CE above / PE below the price, hedge ${c.SELL_HEDGE_STEPS} strikes further; VIX ≤ ${c.SELL_VIX_MAX}, PCR ${c.SELL_PCR[0]}–${c.SELL_PCR[1]}, ≤ ${c.SELL_MAX_DTE} days to expiry. ` +
       `Data: NSE (on this phone) and Yahoo 5-min candles; delay NOT FOUND. Rules are a checklist, not a prediction; not investment advice.`;
@@ -858,7 +859,7 @@
     const pages = {}; [["star3", 4, ONE ? "⭐⭐⭐ Stocks strategy" : "⭐⭐⭐ Calls"], ["star35", 5, hsName(" Calls")], ["nx", 6, "🎯 Nifty strategy"]].filter(x => !ONE || x[0] !== "star35").forEach(([k, i, name]) => { const K = L.filter(LOG_PARTS[i][1]); pages[k] = [name, tile(K), () => (i === 6 ? nxRule() : ONE && i === 4 ? stRule() : "") + proofBox(K, i === 6 ? 5 : i === 5 ? 4 : 3) + (i === 6 || ONE ? "" : part(LOG_PARTS[i])) + (i === 5 ? hsBox(L) : "") + (i > 1 ? netBox(K, today, wk, i === 6) : "") + days(K)]; });
     { const pt = !rm && window.mzPaper && mzPaper.tile(); if (pt) { pages.paper = ["🤖 Paper robot", pt, () => (ONE ? MNY.box() : "") + mzPaper.page()]; } }
     // 26-Dec-2026 (user): tiles not needed any more are gone (Study, Dhan 6 months, Live or backtest?, Make 1:2 pay, Why SL, ⭐⭐⭐ Backtest): not needed any more. Their code and the data on the phone stay
-    if (bt) { const ixb = window.mzIxBt && mzIxBt.tile(rm); if (ixb) { pages.ix = [ONE ? "📊 Nifty backtest" : "📊 Index backtest", ixb, () => (ONE ? MNY.box() : "") + mzIxBt.page()]; if (ONE && window.mzStBt) pages.sb = ["📊 Stocks backtest", mzStBt.tile(), () => MNY.box() + mzIxBt.page("S")]; if (ONE && window.mzAll) pages.al = ["🔬 All shares", mzAll.tile(), () => mzAll.page()]; } }
+    if (bt) { const ixb = window.mzIxBt && mzIxBt.tile(rm); if (ixb) { pages.ix = [ONE ? "📊 Nifty backtest" : "📊 Index backtest", ixb, () => (ONE ? MNY.box() : "") + mzIxBt.page()]; if (ONE && window.mzStBt) pages.sb = ["📊 Stocks backtest", mzStBt.tile(), () => MNY.box() + mzIxBt.page("S")]; if (ONE && window.mzAll) pages.al = ["🔬 All shares", mzAll.tile(), () => mzAll.page()]; if (ONE && window.mzEarly) pages.er = ["🕤 Before 10", mzEarly.tile(), () => mzEarly.page()]; } }
     v.innerHTML = `<div class="fBar"><button type="button" data-act="logupd" class="scrGo" ${lb ? "disabled" : ""}>${lb ? "…" : rm ? "⟳ Reload" : "⟳ Update results"}</button>
         <span class="fStatus scrStat"><span>${L.filter(e => e.ts || e.nx || hsOn(e)).length} calls</span><span class="mzInfoNote fRules" data-info-for="#${v.id} .scrStat">${esc(logRules())}</span></span>
         ${rm ? "" : `<button type="button" data-act="logclr" class="scrGo" title="Clear">🗑</button>`}</div>
@@ -910,7 +911,7 @@
   }
   function logRules() {
     const end = `One exit for every call: everything booked at 1:2, the SL stays till then; 🎯 Nifty calls: SL 5–15 % by the market, not moved, all booked at 1:2; 15:15 square-off. Calls before 24-Dec-2026 were counted the old way (T1 or T2, whichever came last) - "New rule" leaves them out. R = profit / risk. R is before brokerage and tax; the ₹ figures are after all charges on 1 lot. Saved on this device (included in Backup & Restore).`;
-    return `Option calls only: every Option chain BUY CE / PE and every F&O Screener BUY CE / PE is saved once per day per strike. ` +
+    return (ONE ? "Option calls only: every call of the F&O Screener is saved once per day per strike. " : `Option calls only: every Option chain BUY CE / PE and every F&O Screener BUY CE / PE is saved once per day per strike. `) +
       `NSE gives no premium candles here, so the premium is checked each time its option chain is read (this F&O screen, a Screener scan, ⟳ Update results, the background scan); SL / T1 / T2 are judged on those readings only. Calls not seen again are NOT WATCHED and not counted. Each scan reads again every open call of the day, the ones read longest ago first. ⭐⭐⭐ calls are kept beside the Screener call with their own target and result. ` + end;
   }
   const logClear = () => { if (confirm("Clear the whole F&O log on this device?")) { logSave([]); renderLog(); } };

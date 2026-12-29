@@ -33,6 +33,10 @@
       q.rows.forEach(x => { const k = key(x.d, x.h, x.s, x.y), i = at.get(k), c = f.get(k), P = x.P || (i == null ? null : V.prem[i]), o = Object.assign({}, x, { sv: i == null ? 0 : 1, f: i != null ? Q.rows[i].f : c ? c.f : null, st: c ? c.st : null }); if (P && P.length) { const u = P instanceof Uint16Array ? P : Uint16Array.from(P); o.P = b64(new Uint8Array(u.buffer, u.byteOffset, u.byteLength)); } else o.P = ""; rows.push(o); }); await new Promise(z => setTimeout(z, 0)); }
     return { v: 1, made: new Date().toISOString(), note: "now / all = number of the day in that way; rk = place in its side by strength (over 20 = not in the live 40); o = sold at (null = minutes missing); sv = 1: also a call of the 5-year run; P as in the Nifty file", pmin: X.PMIN, parts, rows };
   }
+  async function collectB() {
+    if (!window.mzEarly) throw new Error("not loaded"); await mzEarly._test.load(); const R = mzEarly._test.R, o = {}; for (const k of ["N", "S"]) if (R[k]) { const { rows, ...z } = R[k]; o[k] = Object.assign(z, { rows: rows.map(x => { const P = x.P instanceof Uint16Array ? x.P : Uint16Array.from(x.P || []); return Object.assign({}, x, { P: b64(new Uint8Array(P.buffer, P.byteOffset, P.byteLength)) }); }) }); } if (!o.N && !o.S) throw new Error("First run 🕤 Before 10");
+    return { v: 1, made: new Date().toISOString(), note: "calls of 09:30 and 09:45 by the live rules; P as in the Nifty file", pmin: X.PMIN, N: o.N || null, S: o.S || null, rows: [].concat(o.N ? o.N.rows : [], o.S ? o.S.rows : []).map(x => x.d) };
+  }
   // one file in a zip (deflate)
   const T = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ n >>> 1 : n >>> 1; return n >>> 0; }), crc = u => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = T[(c ^ u[i]) & 255] ^ c >>> 8; return (c ^ 0xFFFFFFFF) >>> 0; };
   async function zip(name, text) {
@@ -42,13 +46,14 @@
     const parts = [A, n, z, C, n, new Uint8Array(E.buffer)], out = new Uint8Array(parts.reduce((a, x) => a + x.length, 0)); let p = 0; parts.forEach(x => { out.set(x, p); p += x.length; }); return out;
   }
   let msg = "", busy = false;
-  async function send(save, sh, all) {
-    if (busy) return; busy = true; const say = t => { msg = t; F.redraw(); }, nm = all ? "Moltrix_All_shares" : sh ? "Moltrix_Stocks_5y" : NAME; say("Making the file…");
-    try { const D = all ? await collectA(say) : sh ? await collectS(say) : await collect(), z = await zip(nm + ".json", JSON.stringify(D)), m = window.MoltrixApp, s = b64(z); if (save && m && m.saveFile) m.saveFile(nm + ".zip", "application/zip", s); else if (m && m.shareFile) m.shareFile(nm + ".zip", "application/zip", s, nm); else throw new Error("Only in the Moltrix app");
-      msg = `${nm}.zip · ${(z.length / 1048576).toFixed(1)} MB · ${sh || all ? D.rows.length + " calls" : D.index.rows.length + " calls · " + D.candles.t.length + " candles"}`; }
+  async function send(save, sh, all, early) {
+    if (busy) return; busy = true; const say = t => { msg = t; F.redraw(); }, nm = early ? "Moltrix_Before_10" : all ? "Moltrix_All_shares" : sh ? "Moltrix_Stocks_5y" : NAME; say("Making the file…");
+    try { const D = early ? await collectB() : all ? await collectA(say) : sh ? await collectS(say) : await collect(), z = await zip(nm + ".json", JSON.stringify(D)), m = window.MoltrixApp, s = b64(z); if (save && m && m.saveFile) m.saveFile(nm + ".zip", "application/zip", s); else if (m && m.shareFile) m.shareFile(nm + ".zip", "application/zip", s, nm); else throw new Error("Only in the Moltrix app");
+      msg = `${nm}.zip · ${(z.length / 1048576).toFixed(1)} MB · ${sh || all || early ? D.rows.length + " calls" : D.index.rows.length + " calls · " + D.candles.t.length + " candles"}`; }
     catch (e) { msg = "⚠️ " + String(e && e.message || e); } finally { busy = false; F.redraw(); }
   }
   const bar = () => `<div class="fSub">Data files</div><div class="fBar" style="flex-wrap:wrap">${[["dhsave", "💾 Nifty"], ["dhsave~s", "💾 Stocks"], ["dhsend", "📤 Nifty"], ["dhsend~s", "📤 Stocks"]].map(([a, t]) => `<button type="button" data-act="${a}" class="scrGo" ${busy ? "disabled" : ""}>${t}</button>`).join("")}</div>${msg ? `<div class="fBar"><span class="fStatus">${K.esc(msg)}</span></div>` : ""}`;
   const barA = () => `<div class="fBar" style="flex-wrap:wrap">${[["dhsave~a", "💾 Save the data"], ["dhsend~a", "📤 Send the data"]].map(([a, t]) => `<button type="button" data-act="${a}" class="scrGo" ${busy ? "disabled" : ""}>${t}</button>`).join("")}</div>${msg ? `<div class="fBar"><span class="fStatus">${K.esc(msg)}</span></div>` : ""}`;
-  window.mzSend = { bar, barA, send, _test: { collect, collectS, collectA, zip } };
+  const barB = () => barA().replace(/~a"/g, '~b"');
+  window.mzSend = { bar, barA, barB, send, _test: { collectB, collect, collectS, collectA, zip } };
 })();
