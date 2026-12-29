@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.29.6";
+  const VERSION = "2026.12.29.7";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -1401,13 +1401,15 @@
   }
 
   /* ================= Production QC (one per heat and billet size, 29-Dec-2026) ================= */
-  // Moltrix sends the heats; here every heat becomes one entry per ERP item (size x length) of its production, in the order of the voucher
+  // Moltrix sends the heats; here every heat becomes one entry per billet line of its production, in the order of the voucher. 29-Dec-2026 (user): the same size on two
+  // lines (hot charging R + the rest) = two QC, the second one is kept as "code#2"; LENGTH is the size's own length, the other values are the heat's
   const qcExpand = heats => [].concat(...heats.map(h => {
     if (!h.qc || h.qc.of) return [h];
-    const L = (h.lines || []).filter(l => l.code), codes = [...new Set(L.length ? L.map(l => l.code) : h.qc.codes && h.qc.codes.length ? h.qc.codes : [h.qc.code])];
-    return codes.map((c, i) => { const l = L.find(x => x.code === c) || {}; return Object.assign({}, h, { qc: Object.assign({}, h.qc, { code: c, codes: [c], all: codes, n: i + 1, of: codes.length, size: [l.size, l.len ? l.len + " Mtr" : ""].filter(Boolean).join(" ") || c }) }); });
+    const L = (h.lines || []).filter(l => l.code), T = L.length ? L : (h.qc.codes && h.qc.codes.length ? h.qc.codes : [h.qc.code]).map(code => ({ code })), cnt = {}, S = T.map(l => { const n = cnt[l.code] = (cnt[l.code] || 0) + 1; return { l, n, slot: l.code + (n > 1 ? "#" + n : "") }; }), all = S.map(x => x.slot);
+    return S.map(({ l, n, slot }, i) => Object.assign({}, h, { qc: Object.assign({}, h.qc, { code: l.code, codes: [l.code], slot, nth: n, all, n: i + 1, of: S.length, vals: Object.assign({}, h.qc.vals, +l.len > 0 ? { Length: String(l.len) } : {}),
+      size: ([l.size, l.len ? l.len + " Mtr" : ""].filter(Boolean).join(" ") || l.code) + (cnt[l.code] > 1 && l.ref ? ` (${l.ref})` : "") }) }));
   }));
-  const qcKey = (date, h) => `${date}|${h.heat}|${h.qc.code}`;
+  const qcKey = (date, h) => `${date}|${h.heat}|${h.qc.slot}`;
   // a QC saved before 29-Dec-2026 is kept without its size; "" when there is none or when its size is known by now
   function qcOldVr(date, h) { const s = store(QC_DONE_KEY), b = `${date}|${h.heat}`, v = s[b]; return v && !Object.keys(s).some(k => k.startsWith(b + "|") && s[k] === v) ? v : ""; }
   // ---- which sizes have a QC in the ERP already (made here, on the phone or by hand)? Read before anything is entered. The list opens with the
@@ -1456,8 +1458,10 @@
       let row = (qlRows() || []).find(r => r.vr === x.vr); if (!row) { await ask(x.batch); row = (qlRows() || []).find(r => r.vr === x.vr); } if (!row) throw new Error(`QC ${x.vr} is no longer in the list`);
       click(row.tr.children[1]); await sleep(600); const eye = [...(qlCard() || document).querySelectorAll("ion-icon[name=eye-outline]")].filter(vis).pop(); if (!eye) throw new Error("the View button of the list was not found"); click(eye.closest("ion-button, button") || eye);
       const code = await waitFor(() => { const v = [...document.querySelectorAll("#VRNO, #ITEM_CODE")].filter(vis), g = id => v.filter(e => e.id === id).map(e => (e.value || (e.querySelector("input") || {}).value || "").trim()).pop(); return g("VRNO") === x.vr && g("ITEM_CODE") || null; }, 25000, `QC ${x.vr} to open in View`);
-      n++; remember(`${date}|${h.heat}|${code}`, x.vr, QC_DONE_KEY); const left = store(QC_LEFT_KEY)[`${date}|${h.heat}`]; if (!Array.isArray(store(QC_LEFT_KEY)[`${date}|${h.heat}|${code}`])) remember(`${date}|${h.heat}|${code}`, Array.isArray(left) && store(QC_DONE_KEY)[`${date}|${h.heat}`] === x.vr ? left : [], QC_LEFT_KEY);
-      out.push(`${x.batch} ${code} ${x.vr}`); await backToQcListing(); await qlSettled(() => true, "the Production QC list");
+      // the first line of this item that has no QC yet; a line whose remembered number is not in the ERP any more is free again
+      const inErp = new Set(F.map(q => q.vr)), sl = h.qc.all.find(c => c.split("#")[0] === code && !inErp.has(store(QC_DONE_KEY)[`${date}|${h.heat}|${c}`])) || code + "#x" + x.vr;
+      n++; remember(`${date}|${h.heat}|${sl}`, x.vr, QC_DONE_KEY); const left = store(QC_LEFT_KEY)[`${date}|${h.heat}`]; remember(`${date}|${h.heat}|${sl}`, Array.isArray(left) && store(QC_DONE_KEY)[`${date}|${h.heat}`] === x.vr ? left : [], QC_LEFT_KEY);
+      out.push(`${x.batch} ${sl} ${x.vr}`); await backToQcListing(); await qlSettled(() => true, "the Production QC list");
     }
     log(out.length ? `   in the ERP already, not made again: ${out.join("; ")}` : "   none yet", "h"); return n;
   }
@@ -1518,8 +1522,9 @@
       throw new Error(`batch ${h.qc.batch} (${codes.join("/")}) is not in the ERP's Batch No. list - ` + (seen.length
         ? `the list has it only with other item codes: ${seen.join("; ")} - send me a screenshot`
         : `the list shows ${n} row(s), none of this batch${f ? "" : " (no filter box)"} - is the voucher's billet line there / approved?`)); }
-    if (rows.length > 1 && codes.length === 1) log(`   the ERP's list has ${rows.length} lines of ${codes[0]} for this batch - line ${txt(rows[0].children[cS])} is taken`, "h");
-    const row = rows[0], vr = txt(row.children[cV]), code = txt(row.children[cI]), sl = txt(row.children[cS]);
+    const nth = h.qc.nth || 1;      // the same size twice in the heat: its second line in the voucher for the second QC
+    if (rows.length < nth) { await closeLov(); throw Object.assign(new Error(`the ERP's list has only ${rows.length} line(s) of ${codes[0]} for batch ${h.qc.batch}, the logsheet has ${nth} - no second QC made`), { noStock: true }); }
+    const row = rows[nth - 1], vr = txt(row.children[cV]), code = txt(row.children[cI]), sl = txt(row.children[cS]);
     const td = [...row.children].find(t => getComputedStyle(t).display !== "none") || row.firstElementChild;
     mouse(td, "click"); mouse(td, "dblclick");
     await waitFor(() => !lov(), 15000, "lookup to close"); await sleep(800);
@@ -2575,7 +2580,7 @@
           // saved QC with tests still empty (or saved before this was kept): ticked - Start fills the rest into the same QC
           const noEdit = (() => { try { return localStorage.getItem(QC_NOEDIT_KEY) === "1"; } catch (e) { return false; } })();
           const rest = done && (!Array.isArray(left) || left.length);
-          return (h.qc.n === 1 ? `<div style="margin-top:6px"><b>Heat ${h.heat}</b> · ${h.qc.of} size(s) · ${QC_KEYS.filter(k => v[k] !== undefined && v[k] !== "").map(k => k + " " + v[k]).join(" ")}</div>` : "") + `<label style="display:flex;gap:6px;align-items:center;margin:2px 0 2px 10px"><input type="checkbox" data-i="${i}" ${!done || (rest && !noEdit) ? "checked" : ""}>
+          return (h.qc.n === 1 ? `<div style="margin-top:6px"><b>Heat ${h.heat}</b> · ${h.qc.of} line(s) · ${QC_KEYS.filter(k => k !== "Length" && v[k] !== undefined && v[k] !== "").map(k => k + " " + v[k]).join(" ")}</div>` : "") + `<label style="display:flex;gap:6px;align-items:center;margin:2px 0 2px 10px"><input type="checkbox" data-i="${i}" ${!done || (rest && !noEdit) ? "checked" : ""}>
             <span>${h.qc.size} · ${h.qc.code}${old ? ` <span style="color:#f2c94c">(${old} was made for one size - looked up in the ERP at Start)</span>` : ""}${done ? ` <span style="color:${rest ? "#f2c94c" : "#9be7a0"}">(${done}${!rest ? " · all tests" : Array.isArray(left) ? " · still empty: " + left.join(", ") + " → added to the same QC" : " · will check for empty tests"}${rest && noEdit ? " · ERP gave no Edit rights last time - tick to try again" : ""})</span>` : ""}</span></label>`; }).join("") +
         `<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="mzfTrial"> Trial - fill but don't Save/Update (look at it, then press Back in the ERP)</label>` +
         `<div style="margin-top:8px"><button data-a="start" style="background:#d4a017;color:#10213a;border:0;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer">Start</button>
@@ -2653,7 +2658,7 @@
     keepAwake(true);
     MZF.busy = true; STOP = false; const t0 = Date.now(); let okN = 0; RUN_SKIP.clear();
     SPEED = +speedSaved(); const fast0 = SPEED < 1; COPY_OFF = false;
-    log(`Starting ${data.mode === "qc" ? `${picked.length} QC (${new Set(picked.map(h => h.heat)).size} heat(s), one for every size)` : picked.length + " heat(s)"} for ${data.date}${fast0 ? ` - ${SPEEDS[String(SPEED)]} speed` : ""}`, "h");
+    log(`Starting ${data.mode === "qc" ? `${picked.length} QC (${new Set(picked.map(h => h.heat)).size} heat(s), one for every line)` : picked.length + " heat(s)"} for ${data.date}${fast0 ? ` - ${SPEEDS[String(SPEED)]} speed` : ""}`, "h");
     const qc = data.mode === "qc", back = qc ? backToQcListing : m2m ? backToM2mListing : backToListing;
     try { await back(); if (!qc && !m2m) await prodPeriod(data.date, log); }
     catch (e) { log(`✗ ${e.message}`, "err"); log("Nothing was entered.", "err"); window.MZF_DRY = dry0; keepAwake(false); MZF.busy = false; STOP = false; return; }
@@ -2815,7 +2820,7 @@
     data = d; if (data.mode === "qc" && Array.isArray(data.heats)) data = Object.assign({}, d, { heats: qcExpand(d.heats) });
     if (data.mode === "grnmulti") log(`Received GRN Multi (pending weighbridge slips ${data.from} to ${data.to}) from Moltrix${how}.`, "h");
     else if (data.items) log(`Received ${data.items.length} item(s) for ${irqCfg(data.mode).name} from Moltrix${how}.`, "h");
-    else log(`Received ${data.heats.length} ${data.mode === "qc" ? `QC (${d.heats.length} heat(s), every size)` : data.mode === "m2m" ? "voucher(s)" : "heat(s)"} for ${data.date} from Moltrix${how}.`, "h");
+    else log(`Received ${data.heats.length} ${data.mode === "qc" ? `QC (${d.heats.length} heat(s), every billet line)` : data.mode === "m2m" ? "voucher(s)" : "heat(s)"} for ${data.date} from Moltrix${how}.`, "h");
     renderData(); return true;
   }
   window.addEventListener("message", ev => {
