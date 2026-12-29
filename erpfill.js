@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.29.3";
+  const VERSION = "2026.12.29.4";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -1425,8 +1425,10 @@
   async function qcErpCheck(date, heats, log) {
     await backToQcListing(); const [d, m, y] = date.split("-").map(Number), days = (Date.now() - new Date(y, m - 1, d)) / 864e5, period = days <= 28 ? "Last 30 Days" : "Current Year";
     log(`Looking for QC of ${date} already in the ERP (${period}) ...`, "h");
-    const fi = await waitFor(() => [...document.querySelectorAll("ion-icon[name^=funnel]")].filter(vis).filter(i => !i.closest("#mzfPanel")).pop(), 10000, "the list's Filter button"); click(fi.closest("ion-button, button") || fi);
-    await waitFor(() => { try { return field("Period Type"); } catch (e) { return null; } }, 15000, "the Filter window"); await headerLov("Period Type", "Period Type", period, period.replace(/ /g, "\\s*"));
+    const per = () => { try { return field("Period Type").inp; } catch (e) { return null; } };
+    if (!per()) { const fi = await waitFor(() => [...document.querySelectorAll("ion-icon[name^=funnel]")].filter(vis).filter(i => !i.closest("#mzfPanel")).pop(), 10000, "the list's Filter button"); click(fi.closest("ion-button, button") || fi); }
+    await waitFor(per, 15000, "the Filter window"); await sleep(1500);      // the period chosen last comes a moment later
+    if (per().value.trim() !== period) await headerLov("Period Type", "Period Type", period, period.replace(/ /g, "\\s*"));
     click(await waitFor(() => btn(/^Show$/), 8000, "Show in the Filter window")); await waitFor(() => { try { field("Period Type"); return null; } catch (e) { return true; } }, 20000, "the Filter window to close");
     await qlSettled(() => true, "the Production QC list");
     if (!qlBox("Batch Number")) { const c = qlCard(), ic = c && [...c.querySelectorAll("ion-icon[name=search-outline]")].filter(vis)[0]; if (!ic) throw new Error("the search of the Production QC list was not found"); click(ic.closest("ion-button, button") || ic); await waitFor(() => qlBox("Batch Number"), 8000, "the column search of the list"); }
