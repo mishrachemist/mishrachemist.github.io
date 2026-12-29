@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""26-Dec-2026: the days on which options of NIFTY, BANKNIFTY and FINNIFTY really expired (weekly and monthly), and the next expiries known on the last day.
+"""26-Dec-2026: the days on which options of NIFTY, BANKNIFTY, FINNIFTY and (29-Dec-2026) MIDCPNIFTY really expired (weekly and monthly), and the next expiries known on the last day.
 Source: NSE's daily F&O bhavcopy, every trading day since December 2021. Writes data/fno-index-expiries.json. The NIFTY days must be the ones already in the
 file (made on 24-Dec-2026 from the same source), else nothing is written. A trading day without a file is named, never guessed."""
 import csv, datetime as dt, io, json, sys, time, urllib.request, urllib.error, zipfile
 from concurrent.futures import ThreadPoolExecutor
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "Accept": "*/*", "Referer": "https://www.nseindia.com/"}
-MON = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(); S = ("NIFTY", "BANKNIFTY", "FINNIFTY")
+MON = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(); S = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")
 def urls(d):
     m = MON[d.month - 1]; new = f"content/fo/BhavCopy_NSE_FO_0_0_0_{d:%Y%m%d}_F_0000.csv.zip"; old = f"content/historical/DERIVATIVES/{d.year}/{m}/fo{d:%d}{m}{d.year}bhav.csv.zip"; a, b = "https://nsearchives.nseindia.com/", "https://archives.nseindia.com/"
     return [a + new, a + old, b + old] if d >= dt.date(2024, 1, 1) else [a + old, b + old]
