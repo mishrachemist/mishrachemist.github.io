@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/ https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/ https://cdn.jsdelivr.net/npm/exceljs@4.4.0/ https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1/ blob:; worker-src 'self' blob: https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1/; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://moltrix-relay.mishrachemist.workers.dev https://get.geojs.io https://cdn.jsdelivr.net/npm/@tesseract.js-data/ https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1/ https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "326ae68059"; const APP_BUILT = "2026.12.29.1225";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "8f3c37de0f"; const APP_BUILT = "2026.12.29.1253";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -1925,7 +1925,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
                   <li>While it runs keep the ERP tab in front and don't click in it (a heat takes about 3-4 minutes; Chrome slows down tabs in the background).</li>
                   <li><b>One voucher per date</b> (ERP change, 27-Nov-2026): heats sent later for the same date are <b>added to that date's voucher</b> (the ERP panel looks it up in Production Entry Listing itself - or type its number in the panel's box; NEW there makes a new voucher anyway). The first time, all ticked heats go into ONE Production Entry - every heat's billet lines (each with its heat in Batch / Ref) and one RM line of 0.001 MT. Every line is checked before Save; if anything doesn't match, the voucher is <b>not saved</b> and the reason is shown - fix it and Start again (heats already in a saved voucher are skipped).</li>
                   <li>The ERP doesn't accept a Production Entry without at least one RM line, so production goes in together with the consumption. "Add RM" then puts the <b>total RM consumption of all heats of the date</b> (item-wise) into that one voucher, and "Approve" approves it once. Then Production QC, for every size of each heat.</li>
-                  <li><b>Production QC</b>: open Production QC in the ERP (Quick Search → QC → Production QC), click <b>Moltrix ERP</b>, pick "Production QC" here and Send. One QC for every billet size of the heat (series 2G HEAT WISE ANALYSIS), the same values in each, everything from the BIS Doc Final row (C, Mn, P, S, Si, N, S+P, CE, Bend, Camber, Length, Width, Freedom From Defects, Grade if the ERP asks), QC Time = heat date 10:00 (shift A), every test Pass. Only heats whose production voucher is approved can be picked in the ERP.</li>
+                  <li><b>Production QC</b>: open Production QC in the ERP (Quick Search → QC → Production QC), click <b>Moltrix ERP</b>, pick "Production QC" here and Send. One QC for every billet size of the heat (series 2G HEAT WISE ANALYSIS), the same values in each, everything from the BIS Doc Final row (C, Mn, P, S, Si, N, S+P, CE, Bend, Camber, Length, Width, Freedom From Defects, Grade if the ERP asks), QC Time = heat date 10:00 (shift A), every test Pass. Sizes that have their QC in the ERP already (also made by hand) are found first and not made again.</li>
                 </ol>
               </details>
               </div>
@@ -3406,7 +3406,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 <script src="js/app-05.js?v=c6abcbeafa"></script>
 <script src="js/app-06.js?v=24827cd4d7"></script>
 <script src="js/app-07.js?v=1a1ec84af9"></script>
-<script src="js/app-08.js?v=09bd1c4c9e"></script>
+<script src="js/app-08.js?v=4ed30490b9"></script>
 <script src="js/app-09.js?v=1b4178322d"></script>
 <script src="js/app-10.js?v=06509b9028"></script>
 <script src="js/app-11.js?v=dfcc83bf26"></script>

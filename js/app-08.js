@@ -1261,8 +1261,8 @@ const ERP_MODE_NOTE = {
   grnmulti: "GRN - Multi Against WB Slip: every raw material weighbridge slip (item code R…) pending for a GRN (last 30 days) - Domestic Purchase, Godown BC SHED, Cost RAW MATERIAL, Accepted Qty = Reached Qty. No entry sheet needed.",
   full: "ONE production voucher per date: the heats' billet lines (+ one RM line of 0.001 MT in a new voucher) - later heats of the date go into the same voucher; the consumption later with Add RM.",
   cons: "The TOTAL RM consumption of all heats of the date into the date's voucher (only what is missing is added).",
-  qc: "One QC for every billet size of the heat, the same values in each: BIS Doc Final row - only after the voucher is approved. The tests the ERP has get entered and saved; run it again later and the tests still empty are added to the same QC (needs Edit rights on Production QC in the ERP).",
-  approve: "Approves the date's production voucher (✓ → Approve) - needed before Production QC.",
+  qc: "One QC for every billet size of the heat, the same values in each: BIS Doc Final row. A size that has its QC in the ERP already is left out. The tests the ERP has get entered and saved; run it again later and the tests still empty are added to the same QC (needs Edit rights on Production QC in the ERP).",
+  approve: "Approves the date's production voucher (✓ → Approve).",
   m2m: "Hot charging (R) billets, series BL - one voucher per heat and length.",
   verify: "Reads the date's production vouchers and compares every billet line with the logsheet (item, Batch / Ref, pcs, C/F, MT, UOM, godown). Nothing changes until you press ✔ Correct: wrong lines are filled again, missing lines added, extra lines removed. Approved vouchers are only checked."
 };
