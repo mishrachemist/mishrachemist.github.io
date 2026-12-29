@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.29.8";
+  const VERSION = "2026.12.29.9";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -1553,6 +1553,10 @@
     if (/grade/.test(t)) return "Grade";
     return null;
   }
+  // tests of the 4 / 6 Mtr list that the BIS Doc has no column for; the ERP does not save a test without a status and offers only Pass / Fail / Accepted With Deviation.
+  // 29-Dec-2026 (user): macro = Pass; tolerances as per IS 14650 / IS 10748; sulphur print and colour code are not applicable - said so in Result Remark. Any other test is left empty
+  const QC_FIXED = [[/macro/i, ""], [/toler/i, "As per IS 14650 / IS 10748"], [/print/i, "N/A"], [/colou?r/i, "N/A"]];
+  const qcFixedOf = tr => testOf(tr) ? null : QC_FIXED.find(([re]) => re.test(inpOf(tr, "TEST_CODE").value + " " + ((inpOf(tr, "TEST_NAME") || {}).value || ""))) || null;
   function qcRowsNow() {
     const t = [...document.querySelectorAll("table")].filter(vis).filter(t => /Test Code/.test(txt(t.querySelector("thead") || t))).pop();
     return t ? [...t.querySelectorAll("tbody tr")].filter(tr => { const c = inpOf(tr, "TEST_CODE"); return c && c.value.trim(); }) : [];
@@ -1590,7 +1594,7 @@
   async function qcFill(h, log, onlyEmpty) {
     // what the ERP's test list has gets entered; parameters it doesn't have (yet) are only reported
     const rows = qcRowsNow(), inErp = rows.map(testOf);
-    const unknown = rows.filter(r => !testOf(r)).map(r => inpOf(r, "TEST_CODE").value.trim() + " " + ((inpOf(r, "TEST_NAME") || {}).value || ""));
+    const unknown = rows.filter(r => !testOf(r) && !qcFixedOf(r)).map(r => inpOf(r, "TEST_CODE").value.trim() + " " + ((inpOf(r, "TEST_NAME") || {}).value || ""));
     if (unknown.length) log(`   ERP test(s) that are not in the BIS Doc, left empty: ${unknown.join(", ")}`, "h");
     const notInErp = QC_NEED.filter(k => !inErp.includes(k));
     if (notInErp.length) log(`   not in the ERP's test list for ${h.qc.code} (not entered): ${notInErp.join(", ")}`, "err");
@@ -1598,6 +1602,11 @@
     const hasVal = tr => String(inpOf(tr, "TEST_RESULT").value || "").trim() !== "" || remVal(tr) !== "";
     const had = new Set(onlyEmpty ? rows.filter(tr => testOf(tr) && hasVal(tr)).map(testOf) : []);
     if (had.size) log(`   already in this QC (left as they are): ${[...had].join(", ")}`);
+    const statOf = tr => (tr.querySelector("ion-select") || {}).value;
+    const setPass = async (tr, k) => { const sel = tr.querySelector("ion-select");
+      if (sel && sel.value !== "P") { sel.value = "P"; sel.dispatchEvent(new CustomEvent("ionChange", { detail: { value: "P" }, bubbles: true })); await sleep(300); }
+      if (!sel || sel.value !== "P") throw new Error(`${k}: Test Status did not take Pass`); };
+    const nameOf = tr => ((inpOf(tr, "TEST_NAME") || {}).value || inpOf(tr, "TEST_CODE").value).trim();
     const done = new Set(), noVal = [], rounded = [], keptVal = new Map(), inRem = new Set();
     for (const tr of rows) {
       const k = testOf(tr); if (!k || had.has(k)) continue;
@@ -1620,11 +1629,17 @@
           rounded.push(`${k} ${want} → ${kept}`); keptVal.set(k, kept);
         } else throw new Error(`${k}: typed "${want}" but the ERP keeps "${inp.value}"`);
       }
-      const sel = tr.querySelector("ion-select");
-      if (sel && sel.value !== "P") { sel.value = "P"; sel.dispatchEvent(new CustomEvent("ionChange", { detail: { value: "P" }, bubbles: true })); await sleep(300); }
-      if (!sel || sel.value !== "P") throw new Error(`${k}: Test Status did not take Pass`);
+      await setPass(tr, k);
       done.add(k);
     }
+    const fixed = [];
+    for (const tr of rows) {
+      const f = qcFixedOf(tr); if (!f || (onlyEmpty && (statOf(tr) || hasVal(tr)))) continue;
+      const nm = nameOf(tr);
+      if (f[1]) { const rm = remOf(tr); if (!rm) throw new Error(`${nm}: no Result Remark box for "${f[1]}"`); await editCell(rm, f[1]); if (!sameVal(rm.value, f[1])) throw new Error(`${nm}: typed "${f[1]}" in Result Remark but the ERP keeps "${rm.value}"`); }
+      await setPass(tr, nm); fixed.push([inpOf(tr, "TEST_CODE").value, nm, f[1]]);
+    }
+    if (fixed.length) log(`   not in the BIS Doc: ${fixed.map(f => f[1] + (f[2] ? ` "${f[2]}"` : "") + " Pass").join(", ")}`, "h");
     if (inRem.size) log(`   Test Result takes numbers only - entered in Result Remark: ${[...inRem].map(k => `${k} ${h.qc.vals[k]}`).join(", ")}`, "h");
     if (noVal.length) log(`   no value in the BIS Doc for ${noVal.join(", ")} - left empty`, "err");
     if (rounded.length) log(`   the ERP keeps fewer decimals - saved as: ${rounded.join(", ")} (BIS Doc value → ERP)`, "err");
@@ -1637,6 +1652,7 @@
     const nowVal = tr => inRem.has(testOf(tr)) ? remVal(tr) : inpOf(tr, "TEST_RESULT").value;
     const got = filled.map(tr => `${testOf(tr)} ${nowVal(tr)} ${(tr.querySelector("ion-select") || {}).value}`);
     const bad = filled.filter(tr => { const k = testOf(tr); return !sameVal(nowVal(tr), keptVal.has(k) ? keptVal.get(k) : h.qc.vals[k]) || (tr.querySelector("ion-select") || {}).value !== "P"; });
+    fixed.forEach(([c, nm, t]) => { const tr = qcRowsNow().find(x => inpOf(x, "TEST_CODE").value === c); if (!tr || statOf(tr) !== "P" || remVal(tr) !== t) { bad.push(tr); got.push(`${nm} ${tr ? remVal(tr) + " " + statOf(tr) : "line gone"}`); } });
     if (bad.length || field("Batch No.").inp.value.trim() !== h.qc.batch) throw new Error("check before saving failed - " + got.join("; "));
     log(`   ${got.map(g => g.replace(/ P$/, "")).join(", ")} · Pass ✓`, "ok");
     return { done: done.size, inErp, left };
