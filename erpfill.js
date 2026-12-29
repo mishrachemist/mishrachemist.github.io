@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.29.9";
+  const VERSION = "2026.12.29.10";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -1554,8 +1554,8 @@
     return null;
   }
   // tests of the 4 / 6 Mtr list that the BIS Doc has no column for; the ERP does not save a test without a status and offers only Pass / Fail / Accepted With Deviation.
-  // 29-Dec-2026 (user): macro = Pass; tolerances as per IS 14650 / IS 10748; sulphur print and colour code are not applicable - said so in Result Remark. Any other test is left empty
-  const QC_FIXED = [[/macro/i, ""], [/toler/i, "As per IS 14650 / IS 10748"], [/print/i, "N/A"], [/colou?r/i, "N/A"]];
+  // 29-Dec-2026 (user): macro = Pass; tolerances (IS 14650 / IS 10748) = Satisfactory; sulphur print and colour code are not applicable - said so in Result Remark. Any other test is left empty
+  const QC_FIXED = [[/macro/i, ""], [/toler/i, "Satisfactory"], [/print/i, "N/A"], [/colou?r/i, "N/A"]];
   const qcFixedOf = tr => testOf(tr) ? null : QC_FIXED.find(([re]) => re.test(inpOf(tr, "TEST_CODE").value + " " + ((inpOf(tr, "TEST_NAME") || {}).value || ""))) || null;
   function qcRowsNow() {
     const t = [...document.querySelectorAll("table")].filter(vis).filter(t => /Test Code/.test(txt(t.querySelector("thead") || t))).pop();
