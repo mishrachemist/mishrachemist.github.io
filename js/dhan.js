@@ -79,6 +79,7 @@
   const NEED = 12, DAYS = 2, all = () => get(CMP, {}), of = k => all()[k] || { L: [], d: [], k: [], iv: [], n: 0 };
   function note(k, good, x) { const A = all(), o = A[k] || { L: [], d: [], k: [], iv: [], n: 0 }, d = today(); o.L = o.L.concat(good ? 1 : 0).slice(-20); if (good && !o.d.includes(d)) o.d = o.d.concat(d).slice(-10); o.n++; o.at = Date.now(); o.why = good ? "" : x && x.why || ""; if (x && x.k > 0) o.k = o.k.concat(x.k).slice(-20); if (x && x.iv != null) o.iv = o.iv.concat(x.iv).slice(-20); A[k] = o; put(CMP, A); }
   const fits = k => { const o = of(k), L = o.L.slice(-10); return o.L.length >= NEED && o.d.length >= DAYS && L.reduce((a, b) => a + b, 0) >= 9; }, scale = k => { if (k !== "cn") return 1; /* shares have different lots; for them only the proportions count */ const v = med(of(k).k); return v > 0 ? (Math.abs(v - 1) < 0.1 ? 1 : v) : 1; };
+  const HEDGE = 6000, good = k => { const L = of(k).L; return L.length >= NEED && L.slice(-10).reduce((a, b) => a + b, 0) >= 9; };
   const time = k => isOpen() && Date.now() - (of(k).at || 0) > (fits(k) ? 30 : 4) * 60000;
   // the 5 strikes on each side of the money: last price within 2 % (or 1 rupee), best bid and ask within 3 % (or 1 rupee), IV within 1.5 points in the middle. The two answers are 1 - 3 seconds apart
   function likeChain(N, D) {
@@ -99,8 +100,13 @@
     const u = new URL(path, "https://x"), q = x => u.searchParams.get(x) || "";
     if (/\/option-chain-v3$/.test(u.pathname)) { const s = q("symbol"), e = q("expiry"), i = q("type") === "Indices"; if (!isoOf(e)) return nse(path); return first(i ? "cn" : "cs", () => chain(s, e, isoOf(e)), () => nse(path), likeChain); }
     if (/\/equity-stockIndex$/.test(u.pathname) && q("index") === "SECURITIES IN F&O") {
-      const L = get(LST, null), mine = L && L.d === today() ? L.l : null, keep = j => { const R = (j && j.data || []).filter(x => x && x.symbol && !/\s/.test(x.symbol) && x.priority !== 1); if (R.length > 20) put(LST, { d: today(), l: R.map(x => ({ symbol: x.symbol, meta: x.meta && x.meta.industry ? { industry: x.meta.industry } : undefined })) }); return j; }, rows = j => (j && j.data || []).filter(x => x && x.symbol && !/\s/.test(x.symbol) && x.priority !== 1);
-      if (!mine) return keep(await nse(path)); return first("q", async () => ({ src: "Dhan", data: (await prices(mine)).rows }), async () => keep(await nse(path)), (n, d) => likePrices(rows(n), d.data));
+      const L = get(LST, null), age = L ? (Date.parse(today()) - Date.parse(L.d)) / 864e5 : 99, mine = L && age >= 0 && age <= 7 && (L.l || []).length > 20 ? L.l : null, keep = j => { const R = (j && j.data || []).filter(x => x && x.symbol && !/\s/.test(x.symbol) && x.priority !== 1); if (R.length > 20) put(LST, { d: today(), l: R.map(x => ({ symbol: x.symbol, meta: x.meta && x.meta.industry ? { industry: x.meta.industry } : undefined })) }); return j; }, rows = j => (j && j.data || []).filter(x => x && x.symbol && !/\s/.test(x.symbol) && x.priority !== 1);
+      // 29-Dec-2026 (user: "takes very long to load"): the first list of a day waited for NSE's own website to open in the phone (up to 25 s a try, several tries). Who is in F&O changes rarely:
+      // the saved list (7 days at most) is used at once and read new from NSE behind it. While Dhan is still being compared, NSE has 6 s; then Dhan's prices, if its last 10 readings were good
+      const old = async () => keep(await nse(path)), dh = async () => ({ src: "Dhan", data: (await prices(mine)).rows }), like = (n, d) => likePrices(rows(n), d.data); if (!mine || !ready()) return old();
+      if (fits("q")) { const r = await first("q", dh, old, like); if (age > 0 && r && r.src === "Dhan" && !busy.q) old().catch(() => {}); return r; }
+      if (!good("q")) return first("q", dh, old, like); let n = null, ne = null; const N = first("q", dh, old, like).then(x => { n = x; }, e => { ne = e || 1; }); await Promise.race([N, W.wait(HEDGE)]); if (n) return n;
+      try { return await dh(); } catch (e) { await N; if (n) return n; throw ne; }
     }
     if (/\/allIndices$/.test(u.pathname)) { const v = j => num(((j && j.data || []).find(x => /INDIA VIX/i.test(x.index || x.indexSymbol || "")) || {}).last); return first("v", async () => { const j = await ask("quote", { IDX_I: [VIX] }, "q"), p = num(j && j.data && j.data.IDX_I && j.data.IDX_I[VIX] && j.data.IDX_I[VIX].last_price); if (!(p > 0)) throw new Error("empty"); return { src: "Dhan", data: [{ index: "INDIA VIX", last: p }] }; }, () => nse(path), (n, d) => ({ why: v(n) > 0 && Math.abs(v(d) / v(n) - 1) <= 0.01 ? "" : "off", skip: v(n) > 0 ? 0 : 1 })); }
     return nse(path);

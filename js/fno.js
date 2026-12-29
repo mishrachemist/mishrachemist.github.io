@@ -1541,11 +1541,12 @@
     if (S.busy || !native()) { renderScr(S); return; }
     const C = SCRS[S.w];
     clearTimeout(S.timer);
-    S.busy = true; S.err = ""; S.done = 0; S.total = 0; renderScr(S);
+    S.busy = true; S.err = ""; S.done = 0; S.total = 0; S.wait = ""; S.t0 = Date.now(); renderScr(S); const tk = S.bg ? 0 : setInterval(() => renderScrProgress(S), 1000);
     try { localStorage.setItem(S.w + "ScanAt", String(Date.now())); } catch (e) {}
     try {
-      const m = MK[C.mk]; await nxRun(S, m);
-      const all = await universe(S); S.universe = all.length;
+      // 29-Dec-2026: the list is asked for while Nifty's candles are read (it needs seconds of its own); what is waited for is written
+      const m = MK[C.mk], U = universe(S); U.catch(() => {}); S.wait = "Reading Nifty's candles"; renderScrProgress(S); await nxRun(S, m); S.wait = ""; renderScrProgress(S);
+      const all = await U; S.universe = all.length;
       const cands = prefilter(all, C.per); S.total = cands.length; renderScr(S);
            // first: one option chain only, the shares take minutes
       const out = []; let i = 0;
@@ -1595,7 +1596,7 @@
         S.evalP = logRefreshOptions().catch(() => {});
       }
     } catch (e) { S.err = e.message || String(e); mzErrAdd(C.name + " Screener", S.err); }
-    finally { S.busy = false; renderScr(S); scheduleScr(S); if (!S.bg) widgetPush(); if (!S.bg) { if (S.evalP) S.evalP.then(relayQueue); else relayQueue(); } }
+    finally { clearInterval(tk); S.busy = false; renderScr(S); scheduleScr(S); if (!S.bg) widgetPush(); if (!S.bg) { if (S.evalP) S.evalP.then(relayQueue); else relayQueue(); } }
   }
   // background scan (Android app: ScrAlarm + ScrService open scr-bg.html every 15 min, 09:30-14:45 on weekdays)
   const T_ = s => (typeof uiT === "function" ? uiT(s) : s);
@@ -1639,11 +1640,14 @@
       if (document.visibilityState === "visible") scan(S); else scheduleScr(S);
     }, SCR_CFG.RESCAN_MIN * 60000);
   }
-  const scrOpen = S => { if (Date.now() - S.at > SCR_CFG.RESCAN_MIN * 60000) scan(S); else { renderScr(S); scheduleScr(S); } };
+  // 29-Dec-2026: the last scan of this phone (also the background one) is shown at once; a new scan runs only while the market is open (before and after it the button is there)
+  function scrLast(S) { if (relayMode() || S.busy) return; let P = null; try { P = (JSON.parse(localStorage.getItem(RELAY_KEY) || "{}") || {}).fno; } catch (e) {} if (P && P.at > S.at && P.at <= Date.now() && Array.isArray(P.list)) Object.assign(S, { nx: null, nifty: null, idx: [], err: "" }, P, { busy: false }); }
+  const scrOpen = S => { scrLast(S); if (S.at && !mOpen(MK[SCRS[S.w].mk]) && !relayMode()) { renderScr(S); clearTimeout(S.timer); S.timer = setTimeout(() => { if (scrVisible(S)) scrOpen(S); }, 60000); return; } if (Date.now() - S.at > SCR_CFG.RESCAN_MIN * 60000) scan(S); else { renderScr(S); scheduleScr(S); } };
+  const scrOld = S => S.at && istDate(new Date(S.at)) !== istDate() ? istDate(new Date(S.at)).split("-").reverse().join("-") : "";
   const q1 = (S, k) => S.view && S.view.querySelector(`[data-k="${k}"]`);
   function renderScrProgress(S) {
     const p = q1(S, "prog"); if (p) p.style.width = (S.total ? S.done / S.total * 100 : 5) + "%";
-    const t = q1(S, "stat"); if (t && S.busy) t.textContent = S.total ? `Scanning ${S.done} / ${S.total}…` : `Loading the ${S.loading || SCRS[S.w].index} list…`;
+    const t = q1(S, "stat"); if (t && S.busy) t.textContent = S.total ? `Scanning ${S.done} / ${S.total}…` : `${S.wait || "Loading the F&O share list"}… ${Math.max(0, Math.round((Date.now() - (S.t0 || Date.now())) / 1000))} s`;
   }
   const SHORT = { vwap: "VWAP", ema: "EMA", st: "ST", rsi: "RSI", macd: "MACD", orb: "ORB", piv: "PIV", rvol: "VOL", d20: "D20", nifty: "NIFTY" };
   function renderScr(S) {
@@ -1663,7 +1667,7 @@
     const calls = S.list.filter(x => x.a && x.a.go).sort((x, y) => ((y.isThree ? 2 : y.isPick ? 1 : 0) - (x.isThree ? 2 : x.isPick ? 1 : 0))), watch = S.list.filter(x => x.a && x.a.signal === "WATCH");   // ⭐⭐⭐ first
     const nUp = calls.filter(x => x.q.side === 1 && x.a.go === "now").length, nDn = calls.filter(x => x.q.side === -1 && x.a.go === "now").length;
     const mk = MK[SCRS[S.w].mk];
-    if (!S.busy) q1(S, "stat").textContent = S.err ? "⚠️ " + S.err : S.at ? `${istHM(new Date(S.at))} · ${S.universe} F&O · ${S.total} checked · ${nUp} BUY CE · ${nDn} BUY PE · ${mk.biasName} ${S.nifty ? S.nifty.txt : NF}${mOpen(mk) ? "" : " · market closed"}` : "";
+    if (!S.busy) q1(S, "stat").textContent = S.err ? "⚠️ " + S.err : S.at ? `${scrOld(S) ? scrOld(S) + " " : ""}${istHM(new Date(S.at))} · ${S.universe} F&O · ${S.total} checked · ${nUp} BUY CE · ${nDn} BUY PE · ${mk.biasName} ${S.nifty ? S.nifty.txt : NF}${mOpen(mk) ? "" : " · market closed"}` : "";
     const card = r => {
       const a = r.a, q = r.q, o = r.opt, dn = q.side === -1;
       const chips = a.chk.map(x => `<span class="sChip ${x.ok === true ? "y" : x.ok === false ? "n" : "u"}" title="${esc(x.name + ": " + x.txt)}">${SHORT[x.k]}</span>`).join("");
@@ -1700,8 +1704,10 @@
     const idxHtml = (S.nx ? nxCard(S.nx) : "") + (S.idx && S.idx.length ? `<div class="sHead">INDICES · option chain (not sent)</div>` + S.idx.map(idxCard).join("") : "") + (S.nx || S.idx && S.idx.length ? `<div class="sHead">SHARES</div>` : "");
     const L = q1(S, "list");
     if (!S.at) { L.innerHTML = S.busy ? "" : `<div class="fnoMsg">${native() ? "🔎 Scan now" : relay.busy ? "…" : "📱 No scan from the phone yet"}</div>`; return; }
-    L.innerHTML = idxHtml + (calls.length ? calls.map(card).join("") : `<div class="fnoMsg">No F&O call right now</div>`) +
-      (watch.length ? `<div class="sHead">WATCH (${watch.length})</div>` + watch.map(card).join("") : "");
+// Nifty's card is made first in a scan: a fresh one stands above the older list, not in it
+    const od = relayMode() ? "" : scrOld(S), nf = !relayMode() && S.nx && S.nx.at > S.at && istDate(new Date(S.nx.at)) === istDate(), head = relayMode() ? "" : od ? `<div class="sHead" data-old="1">LAST SCAN ${od} ${istHM(new Date(S.at))} · NOT TODAY'S CALLS</div>` : S.busy ? `<div class="sHead">LAST SCAN ${istHM(new Date(S.at))}</div>` : "";
+    L.innerHTML = (nf ? nxCard(S.nx) : "") + head + `<div${od ? ' style="opacity:.55"' : ""}>` + (nf ? "" : idxHtml) + (calls.length ? calls.map(card).join("") : `<div class="fnoMsg">${od ? "No F&O call in that scan" : "No F&O call right now"}</div>`) +
+      (watch.length ? `<div class="sHead">WATCH (${watch.length})</div>` + watch.map(card).join("") : "") + "</div>";
   }
   function scrRules() {
     const c = SCR_CFG, C = SCRS.fno;
