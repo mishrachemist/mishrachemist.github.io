@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.29.1";
+  const VERSION = "2026.12.29.2";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -1407,19 +1407,43 @@
     const L = (h.lines || []).filter(l => l.code), codes = [...new Set(L.length ? L.map(l => l.code) : h.qc.codes && h.qc.codes.length ? h.qc.codes : [h.qc.code])];
     return codes.map((c, i) => { const l = L.find(x => x.code === c) || {}; return Object.assign({}, h, { qc: Object.assign({}, h.qc, { code: c, codes: [c], all: codes, n: i + 1, of: codes.length, size: [l.size, l.len ? l.len + " Mtr" : ""].filter(Boolean).join(" ") || c }) }); });
   }));
-  const QC_FOUND = new Set();      // sizes whose earlier QC was found in this run
   const qcKey = (date, h) => `${date}|${h.heat}|${h.qc.code}`;
   // a QC saved before 29-Dec-2026 is kept without its size; "" when there is none or when its size is known by now
   function qcOldVr(date, h) { const s = store(QC_DONE_KEY), b = `${date}|${h.heat}`, v = s[b]; return v && !Object.keys(s).some(k => k.startsWith(b + "|") && s[k] === v) ? v : ""; }
-  const listRow = vr => [...document.querySelectorAll("tr")].filter(vis).find(r => new RegExp("\\b" + vr + "\\b").test(txt(r)));
-  // which size is it? its line in the ERP's Production QC list names the item. Not to be seen there = nothing is entered (no second QC on the same size)
-  async function qcOldSize(date, h, vr, log) {
-    await backToQcListing();
-    if (!listRow(vr)) { const s = [...document.querySelectorAll("input")].filter(vis).find(i => /Search Here/i.test(i.placeholder || "")); if (s) { await typeInto(s, vr); keyEv(s, "Enter"); await sleep(2500); } }
-    const r = await waitFor(() => listRow(vr), 15000, "QC " + vr + " in the list").catch(() => null), t = r ? txt(r) : "", hit = h.qc.all.filter(c => new RegExp("(^|[^A-Za-z0-9])" + c.replace(/[^A-Za-z0-9]/g, "\\$&") + "($|[^A-Za-z0-9])").test(t));
-    if (hit.length !== 1) throw Object.assign(new Error(`QC ${vr} of heat ${h.heat} was made earlier for one size, and the ERP's list does not show for which - ${h.qc.size} (${h.qc.code}) not entered, so that no size gets two. Look at the item in ${vr} and make the other sizes by hand [list: ${t.slice(0, 160) || "not found"}]`), { noStock: true });
-    QC_FOUND.add(`${date}|${h.heat}|${hit[0]}`); remember(`${date}|${h.heat}|${hit[0]}`, vr, QC_DONE_KEY); const left = store(QC_LEFT_KEY)[`${date}|${h.heat}`]; if (Array.isArray(left)) remember(`${date}|${h.heat}|${hit[0]}`, left, QC_LEFT_KEY);
-    log(`   QC ${vr} made earlier is for ${hit[0]}`, "h");
+  // ---- which sizes have a QC in the ERP already (made here, on the phone or by hand)? Read before anything is entered. The list opens with the
+  // current week only and names the batch, not the item: so the period is widened, the batch column searched for the date's heats, and every QC found
+  // is opened once in View for its item. Nothing is changed there.
+  const qlTable = () => [...document.querySelectorAll("table")].filter(vis).find(t => { const x = txt(t.querySelector("thead")); return /Voucher Number/.test(x) && /Batch Number/.test(x); });
+  const qlCol = n => { const t = qlTable(), r = t && [...t.querySelectorAll("thead tr")].filter(r => [...r.children].some(c => txt(c))).pop(); return r ? [...r.children].findIndex(c => txt(c) === n) : -1; };
+  const qlBox = n => { const t = qlTable(), r = t && [...t.querySelectorAll("thead tr")].find(r => r.querySelector("input")), c = r && r.children[qlCol(n)]; return c ? c.querySelector("input") : null; };
+  const qlRows = () => { const t = qlTable(); if (!t) return null; const v = qlCol("Voucher Number"), b = qlCol("Batch Number"); return [...t.querySelectorAll("tbody tr")].filter(r => r.children.length > b && txt(r.children[v])).map(r => ({ tr: r, vr: txt(r.children[v]), batch: txt(r.children[b]) })); };
+  const qlCard = (n = 7) => { let c = qlTable(); for (let i = 0; i < n && c && !(c.querySelector("ion-icon[name=eye-outline], ion-icon[name=construct-outline]")); i++) c = c.parentElement; return c; };
+  async function qlSettled(ok, what) {      // the list has loaded: rows that fit, or "No data found"; the same twice in a row
+    let last = null; await sleep(1500);
+    return waitFor(() => { const R = qlRows(); if (!R) { last = null; return null; } const none = !R.length && /No data found/i.test((qlCard() || document.body).innerText || ""), k = none ? "none" : R.length && R.every(ok) ? R.map(x => x.vr).join() : null, same = k !== null && k === last; last = k; return same ? { R } : null; }, 45000, what);
+  }
+  async function qcErpCheck(date, heats, log) {
+    await backToQcListing(); const [d, m, y] = date.split("-").map(Number), days = (Date.now() - new Date(y, m - 1, d)) / 864e5, period = days <= 28 ? "Last 30 Days" : "Current Year";
+    log(`Looking for QC of ${date} already in the ERP (${period}) ...`, "h");
+    const fi = await waitFor(() => [...document.querySelectorAll("ion-icon[name^=funnel]")].filter(vis).filter(i => !i.closest("#mzfPanel")).pop(), 10000, "the list's Filter button"); click(fi.closest("ion-button, button") || fi);
+    await waitFor(() => { try { return field("Period Type"); } catch (e) { return null; } }, 15000, "the Filter window"); await headerLov("Period Type", "Period Type", period, period.replace(/ /g, "\\s*"));
+    click(await waitFor(() => btn(/^Show$/), 8000, "Show in the Filter window")); await waitFor(() => { try { field("Period Type"); return null; } catch (e) { return true; } }, 20000, "the Filter window to close");
+    await qlSettled(() => true, "the Production QC list");
+    if (!qlBox("Batch Number")) { const c = qlCard(), ic = c && [...c.querySelectorAll("ion-icon[name=search-outline]")].filter(vis)[0]; if (!ic) throw new Error("the search of the Production QC list was not found"); click(ic.closest("ion-button, button") || ic); await waitFor(() => qlBox("Batch Number"), 8000, "the column search of the list"); }
+    const batches = new Set(heats.map(h => h.qc.batch)), pre = [...new Set([...batches].map(b => (/^(.*\/)[^\/]+$/.exec(b) || [])[1] || b))], found = [];
+    const ask = async p => { const bx = qlBox("Batch Number"); bx.focus(); setIn.call(bx, `%${p}%`); ["input", "change"].forEach(t => bx.dispatchEvent(new Event(t, { bubbles: true }))); keyEv(bx, "Enter"); const { R } = await qlSettled(x => x.batch.includes(p), `the QC list of batch ${p}`);
+      const pg = [...(qlCard() || document).querySelectorAll("select")].filter(vis).pop(); return { R, more: R.length > 0 && !!pg && pg.options.length > 1 }; };
+    for (const p of pre) { let r = await ask(p); if (r.more) { for (const b of batches) if (b.startsWith(p)) { r = await ask(b); if (r.more) throw new Error(`more QC of ${b} than one page of the list shows`); found.push(...r.R.map(x => ({ vr: x.vr, batch: x.batch }))); } } else found.push(...r.R.map(x => ({ vr: x.vr, batch: x.batch }))); }
+    const seen = new Set(), F = found.filter(x => batches.has(x.batch) && !seen.has(x.vr) && seen.add(x.vr)), out = []; let n = 0;
+    for (const x of F) {
+      const h = heats.find(q => q.qc.batch === x.batch), st = store(QC_DONE_KEY), kn = h.qc.all.find(c => st[`${date}|${h.heat}|${c}`] === x.vr); if (kn) { out.push(`${x.batch} ${kn} ${x.vr}`); continue; }
+      let row = (qlRows() || []).find(r => r.vr === x.vr); if (!row) { await ask(x.batch); row = (qlRows() || []).find(r => r.vr === x.vr); } if (!row) throw new Error(`QC ${x.vr} is no longer in the list`);
+      click(row.tr.children[1]); await sleep(600); const eye = [...(qlCard() || document).querySelectorAll("ion-icon[name=eye-outline]")].filter(vis).pop(); if (!eye) throw new Error("the View button of the list was not found"); click(eye.closest("ion-button, button") || eye);
+      const code = await waitFor(() => { const v = [...document.querySelectorAll("#VRNO, #ITEM_CODE")].filter(vis), g = id => v.filter(e => e.id === id).map(e => (e.value || (e.querySelector("input") || {}).value || "").trim()).pop(); return g("VRNO") === x.vr && g("ITEM_CODE") || null; }, 25000, `QC ${x.vr} to open in View`);
+      n++; remember(`${date}|${h.heat}|${code}`, x.vr, QC_DONE_KEY); const left = store(QC_LEFT_KEY)[`${date}|${h.heat}`]; if (!Array.isArray(store(QC_LEFT_KEY)[`${date}|${h.heat}|${code}`])) remember(`${date}|${h.heat}|${code}`, Array.isArray(left) && store(QC_DONE_KEY)[`${date}|${h.heat}`] === x.vr ? left : [], QC_LEFT_KEY);
+      out.push(`${x.batch} ${code} ${x.vr}`); await backToQcListing(); await qlSettled(() => true, "the Production QC list");
+    }
+    log(out.length ? `   in the ERP already, not made again: ${out.join("; ")}` : "   none yet", "h"); return n;
   }
   // the heat counts as done in the ERP only when all its sizes are: { vr: "…, …" } or null
   function qcHeatDone(date, h) { const s = store(QC_DONE_KEY), v = h.qc.all.map(c => s[`${date}|${h.heat}|${c}`]); return v.every(Boolean) ? [...new Set(v)].join(", ") : null; }
@@ -1488,7 +1512,7 @@
   const QC_NEED = ["C", "Mn", "P", "S", "Si", "N", "S+P", "CE", "Bend", "Camber", "Length", "Width", "Defects"];   // Grade only if the ERP asks
   function qcKeyOf(raw) {
     const t = String(raw || "").toLowerCase().replace(/[%()\s._-]+/g, " ").trim();
-    if (!t) return null;
+    if (!t || /print/.test(t)) return null;      // SULPHUR PRINT TEST is not the sulphur %
     if (/s ?\+ ?p|sulph?f?ur ?\+ ?phos|s and p/.test(t)) return "S+P";
     if (/carbon equiv|^ce$|^c ?e$|^c\.?e\.?$/.test(t)) return "CE";
     if (/^c$|carbon/.test(t)) return "C";
@@ -1543,7 +1567,7 @@
     // what the ERP's test list has gets entered; parameters it doesn't have (yet) are only reported
     const rows = qcRowsNow(), inErp = rows.map(testOf);
     const unknown = rows.filter(r => !testOf(r)).map(r => inpOf(r, "TEST_CODE").value.trim() + " " + ((inpOf(r, "TEST_NAME") || {}).value || ""));
-    if (unknown.length) log(`   ERP test(s) Moltrix can't match to a BIS Doc column, left empty: ${unknown.join(", ")}`, "err");
+    if (unknown.length) log(`   ERP test(s) that are not in the BIS Doc, left empty: ${unknown.join(", ")}`, "h");
     const notInErp = QC_NEED.filter(k => !inErp.includes(k));
     if (notInErp.length) log(`   not in the ERP's test list for ${h.qc.code} (not entered): ${notInErp.join(", ")}`, "err");
     const hasVal = tr => String(inpOf(tr, "TEST_RESULT").value || "").trim() !== "";
@@ -2533,7 +2557,7 @@
           const noEdit = (() => { try { return localStorage.getItem(QC_NOEDIT_KEY) === "1"; } catch (e) { return false; } })();
           const rest = done && (!Array.isArray(left) || left.length);
           return (h.qc.n === 1 ? `<div style="margin-top:6px"><b>Heat ${h.heat}</b> · ${h.qc.of} size(s) · ${QC_KEYS.filter(k => v[k] !== undefined && v[k] !== "").map(k => k + " " + v[k]).join(" ")}</div>` : "") + `<label style="display:flex;gap:6px;align-items:center;margin:2px 0 2px 10px"><input type="checkbox" data-i="${i}" ${!done || (rest && !noEdit) ? "checked" : ""}>
-            <span>${h.qc.size} · ${h.qc.code}${old ? ` <span style="color:#f2c94c">(${old} was made for one size - the ERP's list is asked which)</span>` : ""}${done ? ` <span style="color:${rest ? "#f2c94c" : "#9be7a0"}">(${done}${!rest ? " · all tests" : Array.isArray(left) ? " · still empty: " + left.join(", ") + " → added to the same QC" : " · will check for empty tests"}${rest && noEdit ? " · ERP gave no Edit rights last time - tick to try again" : ""})</span>` : ""}</span></label>`; }).join("") +
+            <span>${h.qc.size} · ${h.qc.code}${old ? ` <span style="color:#f2c94c">(${old} was made for one size - looked up in the ERP at Start)</span>` : ""}${done ? ` <span style="color:${rest ? "#f2c94c" : "#9be7a0"}">(${done}${!rest ? " · all tests" : Array.isArray(left) ? " · still empty: " + left.join(", ") + " → added to the same QC" : " · will check for empty tests"}${rest && noEdit ? " · ERP gave no Edit rights last time - tick to try again" : ""})</span>` : ""}</span></label>`; }).join("") +
         `<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="mzfTrial"> Trial - fill but don't Save/Update (look at it, then press Back in the ERP)</label>` +
         `<div style="margin-top:8px"><button data-a="start" style="background:#d4a017;color:#10213a;border:0;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer">Start</button>
          <span style="color:#8ea3c4;font-size:11px"> Start on the Production QC screen. Keep this tab in front.</span></div>`;
@@ -2605,7 +2629,8 @@
     const m2m = data.mode === "m2m", trialBox = panel().querySelector("#mzfTrial"), trial = (m2m || data.mode === "qc") && !!(trialBox && trialBox.checked), dry0 = window.MZF_DRY;
     let picked = [...panel().querySelectorAll("#mzfBody input[type=checkbox][data-i]")].filter(c => c.checked).map(c => data.heats[+c.dataset.i]);
     if (!picked.length) { log("No heat selected.", "err"); return; }
-    if (trial) { picked = picked.slice(0, 1); window.MZF_DRY = true; log("Trial: only the first ticked line is filled and left open, not saved.", "h"); }
+    const qcMode = data.mode === "qc";      // QC: the first one that is still to do is known only after the look into the ERP
+    if (trial) { if (!qcMode) picked = picked.slice(0, 1); window.MZF_DRY = true; log("Trial: only the first ticked line is filled and left open, not saved.", "h"); }
     keepAwake(true);
     MZF.busy = true; STOP = false; const t0 = Date.now(); let okN = 0; RUN_SKIP.clear();
     SPEED = +speedSaved(); const fast0 = SPEED < 1; COPY_OFF = false;
@@ -2630,6 +2655,13 @@
       log(`One voucher for ${data.date}: ${picked[0].members.length} heat(s) - ${picked[0].heat}`, "h");
       if (data.mode === "cons") log(`   total consumption: ${(picked[0].rm || []).map(l => `${l.label} ${l.qty.toFixed(3)}`).join(", ") || "none in the RM Report yet"}`, "h");
     }
+    if (qc && picked.some(h => !store(QC_DONE_KEY)[qcKey(data.date, h)])) {
+      try { await qcErpCheck(data.date, data.heats, log); await backToQcListing(); }
+      catch (e) { log(`✗ ${e.message}${whereOf(e)}`, "err"); if (e.message !== "Stopped by user") log("The QC already in the ERP could not be read, so nothing was entered (no size gets two). Send me a screenshot of this.", "err"); window.MZF_DRY = dry0; keepAwake(false); SPEED = 1; MZF.busy = false; STOP = false; renderData(); return; }
+      const all0 = picked.length; picked = picked.filter(h => { const k = qcKey(data.date, h), l = store(QC_LEFT_KEY)[k]; return !store(QC_DONE_KEY)[k] || !Array.isArray(l) || l.length; }); if (picked.length < all0) { log(`${all0 - picked.length} of ${all0} have their QC already, ${picked.length} to do`, "h"); renderData(); }
+      data.heats.filter(h => h.qc.n === 1).forEach(h => { const v = qcHeatDone(data.date, h); if (v) mzfEvent("qc", data.date, h.heat, v); });
+    }
+    if (qc && trial) picked = picked.slice(0, 1);
     let lastErr = "";
     const again = [];                                     // heats that only timed out (slow internet) - tried once more at the end
     const runOne = async (h, second) => {
@@ -2671,8 +2703,8 @@
       };
       try {
         let r;
-        if (qc) { const old = store(QC_DONE_KEY)[k] ? "" : qcOldVr(data.date, h); if (old) await qcOldSize(data.date, h, old, log);
-          const vr0 = store(QC_DONE_KEY)[k], left0 = store(QC_LEFT_KEY)[k]; r = vr0 && (Array.isArray(left0) && !left0.length || QC_FOUND.has(k) && localStorage.getItem(QC_NOEDIT_KEY) === "1") ? { vr: vr0, left: [], nothing: true } : vr0 ? await qcAddRest(h, vr0, log) : await newQc(h, log);
+        if (qc) { 
+          const vr0 = store(QC_DONE_KEY)[k], left0 = store(QC_LEFT_KEY)[k]; r = vr0 && (Array.isArray(left0) && !left0.length) ? { vr: vr0, left: [], nothing: true } : vr0 ? await qcAddRest(h, vr0, log) : await newQc(h, log);
           if (r.vr !== "DRY RUN") remember(k, r.left, QC_LEFT_KEY);
           if (vr0 && !r.nothing) try { localStorage.removeItem(QC_NOEDIT_KEY); } catch (e) {}
           r.missing = r.left.length ? [`QC tests ${r.left.join(", ")} (Start again later - they are added to the same QC)`] : [];
@@ -2797,7 +2829,7 @@
   const dim = () => { const p = document.getElementById("mzfPanel"); if (!p) return;
     p.style.opacity = busy0 && !over && Date.now() > peekT ? "0.2" : "1"; };
   window.MZF = { VERSION, events: MZF_EVENTS, get canFix() { return CAN_FIX; }, get busy() { return busy0; }, set busy(v) { busy0 = !!v; dim(); }, show() { panel(); renderData(); }, _t: { pickFromCalendar, setErpDate, wbRows, newVoucher, listingRows, dateVoucherHeats, prodHiddenRows, waitFor, hasWorker: () => !!TW, rafPatch, lineRow, realRows, addConsumption, fillRm, backToListing, log, setData(d) { data = d; renderData(); }, debug(on) { DEBUG = on; dbgT = Date.now(); },
-    grid, realRows, addRow, activate, fillProdLine, fillRmLine, alertBox, lov, pickLov, field, cell, newQc, qcFill, qcAddRest, backToQcListing, qcPickBatch, qcRowsNow, screenTitle,
+    grid, realRows, addRow, activate, fillProdLine, fillRmLine, alertBox, lov, pickLov, field, cell, newQc, qcFill, qcAddRest, qcErpCheck, qcExpand, backToQcListing, qcPickBatch, qcRowsNow, screenTitle,
     newIrq, irqAddItem, backToIrqListing, ngPick, irqGridRows, irqDefaults, loadPasted, doAction, formOpen, onListing, newM2m, backToM2mListing, m2mIssueLine, m2mRecvLine, m2mRowsNow, closeAlert } };
   panel(); renderData();
   // phone: the ERP shows Create New Record / Save only on a wide (PC) screen, so the page is laid out 1366 px wide
