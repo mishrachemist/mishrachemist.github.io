@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.29.5";
+  const VERSION = "2026.12.29.6";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -1424,7 +1424,10 @@
   async function listPeriod(date) {
     const period = periodOf(date), per = () => { try { return field("Period Type").inp; } catch (e) { return null; } };
     if (!per()) { const fi = await waitFor(() => [...document.querySelectorAll("ion-icon[name^=funnel]")].filter(vis).filter(i => !i.closest("#mzfPanel")).pop(), 10000, "the list's Filter button"); click(fi.closest("ion-button, button") || fi); }
-    await waitFor(per, 15000, "the Filter window"); await sleep(1500);      // the period chosen last comes a moment later
+    // Production Entry has the dates on a tab of their own ("Filter with Dates & Voucher ...")
+    const tab = () => [...document.querySelectorAll("a, li, span, ion-segment-button, button")].filter(vis).filter(e => /^Filter with Dates/i.test(txt(e))).pop();
+    await waitFor(() => per() || tab(), 15000, "the Filter window"); if (!per()) { await sleep(600); if (!per() && tab()) click(tab()); }
+    await waitFor(per, 10000, "Period Type in the Filter window"); await sleep(1500);      // the period chosen last comes a moment later
     if (per().value.trim() !== period) await headerLov("Period Type", "Period Type", period, period.replace(/ /g, "\\s*"));
     click(await waitFor(() => btn(/^Show$/), 8000, "Show in the Filter window")); await waitFor(() => !per(), 20000, "the Filter window to close");
   }
