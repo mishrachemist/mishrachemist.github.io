@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.29.7";
+  const VERSION = "2026.12.29.8";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -1594,18 +1594,26 @@
     if (unknown.length) log(`   ERP test(s) that are not in the BIS Doc, left empty: ${unknown.join(", ")}`, "h");
     const notInErp = QC_NEED.filter(k => !inErp.includes(k));
     if (notInErp.length) log(`   not in the ERP's test list for ${h.qc.code} (not entered): ${notInErp.join(", ")}`, "err");
-    const hasVal = tr => String(inpOf(tr, "TEST_RESULT").value || "").trim() !== "";
+    const remOf = tr => inpOf(tr, "RESULT_REMARK"), remVal = tr => String((remOf(tr) || {}).value || "").trim();
+    const hasVal = tr => String(inpOf(tr, "TEST_RESULT").value || "").trim() !== "" || remVal(tr) !== "";
     const had = new Set(onlyEmpty ? rows.filter(tr => testOf(tr) && hasVal(tr)).map(testOf) : []);
     if (had.size) log(`   already in this QC (left as they are): ${[...had].join(", ")}`);
-    const done = new Set(), noVal = [], rounded = [], keptVal = new Map();
+    const done = new Set(), noVal = [], rounded = [], keptVal = new Map(), inRem = new Set();
     for (const tr of rows) {
       const k = testOf(tr); if (!k || had.has(k)) continue;
       const want = h.qc.vals[k];
       if (want === null || want === undefined || want === "") { noVal.push(k); continue; }
       const inp = inpOf(tr, "TEST_RESULT");
       inp.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
-      await editCell(inp, String(want));
-      if (!sameVal(inp.value, want)) {
+      const isNum = /^-?\d*\.?\d+$/.test(String(want).trim());
+      const asText = !isNum && inp.type === "number";   // 29-Dec-2026: the ERP's Test Result takes numbers only - a text (Width 131 × 130, Defects OK) goes into Result Remark of the same test
+      if (!asText) await editCell(inp, String(want));
+      if (asText || (!isNum && !String(inp.value).trim())) {
+        const rm = remOf(tr); if (!rm) throw new Error(`${k}: the ERP's Test Result takes numbers only and there is no Result Remark box for "${want}"`);
+        await editCell(rm, String(want));
+        if (!sameVal(rm.value, want)) throw new Error(`${k}: typed "${want}" in Result Remark but the ERP keeps "${rm.value}"`);
+        inRem.add(k);
+      } else if (!sameVal(inp.value, want)) {
         // the ERP keeps fewer decimals (0.034 -> 0.03): saved as the ERP keeps it, and noted
         const kept = String(inp.value).trim(), dec = (kept.split(".")[1] || "").length;
         if (/^-?\d*\.?\d+$/.test(String(want).trim()) && /^-?\d*\.?\d+$/.test(kept) && Math.abs(+kept - +want) <= 0.5 * Math.pow(10, -dec) + 1e-9) {
@@ -1617,6 +1625,7 @@
       if (!sel || sel.value !== "P") throw new Error(`${k}: Test Status did not take Pass`);
       done.add(k);
     }
+    if (inRem.size) log(`   Test Result takes numbers only - entered in Result Remark: ${[...inRem].map(k => `${k} ${h.qc.vals[k]}`).join(", ")}`, "h");
     if (noVal.length) log(`   no value in the BIS Doc for ${noVal.join(", ")} - left empty`, "err");
     if (rounded.length) log(`   the ERP keeps fewer decimals - saved as: ${rounded.join(", ")} (BIS Doc value → ERP)`, "err");
     // tests still without a result in this QC - tried again on the next run (BIS Doc filled later / test added in the ERP)
@@ -1625,12 +1634,16 @@
     if (!done.size) return { done: 0, inErp, left };
     // final check (only the tests filled now)
     const filled = qcRowsNow().filter(tr => done.has(testOf(tr)));
-    const got = filled.map(tr => `${testOf(tr)} ${inpOf(tr, "TEST_RESULT").value} ${(tr.querySelector("ion-select") || {}).value}`);
-    const bad = filled.filter(tr => { const k = testOf(tr); return !sameVal(inpOf(tr, "TEST_RESULT").value, keptVal.has(k) ? keptVal.get(k) : h.qc.vals[k]) || (tr.querySelector("ion-select") || {}).value !== "P"; });
+    const nowVal = tr => inRem.has(testOf(tr)) ? remVal(tr) : inpOf(tr, "TEST_RESULT").value;
+    const got = filled.map(tr => `${testOf(tr)} ${nowVal(tr)} ${(tr.querySelector("ion-select") || {}).value}`);
+    const bad = filled.filter(tr => { const k = testOf(tr); return !sameVal(nowVal(tr), keptVal.has(k) ? keptVal.get(k) : h.qc.vals[k]) || (tr.querySelector("ion-select") || {}).value !== "P"; });
     if (bad.length || field("Batch No.").inp.value.trim() !== h.qc.batch) throw new Error("check before saving failed - " + got.join("; "));
     log(`   ${got.map(g => g.replace(/ P$/, "")).join(", ")} · Pass ✓`, "ok");
     return { done: done.size, inErp, left };
   }
+  // Length is always known (the billet line's own), so a QC left without it = the ERP has no such test for this item (3 / 5 Mtr: only C, Mn, P, S, Si). Such a QC is
+  // complete as far as the ERP goes: not ticked again by itself (it can still be ticked by hand once the ERP admin has added the tests)
+  const qcShort = left => Array.isArray(left) && left.includes("Length");
   // run again for a heat whose QC is already saved: open that QC, fill the tests that are still empty and Update
   async function qcAddRest(h, vr, log) {
     log(`   QC ${vr} is already saved - opening it to add the tests that are still empty`);
@@ -2580,8 +2593,8 @@
           // saved QC with tests still empty (or saved before this was kept): ticked - Start fills the rest into the same QC
           const noEdit = (() => { try { return localStorage.getItem(QC_NOEDIT_KEY) === "1"; } catch (e) { return false; } })();
           const rest = done && (!Array.isArray(left) || left.length);
-          return (h.qc.n === 1 ? `<div style="margin-top:6px"><b>Heat ${h.heat}</b> · ${h.qc.of} line(s) · ${QC_KEYS.filter(k => k !== "Length" && v[k] !== undefined && v[k] !== "").map(k => k + " " + v[k]).join(" ")}</div>` : "") + `<label style="display:flex;gap:6px;align-items:center;margin:2px 0 2px 10px"><input type="checkbox" data-i="${i}" ${!done || (rest && !noEdit) ? "checked" : ""}>
-            <span>${h.qc.size} · ${h.qc.code}${old ? ` <span style="color:#f2c94c">(${old} was made for one size - looked up in the ERP at Start)</span>` : ""}${done ? ` <span style="color:${rest ? "#f2c94c" : "#9be7a0"}">(${done}${!rest ? " · all tests" : Array.isArray(left) ? " · still empty: " + left.join(", ") + " → added to the same QC" : " · will check for empty tests"}${rest && noEdit ? " · ERP gave no Edit rights last time - tick to try again" : ""})</span>` : ""}</span></label>`; }).join("") +
+          return (h.qc.n === 1 ? `<div style="margin-top:6px"><b>Heat ${h.heat}</b> · ${h.qc.of} line(s) · ${QC_KEYS.filter(k => k !== "Length" && v[k] !== undefined && v[k] !== "").map(k => k + " " + v[k]).join(" ")}</div>` : "") + `<label style="display:flex;gap:6px;align-items:center;margin:2px 0 2px 10px"><input type="checkbox" data-i="${i}" ${!done || (rest && !noEdit && !qcShort(left)) ? "checked" : ""}>
+            <span>${h.qc.size} · ${h.qc.code}${old ? ` <span style="color:#f2c94c">(${old} was made for one size - looked up in the ERP at Start)</span>` : ""}${done ? ` <span style="color:${rest ? "#f2c94c" : "#9be7a0"}">(${done}${!rest ? " · all tests" : qcShort(left) ? " · not in the ERP's test list of this size: " + left.join(", ") : Array.isArray(left) ? " · still empty: " + left.join(", ") + " → added to the same QC" : " · will check for empty tests"}${rest && noEdit ? " · ERP gave no Edit rights last time - tick to try again" : ""})</span>` : ""}</span></label>`; }).join("") +
         `<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="mzfTrial"> Trial - fill but don't Save/Update (look at it, then press Back in the ERP)</label>` +
         `<div style="margin-top:8px"><button data-a="start" style="background:#d4a017;color:#10213a;border:0;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer">Start</button>
          <span style="color:#8ea3c4;font-size:11px"> Start on the Production QC screen. Keep this tab in front.</span></div>`;
@@ -2731,7 +2744,7 @@
           const vr0 = store(QC_DONE_KEY)[k], left0 = store(QC_LEFT_KEY)[k]; r = vr0 && (Array.isArray(left0) && !left0.length) ? { vr: vr0, left: [], nothing: true } : vr0 ? await qcAddRest(h, vr0, log) : await newQc(h, log);
           if (r.vr !== "DRY RUN") remember(k, r.left, QC_LEFT_KEY);
           if (vr0 && !r.nothing) try { localStorage.removeItem(QC_NOEDIT_KEY); } catch (e) {}
-          r.missing = r.left.length ? [`QC tests ${r.left.join(", ")} (Start again later - they are added to the same QC)`] : [];
+          r.missing = r.left.length ? [`QC tests ${r.left.join(", ")} (${qcShort(r.left) ? "the ERP has no such tests for this size" : "Start again later - they are added to the same QC"})`] : [];
           if (r.nothing && !r.left.length) { r.nothing = false; r.complete = true; } }
         else if (m2m) r = { vr: await newM2m(h, log) };
         else if (data.mode === "cons" || data.mode === "approve") {
