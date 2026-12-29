@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.29.4";
+  const VERSION = "2026.12.29.5";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -1338,7 +1338,7 @@
     log(`${fix ? "Correct" : "Check"} production of ${data.date}: logsheet ${heats.length} heat(s), ${heats.reduce((x, h) => x + h.lines.length, 0)} billet line(s)`, "h");
     let done = 0, todo = 0;
     try {
-      await backToListing();
+      await backToListing(); await prodPeriod(data.date, log);
       const r = await verifyRead(data.date, heats, log);
       if (!r.vs.length) log(`No production voucher of ${data.date} in the ERP - nothing to check (enter with Production + RM)`, "err");
       CAN_FIX = verifyReport(r, log);
@@ -1418,18 +1418,29 @@
   const qlBox = n => { const t = qlTable(), r = t && [...t.querySelectorAll("thead tr")].find(r => r.querySelector("input")), c = r && r.children[qlCol(n)]; return c ? c.querySelector("input") : null; };
   const qlRows = () => { const t = qlTable(); if (!t) return null; const v = qlCol("Voucher Number"), b = qlCol("Batch Number"); return [...t.querySelectorAll("tbody tr")].filter(r => r.children.length > b && txt(r.children[v])).map(r => ({ tr: r, vr: txt(r.children[v]), batch: txt(r.children[b]) })); };
   const qlCard = (n = 7) => { let c = qlTable(); for (let i = 0; i < n && c && !(c.querySelector("ion-icon[name=eye-outline], ion-icon[name=construct-outline]")); i++) c = c.parentElement; return c; };
+  // 29-Dec-2026: the ERP's lists (Production Entry, Production QC) now open with the current week only (Monday - Sunday). The list's own Filter -> Period Type is set wider
+  const dayOf = date => { const [d, m, y] = date.split("-").map(Number); return new Date(y, m - 1, d); }, periodOf = date => (Date.now() - dayOf(date)) / 864e5 <= 28 ? "Last 30 Days" : "Current Year";
+  const beforeWeek = date => { const t = new Date(); t.setHours(0, 0, 0, 0); t.setDate(t.getDate() - (t.getDay() + 6) % 7); return dayOf(date) < t; };
+  async function listPeriod(date) {
+    const period = periodOf(date), per = () => { try { return field("Period Type").inp; } catch (e) { return null; } };
+    if (!per()) { const fi = await waitFor(() => [...document.querySelectorAll("ion-icon[name^=funnel]")].filter(vis).filter(i => !i.closest("#mzfPanel")).pop(), 10000, "the list's Filter button"); click(fi.closest("ion-button, button") || fi); }
+    await waitFor(per, 15000, "the Filter window"); await sleep(1500);      // the period chosen last comes a moment later
+    if (per().value.trim() !== period) await headerLov("Period Type", "Period Type", period, period.replace(/ /g, "\\s*"));
+    click(await waitFor(() => btn(/^Show$/), 8000, "Show in the Filter window")); await waitFor(() => !per(), 20000, "the Filter window to close");
+  }
+  // Production Entry Listing: only for a date before this week. Without it a voucher of last week is not seen and a second one would be made
+  async function prodPeriod(date, log) {
+    if (!beforeWeek(date)) return; log(`   ${date} is before this week - the ERP's list is opened for ${periodOf(date)}`, "h"); await listPeriod(date); let last = null; await sleep(2000);
+    await waitFor(() => { const R = listingRows(), k = R.length ? R.map(x => x.vr).join() : /No data found/i.test(document.body.innerText || "") ? "none" : null, same = k !== null && k === last && R.every(x => x.vr); last = k; return same; }, 45000, "the Production Entry list");
+  }
   async function qlSettled(ok, what) {      // the list has loaded: rows that fit, or "No data found"; the same twice in a row
     let last = null; await sleep(1500);
     return waitFor(() => { const R = qlRows(); if (!R) { last = null; return null; } const none = !R.length && /No data found/i.test((qlCard() || document.body).innerText || ""), k = none ? "none" : R.length && R.every(ok) ? R.map(x => x.vr).join() : null, same = k !== null && k === last; last = k; return same ? { R } : null; }, 45000, what);
   }
   async function qcErpCheck(date, heats, log) {
-    await backToQcListing(); const [d, m, y] = date.split("-").map(Number), days = (Date.now() - new Date(y, m - 1, d)) / 864e5, period = days <= 28 ? "Last 30 Days" : "Current Year";
+    await backToQcListing(); const period = periodOf(date);
     log(`Looking for QC of ${date} already in the ERP (${period}) ...`, "h");
-    const per = () => { try { return field("Period Type").inp; } catch (e) { return null; } };
-    if (!per()) { const fi = await waitFor(() => [...document.querySelectorAll("ion-icon[name^=funnel]")].filter(vis).filter(i => !i.closest("#mzfPanel")).pop(), 10000, "the list's Filter button"); click(fi.closest("ion-button, button") || fi); }
-    await waitFor(per, 15000, "the Filter window"); await sleep(1500);      // the period chosen last comes a moment later
-    if (per().value.trim() !== period) await headerLov("Period Type", "Period Type", period, period.replace(/ /g, "\\s*"));
-    click(await waitFor(() => btn(/^Show$/), 8000, "Show in the Filter window")); await waitFor(() => { try { field("Period Type"); return null; } catch (e) { return true; } }, 20000, "the Filter window to close");
+    await listPeriod(date);
     await qlSettled(() => true, "the Production QC list");
     if (!qlBox("Batch Number")) { const c = qlCard(), ic = c && [...c.querySelectorAll("ion-icon[name=search-outline]")].filter(vis)[0]; if (!ic) throw new Error("the search of the Production QC list was not found"); click(ic.closest("ion-button, button") || ic); await waitFor(() => qlBox("Batch Number"), 8000, "the column search of the list"); }
     const batches = new Set(heats.map(h => h.qc.batch)), pre = [...new Set([...batches].map(b => (/^(.*\/)[^\/]+$/.exec(b) || [])[1] || b))], found = [];
@@ -2641,7 +2652,7 @@
     SPEED = +speedSaved(); const fast0 = SPEED < 1; COPY_OFF = false;
     log(`Starting ${data.mode === "qc" ? `${picked.length} QC (${new Set(picked.map(h => h.heat)).size} heat(s), one for every size)` : picked.length + " heat(s)"} for ${data.date}${fast0 ? ` - ${SPEEDS[String(SPEED)]} speed` : ""}`, "h");
     const qc = data.mode === "qc", back = qc ? backToQcListing : m2m ? backToM2mListing : backToListing;
-    try { await back(); }
+    try { await back(); if (!qc && !m2m) await prodPeriod(data.date, log); }
     catch (e) { log(`✗ ${e.message}`, "err"); log("Nothing was entered.", "err"); window.MZF_DRY = dry0; keepAwake(false); MZF.busy = false; STOP = false; return; }
     // 27-Nov-2026: the ERP now takes ONE production voucher for the whole day - every heat's billet lines in it, the
     // RM consumption of all heats together - and the QC stays heat by heat. So Production makes one voucher of all
@@ -2834,7 +2845,7 @@
   const dim = () => { const p = document.getElementById("mzfPanel"); if (!p) return;
     p.style.opacity = busy0 && !over && Date.now() > peekT ? "0.2" : "1"; };
   window.MZF = { VERSION, events: MZF_EVENTS, get canFix() { return CAN_FIX; }, get busy() { return busy0; }, set busy(v) { busy0 = !!v; dim(); }, show() { panel(); renderData(); }, _t: { pickFromCalendar, setErpDate, wbRows, newVoucher, listingRows, dateVoucherHeats, prodHiddenRows, waitFor, hasWorker: () => !!TW, rafPatch, lineRow, realRows, addConsumption, fillRm, backToListing, log, setData(d) { data = d; renderData(); }, debug(on) { DEBUG = on; dbgT = Date.now(); },
-    grid, realRows, addRow, activate, fillProdLine, fillRmLine, alertBox, lov, pickLov, field, cell, newQc, qcFill, qcAddRest, qcErpCheck, qcExpand, backToQcListing, qcPickBatch, qcRowsNow, screenTitle,
+    grid, realRows, addRow, activate, fillProdLine, fillRmLine, alertBox, lov, pickLov, field, cell, newQc, qcFill, qcAddRest, qcErpCheck, qcExpand, listPeriod, prodPeriod, beforeWeek, backToQcListing, qcPickBatch, qcRowsNow, screenTitle,
     newIrq, irqAddItem, backToIrqListing, ngPick, irqGridRows, irqDefaults, loadPasted, doAction, formOpen, onListing, newM2m, backToM2mListing, m2mIssueLine, m2mRecvLine, m2mRowsNow, closeAlert } };
   panel(); renderData();
   // phone: the ERP shows Create New Record / Save only on a wide (PC) screen, so the page is laid out 1366 px wide
