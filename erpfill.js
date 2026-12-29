@@ -27,7 +27,7 @@
                   No d/m/nR, voucher date = heat date. Trial box = fill one heat, don't save. Start on M2M.   */
 (() => {
   "use strict";
-  const VERSION = "2026.12.29.2";
+  const VERSION = "2026.12.29.3";
   // 03-Dec-2026: every heat that went into the ERP {mode, date, heat, vr} - the phone app hands these to Moltrix
   // (Kashvi: "which heats are still pending in the ERP?"); on the PC they go by postMessage as before
   const MZF_EVENTS = (window.MZF && Array.isArray(window.MZF.events)) ? window.MZF.events : [];
@@ -1447,12 +1447,15 @@
   }
   // the heat counts as done in the ERP only when all its sizes are: { vr: "…, …" } or null
   function qcHeatDone(date, h) { const s = store(QC_DONE_KEY), v = h.qc.all.map(c => s[`${date}|${h.heat}|${c}`]); return v.every(Boolean) ? [...new Set(v)].join(", ") : null; }
-  const onQcListing = () => /^Production QC \[NQ:QCPRO\]/i.test(screenTitle()) && !formOpen() && !lov();
+  // a QC open in View has no Save, and the list stays in the page behind it: known by its voucher number box
+  const qcView = () => [...document.querySelectorAll("#VRNO")].some(vis) && !btn(/^(Save|Update)$/);
+  const onQcListing = () => /^Production QC \[NQ:QCPRO\]/i.test(screenTitle()) && !formOpen() && !lov() && !qcView();
   const qcTab = () => [...document.querySelectorAll("*")].filter(vis).find(e => e.children.length === 0 && txt(e) === "Production QC" && e.getBoundingClientRect().top < 80);
   async function backToQcListing() {
     for (let i = 0; i < 4 && !onQcListing(); i++) {
       const a = alertBox(); if (a) await closeAlert(a); if (lov()) await closeLov();
       const b = btn(/^Back$/);
+      if (qcView()) { if (b) click(b); else try { await doAction(/^Back$/, "Back"); } catch (e) {} await waitFor(() => !qcView(), 8000, "").catch(() => {}); await sleep(800); continue; }
       if (!b && formOpen()) { try { await doAction(/^Back$/, "Back"); } catch (e) {} await sleep(2500); continue; }
       if (/\[NQ:QCPRO\]/.test(screenTitle()) && !formOpen()) { await sleep(1500); continue; }
       if (b && /\[NQ:QCPRO\]/.test(screenTitle())) click(b); else { const t = qcTab(); if (t) click(t); else if (b && formOpen()) click(b); }
