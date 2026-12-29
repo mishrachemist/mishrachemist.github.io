@@ -27,10 +27,39 @@ async function cacheParts(cache, html) {
   }));
   return res.every(Boolean);
 }
+// 29-Dec-2026 (user: "make the app faster"): ~60 code parts one after the other were half of the app's start (each a request of its own, and the screen was drawn again
+// between them). From the saved page and its saved parts a second page is made here, on the phone: neighbouring parts together in one file, each still run as a script of
+// its own, in the same order (an error in one does not stop the others; the error log still shows its name). The site and its updates stay as they are: only changed
+// parts are downloaded. Anything missing or odd: the page with the single parts opens as before (also as "/?plain=1").
+const PACK_VER = 1, packKey = (b) => new URL('./__page-' + PACK_VER + '-' + b, self.registration.scope).href, isPack = (url) => /^\/js\/pack-/.test(url.pathname);
+const packing = new Map();
+function makePacks(cache, html) {
+  const b = versionOf(html); if (!b) return Promise.resolve(false);
+  if (!packing.has(b)) packing.set(b, (async () => {
+    try {
+      if (await cache.match(packKey(b))) return true;
+      const re = /<script src="(js\/[\w.-]+\.js\?v=[0-9a-f]+)"><\/script>/g, G = []; let m, last = -1;
+      while ((m = re.exec(html))) { const near = last >= 0 && html.slice(last, m.index).trim() === ''; if (near) G[G.length - 1].f.push(m[1]); else G.push({ i: m.index, f: [m[1]] }); last = m.index + m[0].length; G[G.length - 1].e = last; }
+      let out = html;
+      for (let k = G.length - 1; k >= 0; k--) {
+        const g = G[k]; if (g.f.length < 2) continue;
+        const src = await Promise.all(g.f.map(async (f) => { const hit = await cache.match(new URL(f, self.registration.scope).href); if (!hit) throw new Error('missing ' + f); return JSON.stringify(await hit.text() + '\n//# sourceURL=' + new URL(f.split('?')[0], self.registration.scope).href); }));
+        const name = `js/pack-${PACK_VER}-${b}-${k}.js?v=${b}`, body = '(function(L){for(var i=0;i<L.length;i++){var s=document.createElement("script");s.textContent=L[i];document.head.appendChild(s);s.remove()}})([' + src.join(',\n') + '])';
+        await cache.put(new URL(name, self.registration.scope).href, new Response(body, { headers: { 'Content-Type': 'text/javascript; charset=utf-8' } }));
+        out = out.slice(0, g.i) + `<script src="${name}"></script>` + out.slice(g.e);
+      }
+      await cache.put(packKey(b), new Response(out, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));      // last: it is there only when all its files are
+      return true;
+    } catch (e) { return false; } finally { packing.delete(b); }
+  })());
+  return packing.get(b);
+}
 // Remove saved parts that the saved page no longer uses (old ?v= copies).
 async function pruneParts(cache, html) {
+  const b = versionOf(html), mine = `pack-${PACK_VER}-${b}-`;
+  for (const req of await cache.keys()) { const u = new URL(req.url); if (isPack(u) ? !u.pathname.includes(mine) : /\/__page-/.test(u.pathname) && u.href !== packKey(b)) await cache.delete(req); }
   const keep = new Set(partsOf(html).map((p) => new URL(p, self.registration.scope).href));
-  for (const req of await cache.keys()) { const u = new URL(req.url); if (isPart(u) && !keep.has(u.href)) await cache.delete(req); }
+  for (const req of await cache.keys()) { const u = new URL(req.url); if (isPart(u) && !isPack(u) && !keep.has(u.href)) await cache.delete(req); }
 }
 
 // Install: precache the app shell and all its parts (straight from the network, not an old browser-cached copy).
@@ -42,6 +71,7 @@ self.addEventListener('install', (event) => {
     const html = await res.clone().text();
     await cacheParts(cache, html);
     await saveShell(res, '/');
+    await makePacks(cache, html);
     await cache.add(new Request('./manifest.json', { cache: 'reload' })).catch(() => {});
     await self.skipWaiting();
   })());
@@ -121,6 +151,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // a file of the page made on this phone (makePacks): made again if it is gone, else back to the page with the single parts
+  if (isPack(requestUrl)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME), hit = await cache.match(req); if (hit) return hit;
+      const back = () => new Response('location.replace("./?plain=1");', { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' } }), shell = await cache.match('./index.html'); if (!shell) return back();
+      const html = await shell.text(); await cache.delete(packKey(versionOf(html))); await makePacks(cache, html); return (await cache.match(req)) || back();
+    })().catch(() => fetch(new URL('./index.html', self.registration.scope).href).then(() => new Response('location.replace("./?plain=1");', { headers: { 'Content-Type': 'text/javascript; charset=utf-8' } }))));
+    return;
+  }
+
   // App code parts (js/…, css/… with ?v=hash): the saved copy, else the network (then saved)
   if (isPart(requestUrl)) {
     event.respondWith((async () => {
@@ -156,7 +196,7 @@ self.addEventListener('fetch', (event) => {
       const copy = res.clone(); const html = await copy.text();
       if (versionOf(html) === '') return;
       const cache = await caches.open(CACHE_NAME);
-      if (await cacheParts(cache, html)) await saveShell(res, requestUrl.pathname);   // a page is saved only with all its parts
+      if (await cacheParts(cache, html)) { await saveShell(res, requestUrl.pathname); await makePacks(cache, html); }   // a page is saved only with all its parts
     }).catch(() => {}));
   }
 
@@ -167,7 +207,11 @@ self.addEventListener('fetch', (event) => {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
       const hit = (await cache.match(req, { ignoreSearch: true })) || (await cache.match('./index.html')) || (await cache.match('./'));
-      if (hit) return hit;
+      if (hit) {
+        if (/[?&]plain=1/.test(requestUrl.search)) return hit;
+        try { const html = await hit.clone().text(), one = await cache.match(packKey(versionOf(html))); if (one) return one; event.waitUntil(makePacks(cache, html)); } catch (e) { /* the page as it is */ }
+        return hit;
+      }
       try { return (await network).clone(); } catch (e) { return fromCache(req); }
     })());
     return;
@@ -205,6 +249,7 @@ self.addEventListener('message', (event) => {
         const cache = await caches.open(CACHE_NAME);
         if (!(await cacheParts(cache, html))) return reply(false, latest);   // could not download every part - stay on this one
         await saveShell(res, '/');
+        await makePacks(cache, html);
         await pruneParts(cache, html);
         reply(true, latest);
       } catch (e) { reply(false); }
@@ -221,6 +266,7 @@ self.addEventListener('message', (event) => {
         const cache = await caches.open(CACHE_NAME);
         if (!(await cacheParts(cache, html))) return;      // parts not all downloaded: keep the old page (it still has its own parts)
         await saveShell(res, '/');
+        await makePacks(cache, html);
         await pruneParts(cache, html);
         const latest = versionOf(html);
         if (d.version && latest && latest !== d.version && event.source) event.source.postMessage({ type: 'sms-new-version', version: latest });

@@ -1664,6 +1664,8 @@ function cloneData(d) {
 function graphPrefetch(urls, token) {
   urls.forEach(u => { graphFetch(u, token).catch(() => {}); });
 }
+// 29-Dec-2026: reads of one file that a screen makes one after the other, started together: [sheet, address, select]. The address must be written exactly as the screen asks for it.
+const wbWarm = (wb, token, list) => graphPrefetch(list.map(([s, a, sel]) => `${wb}/worksheets('${encodeURIComponent(String(s).replace(/'/g, "''"))}')/range(address='${a}')?$select=${sel || "values"}`), token);
 // Many reads (e.g. one block per date of a PDF) in a few $batch calls; the
 // results go into the memory above, so the code reading them one by one
 // afterwards gets them at once.

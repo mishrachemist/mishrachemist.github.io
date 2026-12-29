@@ -422,6 +422,7 @@ async function loadHeatwiseConsumption() {
     }
     const wb = wbList[0].wb;
 
+    wbWarm(wb, token, [[sheetName, "A1:B80"], [CONSUMPTION_SHEET_NAME, "A1:A2000"]]);
     const heats = await getHeatWeightsForDate(wb, dateVal, sheetName, token);
     if (heats.length === 0) {
       statusEl.className = "err";
@@ -1257,7 +1258,8 @@ async function loadDashboard() {
     }
 
     const wb = await resolveWorkbook(token, filePath);
-    const block = await findProdBlockForDate(wb, sheetName, dateVal, token);
+    const hotP = getMonthlyProdHotOut(wb, dateVal, token), consP = getConsumptionForDate(wb, dateVal, token);      // 29-Dec-2026: all at the same time (both catch their own errors)
+    wbWarm(wb, token, [[sheetName, "A1:B80"]]); const block = await findProdBlockForDate(wb, sheetName, dateVal, token);
 
     if (!block) {
       statusEl.className = "err";
@@ -1265,9 +1267,7 @@ async function loadDashboard() {
       return;
     }
 
-    const s = await getDaySummary(wb, sheetName, block.titleRow, block.dataStart, token);
-    const hotOutWeights = await getMonthlyProdHotOut(wb, dateVal, token);
-    const consumption = await getConsumptionForDate(wb, dateVal, token);
+    const [s, hotOutWeights, consumption] = await Promise.all([getDaySummary(wb, sheetName, block.titleRow, block.dataStart, token), hotP, consP]);
     const yieldPct = consumption > 0 ? (s.totalProd / consumption * 100) : 0;
     const num = v => v.toFixed(3);
 
@@ -1901,9 +1901,10 @@ async function getBilletStockBySize(wb, fromDate, toDate, token) {
 // data exists; earlier months only have one whole-month figure to begin with.
 async function getAdjustedOpenings(wbList, itemNames, token) {
   const firstSub = wbList[0];
+  const monthStartDate = firstSub.fromDate.slice(0, 7) + "-01";
+  if (monthStartDate.slice(0, 7) >= "2026-08" && firstSub.fromDate !== monthStartDate) wbWarm(firstSub.wb, token, [["RM Report", "A1:AQ2000", "values,text"]]);
   const baseOpenings = (await getFcData(firstSub.wb, token)).openings;
 
-  const monthStartDate = firstSub.fromDate.slice(0, 7) + "-01";
   const isPreAugust = monthStartDate.slice(0, 7) < "2026-08";
   if (isPreAugust || firstSub.fromDate === monthStartDate) {
     return baseOpenings; // range already starts at month-start, or no daily data to roll forward with
@@ -2158,7 +2159,7 @@ async function loadStockReport() {
 
     statusEl.textContent = "Reading opening stock (FC Report, rolled forward to the From Date)...";
     const allItemNames = STOCK_ITEMS.map(item => item.name);
-    const opening = await getAdjustedOpenings(wbList, allItemNames, token);
+    const openP = getAdjustedOpenings(wbList, allItemNames, token); openP.catch(() => {});      // 29-Dec-2026: read beside the months below
 
     const incoming = {}, consumption = {};
     STOCK_ITEMS.forEach(item => { incoming[item.name] = 0; consumption[item.name] = 0; });
@@ -2175,6 +2176,7 @@ async function loadStockReport() {
       const isPreAugust = sub.fromDate.slice(0, 7) < "2026-08";
       return { r, fc, isPreAugust, sizesThisFile };
     }));
+    const opening = await openP;
 
     // Aggregation itself is fast (no network calls) - do it sequentially
     // over the already-fetched results, so the "only the first month has a

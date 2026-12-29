@@ -169,7 +169,7 @@
   const json = r => { try { return r && r.s === 200 ? JSON.parse(r.t) : null; } catch (e) { return null; } };
   let nseBase = (() => { try { return localStorage.getItem("fnoNseBase") || FNO_CFG.NSE_BASES[0]; } catch (e) { return FNO_CFG.NSE_BASES[0]; } })();
   // 27-Dec-2026 (user): Dhan first (js/dhan.js), what it cannot give or does not answer comes from NSE / Yahoo as before; the backtests' replay (clock) asks nobody else
-  const nse = path => window.mzDhan && !clock ? mzDhan.route(path, nseOld) : nseOld(path);
+  const nse = path => window.mzDhan && !clock ? mzDhan.route(path, nseOld) : nseOld(path.replace("&view=1", ""));
   async function yahoo(sym, interval, range) { const B = window.mzDhan && !clock ? await mzDhan.yahoo(sym, interval, range) : null; return B || yahooOld(sym, interval, range); }
   async function nseOld(path) {
     const bases = [nseBase, ...FNO_CFG.NSE_BASES.filter(b => b !== nseBase)];
@@ -364,39 +364,50 @@
   const ySym = s => (FNO_CFG.INDICES.find(x => x.s === s) || {}).y || (s + ".NS");
   async function load(sym, withTrend) {
     const type = isIndex(sym) ? "Indices" : "Equity";
-    let exps = (state.data[sym] && state.data[sym].exps) || null;
-    if (!exps) { const ci = await nse("/api/option-chain-contract-info?symbol=" + encodeURIComponent(sym)); exps = (ci && ci.expiryDates) || []; if (!exps.length) throw new Error(sym + ": no expiry dates from NSE"); }
-    const today = istDate(); exps = exps.filter(e => !expISO(e) || expISO(e) >= today);
+    // 29-Dec-2026 (user: make this page fast): the expiry dates are kept (7 days at most, read new behind it once a day), the candles are read beside the chain and the page is
+    // drawn as soon as the chain is there. Signal and Log wait for the candles as before
+    const today = istDate(), ask = async () => { const ci = await nse("/api/option-chain-contract-info?symbol=" + encodeURIComponent(sym)), L = (ci && ci.expiryDates) || []; if (L.length) expKeep(sym, L); return L; };
+    const kept = expKept(sym); let exps = (state.data[sym] && !state.data[sym].old && state.data[sym].exps) || (kept && kept.l) || null;
+    if (exps && !exps.some(e => expISO(e) >= today)) exps = null; if (!exps) { exps = await ask(); if (!exps.length) throw new Error(sym + ": no expiry dates from NSE"); } else if (kept && kept.d !== today && expAsk[sym] !== today) { expAsk[sym] = today; ask().then(L => { const d = state.data[sym]; if (d && L.length) { d.exps = L.filter(e => !expISO(e) || expISO(e) >= istDate()); if (state.sel === sym) renderAll(); } }).catch(() => {}); }
+    exps = exps.filter(e => !expISO(e) || expISO(e) >= today); const T = withTrend ? yahoo(ySym(sym)).then(b => trendOf(b, isIndex(sym))).catch(() => null) : null;
     const exp = state.exp[sym] && exps.includes(state.exp[sym]) ? state.exp[sym] : exps[0];
-    const j = await nse(`/api/option-chain-v3?type=${type}&symbol=${encodeURIComponent(sym)}&expiry=${encodeURIComponent(exp)}`);
+    const j = await nse(`/api/option-chain-v3?type=${type}&symbol=${encodeURIComponent(sym)}&expiry=${encodeURIComponent(exp)}&view=1`);
     const ch = parseChain(j, exp), a = analyse(ch);
-    if (!a) throw new Error(sym + ": empty option chain");
+    if (!a) throw new Error(sym + ": empty option chain"); ch.src = j.src || "NSE";
     const d = { sym, exps, exp, ch, a, at: Date.now(), tr: (state.data[sym] || {}).tr || null };
-    if (withTrend) { try { d.tr = trendOf(await yahoo(ySym(sym)), isIndex(sym)); } catch (e) { d.tr = null; } }
+    if (T) { let in_ = 0; T.then(() => { in_ = 1; }); await Promise.resolve(); if (!in_) { d.sig = signal(ch, a, d.tr); d.g = (state.data[sym] || {}).g; state.data[sym] = d; if (state.sel === sym) { state.got = 1; renderAll(); } } d.tr = await T; }
     d.sig = signal(ch, a, d.tr);
     logWatchOptions(sym, ch);
     if (!(ONE && isIndex(sym)) && d.sig.sl && /^BUY (CE|PE)$/.test(d.sig.signal)) logAdd({ kind: "opt", src: "chain", sym, exp, strike: d.sig.strike, type: d.sig.type, t: Math.floor(Date.now() / 1000), entry: d.sig.prem, sl: d.sig.sl, t1: d.sig.t1, t2: d.sig.t2,
       score: d.sig.best.pass, of: d.sig.best.chk.length, ck: ckOf(d.sig.best.chk), pcr: d.a.pcr, dte: dte(exp) });
-    state.data[sym] = d;
+    state.data[sym] = d; chainKeep(d);
     return d;
   }
+  const EXPS = "fnoExps1", CHK = "fnoChain1", expAsk = {};
+  function expKept(sym) { try { const x = (JSON.parse(localStorage.getItem(EXPS) || "{}") || {})[sym], n = x ? (Date.parse(istDate()) - Date.parse(x.d)) / 864e5 : 99; return x && n >= 0 && n <= 7 && x.l.length ? x : null; } catch (e) { return null; } }
+  function expKeep(sym, l) { try { const o = JSON.parse(localStorage.getItem(EXPS) || "{}") || {}; o[sym] = { d: istDate(), l }; const k = Object.keys(o); if (k.length > 60) k.sort((a, b) => o[a].d < o[b].d ? -1 : 1).slice(0, k.length - 60).forEach(x => { delete o[x]; }); localStorage.setItem(EXPS, JSON.stringify(o)); } catch (e) {} }
+  // the last chain of the page (Nifty and the last share looked at), shown at once with its own time while the new one is read; never used for a call, the Log or a price check
+  function chainKeep(d) { try { const o = JSON.parse(localStorage.getItem(CHK) || "{}") || {}, L = ["strikePrice", "lastPrice", "openInterest", "changeinOpenInterest", "impliedVolatility"], leg = x => x ? Object.fromEntries(L.map(k => [k, x[k]])) : null; o[isIndex(d.sym) ? "i" : "s"] = { sym: d.sym, exps: d.exps, exp: d.exp, at: d.at, tr: d.tr, vix: state.vix, ch: { spot: d.ch.spot, ts: d.ch.ts, exp: d.ch.exp, src: d.ch.src, rows: d.ch.rows.map(r => ({ k: r.k, ce: leg(r.ce), pe: leg(r.pe) })) } }; localStorage.setItem(CHK, JSON.stringify(o)); } catch (e) {} }
+  function chainLast(sym) { if (state.data[sym] || relayMode()) return; try { const x = (JSON.parse(localStorage.getItem(CHK) || "{}") || {})[isIndex(sym) ? "i" : "s"]; if (!x || x.sym !== sym || !(x.at <= Date.now()) || Date.now() - x.at > 4 * 864e5 || !(expISO(x.exp) >= istDate())) return; const a = analyse(x.ch); if (!a) return; state.data[sym] = { sym, exps: x.exps, exp: x.exp, ch: x.ch, a, at: x.at, tr: x.tr, sig: signal(x.ch, a, x.tr), old: 1 }; if (state.vix === null && x.vix != null) state.vix = x.vix; } catch (e) {} }
   async function loadVix() {
     if (Date.now() - state.vixAt < 5 * 60000 && state.vix !== null) return;
     try { const j = await nse("/api/allIndices"); const v = (j && j.data || []).find(x => /INDIA VIX/i.test(x.index || x.indexSymbol || "")); state.vix = v ? num(v.last) : null; state.vixAt = Date.now(); } catch (e) {}
   }
   async function refresh(all) {
     if (state.busy || !native()) return;
-    state.busy = true; state.err = ""; renderStatus("…");
+    state.busy = true; state.err = ""; state.got = 0; state.t0 = Date.now(); chainLast(state.sel); renderAll(); const tk = setInterval(() => { if (state.busy) renderStatus(chainStat()); }, 1000);
     try {
-      await loadVix();
-      try { const d = await load(state.sel, true); d.g = gamma(state.sel, d.ch, d.a); } catch (e) { state.err = e.message || String(e); mzErrAdd("F&O " + state.sel, state.err); }
+      const V = loadVix().then(() => { if (state.got && state.tab === "chain") renderAll(); });
+      try { const d = await load(state.sel, true); state.got = 1; d.g = gamma(state.sel, d.ch, d.a); } catch (e) { state.err = e.message || String(e); mzErrAdd("F&O " + state.sel, state.err); }
       renderAll();
       if (all || Date.now() - state.allAt > FNO_CFG.POLL_ALL_S * 1000) {
         for (const x of IDXS()) if (x.s !== state.sel) { try { await load(x.s, true); } catch (e) {} renderCards(); }
         state.allAt = Date.now();
       }
-    } finally { state.busy = false; renderAll(); schedule(); widgetPush(); }
+      await V;
+    } finally { clearInterval(tk); state.busy = false; renderAll(); schedule(); widgetPush(); }
   }
+  const chainStat = () => { const d = state.data[state.sel], hm = d ? `${d.old && istDate(new Date(d.at)) !== istDate() ? istDate(new Date(d.at)).split("-").reverse().join("-") + " " : ""}${istHM(new Date(d.at))}` : ""; return state.got && d ? `${d.sym} · ${d.ch.ts || hm}` : `${d ? `Last: ${hm} · ` : ""}Loading… ${Math.max(0, Math.round((Date.now() - state.t0) / 1000))} s`; };
   function schedule() {
     clearTimeout(state.timer);
     if (!state.open || !marketOpen() || state.tab !== "chain") return;
@@ -444,7 +455,7 @@
     const box = $("fnoCards"); if (!box) return;
     box.innerHTML = IDXS().map(x => {
       const d = state.data[x.s];
-      return `<button type="button" class="fCard${state.sel === x.s ? " on" : ""}" data-fsym="${x.s}"><b>${x.s}</b>
+      return `<button type="button" class="fCard${state.sel === x.s ? " on" : ""}" data-fsym="${x.s}"${d && d.old ? ' style="opacity:.6"' : ""}><b>${x.s}</b>
         <span class="fSpot">${d ? d.ch.spot.toFixed(2) : "…"}</span>
         <span>PCR ${d && d.a.pcr !== null ? d.a.pcr.toFixed(2) : "…"}</span>
         <span class="fExp">${d ? "Exp " + esc(d.exp.replace(/-\d{4}$/, "")) + (dte(d.exp) !== null ? " · " + (dte(d.exp) === 0 ? "today" : dte(d.exp) + "d") : "") : ""}</span>
@@ -492,7 +503,7 @@
     const sel = $("fnoExp");
     if (d) { sel.innerHTML = d.exps.map(e => `<option${e === d.exp ? " selected" : ""}>${esc(e)}</option>`).join(""); sel.classList.remove("hidden"); } else sel.classList.add("hidden");
     const age = d ? Math.round((Date.now() - d.at) / 60000) : null;
-    renderStatus(state.busy ? "Loading…" : state.err ? "⚠️ " + state.err : d ? `${d.sym} · ${d.ch.ts || istHM(new Date(d.at))}${age ? ` · ${age} min ago` : ""}${marketOpen() ? "" : " · market closed"}` : "");
+    body.style.opacity = d && d.old ? ".6" : ""; renderStatus(state.busy ? chainStat() : state.err ? "⚠️ " + state.err : d ? `${d.sym} · ${d.ch.ts || istHM(new Date(d.at))}${age ? age > 720 ? " · " + istDate(new Date(d.at)).split("-").reverse().join("-") : ` · ${age} min ago` : ""}${marketOpen() ? "" : " · market closed"}` : "");
     if (!d) { body.innerHTML = state.busy ? '<div class="fnoMsg">Loading NSE data…</div>' : ""; return; }
     const a = d.a, s = d.sig, ch = d.ch;
     const chkList = c => c.chk.map(x => `<li>${mark(x.ok)} ${esc(x.name)} <small>${esc(x.txt)}</small></li>`).join("");
@@ -1298,7 +1309,7 @@
     const day = istDate(); let c = expCache.get(sym);
     if (!c || c.day !== day) {
       const ci = await nse("/api/option-chain-contract-info?symbol=" + encodeURIComponent(sym));
-      lotKeep(sym, findLot(ci, 0));
+      lotKeep(sym, findLot(ci, 0)); if (((ci && ci.expiryDates) || []).length) expKeep(sym, ci.expiryDates);
       c = { day, exps: ((ci && ci.expiryDates) || []).filter(e => !expISO(e) || expISO(e) >= day) }; expCache.set(sym, c);
     }
     if (!c.exps.length) throw new Error("no expiry dates from NSE");
@@ -1735,9 +1746,12 @@
   // 12-Dec-2026: shared with Market → Order Block (js/order-block.js) - the same phone bridge, NSE / Yahoo readers and OneDrive sign-in
   window.mzMkt = { drivePut, PUT_WAIT, yahooOld, native, nativeOld, relayToken, nse, nseText, yahoo, listOf, marketOpen };
 
+  // 29-Dec-2026: NSE's website is opened in the phone a little after the app itself (market hours only, F&O used in the last 3 days), so it is ready when F&O is opened
+  const warmNse = () => { try { if (!native() || window.mzBgRun || relayMode() || clock || !marketOpen() || Date.now() - (+localStorage.getItem("fnoUsedAt") || 0) > 3 * 864e5 || state.busy || document.visibilityState !== "visible") return false; nseOld("/api/allIndices").then(j => { const v = (j && j.data || []).find(x => /INDIA VIX/i.test(x.index || x.indexSymbol || "")); if (v && num(v.last) > 0) { state.vix = num(v.last); state.vixAt = Date.now(); } }).catch(() => {}); return true; } catch (e) { return false; } };
+  setTimeout(warmNse, 7000);
   window.mzFno = {
     bgWatch, watchCount: () => watchList().length,
-    show() { const r = ensureRoot(); if (!r) return; state.open = true; r.classList.remove("hidden"); renderAll(); hsWatch(3000);
+    show() { const r = ensureRoot(); if (!r) return; state.open = true; try { localStorage.setItem("fnoUsedAt", String(Date.now())); } catch (e) {} r.classList.remove("hidden"); renderAll(); hsWatch(3000);
       if (relayMode()) { relayLoad(false); return; }
       if (!native()) return;
       if (state.tab === "scr") scrOpen(SC.fno);
@@ -1749,7 +1763,7 @@
     _bt: { usual15, nxSl, slTop: PICK.SL_TOP, MNY, stockOf, stDay: ST.DAY, ONE, expsOf, analyse, quoteOf, ltp, lotOf, expISO, chainOnly, mktOpen: marketOpen, half: HS_ICON, hsOn, netOf, isDone, s3: { points: x => s3Points(x), cut: S3.cut, g: S3.g }, native, callT, yahoo, listOf, logLoad: () => logLoad(), prefilter, hvMedian, optCost, greeks, nCdf, tick, optLevels, niftyBias: b => niftyBias(b, MK.in), nxFilter, NX, tenChecks: (b, nb, side) => tenChecks(b, nb, side, MK.in), indexChecks: (b, nb, side) => tenChecks(b.map(x => x.v ? Object.assign({}, x, { v: 0 }) : x), nb, side, MK.in, true),
       PICK, AG, RISK_FREE, PER: SCRS.fno.per, TOP: SCRS.fno.optTop, day: t => mDay(MK.in, t), hm: t => mSlot(MK.in, t), at: (t, f) => { clock = t * 1000; try { return f(); } finally { clock = 0; } },
       lots: async () => { try { await lotCsv(); } catch (e) {} return lotLoad().l; }, redraw: () => renderLog(), saved: () => relayQueue() },
-    _test: { nxBars, NXD, slotNow, usual15, nxSl, stockOf, nrText, dayMove, secLog, secBars, nxRun, nxFilter, scanNx, NX, relayPack: s => relayPack(s), proofOf, proofBox, PROOF, sumRun, sumOnOpen, loadImg, SUM, quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, watched, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
+    _test: { warmNse, chainLast, expKept, refresh: a => refresh(a), nxBars, NXD, slotNow, usual15, nxSl, stockOf, nrText, dayMove, secLog, secBars, nxRun, nxFilter, scanNx, NX, relayPack: s => relayPack(s), proofOf, proofBox, PROOF, sumRun, sumOnOpen, loadImg, SUM, quoteOf, realOf, lateBars, lotOf, sendCalls, dueNow, bgWatch, watched, logTrim, stale, isDone, studyHtml: L => studyHtml(L), logCloseOptions, inSumHs: d => sumRows(d, 4), HS, hsOn, hsTell, hsBox, hsWatch, S3, s3Points, threeOf, optCost, netOf, capOf, capLoad, netStats, netBox, slPct, setCaps: x => { CAPS = x; capTry = null; }, hdISO, optFor, idxPickChecks, sumRows, sumJpg, eodSummary, findLot, hvMedian, logWatchOptions, stats, scrNotify: list => scrNotify(SC.fno, list), logLoad: () => logLoad(), logSave: L => logSave(L), scr: SC.fno,
       indexTrend, pickChecks, scrChecks: (bars, nb, side) => tenChecks(bars, nb, side, MK.in), niftyBias, prefilter, parseChain, analyse, signal, sellSetup, trendOf, gamma, expISO, dte, FNO_CFG, state }
   };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.open && state.tab === "chain") refresh(false); sumOnOpen(); });

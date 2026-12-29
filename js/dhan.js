@@ -98,7 +98,10 @@
   }
   async function route(path, nse) {
     const u = new URL(path, "https://x"), q = x => u.searchParams.get(x) || "";
-    if (/\/option-chain-v3$/.test(u.pathname)) { const s = q("symbol"), e = q("expiry"), i = q("type") === "Indices"; if (!isoOf(e)) return nse(path); return first(i ? "cn" : "cs", () => chain(s, e, isoOf(e)), () => nse(path), likeChain); }
+    if (/\/option-chain-v3$/.test(u.pathname)) { const s = q("symbol"), e = q("expiry"), i = q("type") === "Indices"; const view = q("view") === "1"; path = path.replace("&view=1", ""); if (!isoOf(e)) return nse(path); const k = i ? "cn" : "cs", dh = () => chain(s, e, isoOf(e)), old = () => nse(path);
+      // 29-Dec-2026: the Option chain page itself (view) waits 3 s for NSE's website; then Dhan's chain, if every reading so far was good (3 at least). Calls and price checks keep the full comparison
+      if (!view || !ready() || fits(k) || !(of(k).L.length >= 3 && of(k).L.slice(-10).every(x => x === 1))) return first(k, dh, old, likeChain);
+      let n = null, ne = null; const N = first(k, dh, old, likeChain).then(x => { n = x; }, e => { ne = e || 1; }); await Promise.race([N, W.wait(3000)]); if (n) return n; try { return await dh(); } catch (e) { await N; if (n) return n; throw ne; } }
     if (/\/equity-stockIndex$/.test(u.pathname) && q("index") === "SECURITIES IN F&O") {
       const L = get(LST, null), age = L ? (Date.parse(today()) - Date.parse(L.d)) / 864e5 : 99, mine = L && age >= 0 && age <= 7 && (L.l || []).length > 20 ? L.l : null, keep = j => { const R = (j && j.data || []).filter(x => x && x.symbol && !/\s/.test(x.symbol) && x.priority !== 1); if (R.length > 20) put(LST, { d: today(), l: R.map(x => ({ symbol: x.symbol, meta: x.meta && x.meta.industry ? { industry: x.meta.industry } : undefined })) }); return j; }, rows = j => (j && j.data || []).filter(x => x && x.symbol && !/\s/.test(x.symbol) && x.priority !== 1);
       // 29-Dec-2026 (user: "takes very long to load"): the first list of a day waited for NSE's own website to open in the phone (up to 25 s a try, several tries). Who is in F&O changes rarely:
