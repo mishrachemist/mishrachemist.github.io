@@ -194,7 +194,7 @@ public class MainActivity extends Activity {
     }
 
     private static final String[][] MODES = {
-            {"full", "Production + RM"}, {"cons", "RM add (saved vouchers)"}, {"approve", "Approve production"}, {"qc", "Production QC"},
+            {"full", "Production + RM"}, {"cons", "RM add (saved vouchers)"}, {"approve", "Approve production"}, {"qc", "Production QC"}, {"qcapprove", "Approve Production QC"},
             {"m2m", "M2M SMS2 → BLRM"}, {"indent", "Indent"}, {"req", "Requisition (store issue)"},
             {"verify", "Check production (logsheet)"}, {"fix", "Correct production"}, {"stock", "ERP Stock"}, {"m2mrep", "M2M report"},
             {"prodeng", "ERP Production"}, {"rmcons", "RM Consumption"}, {"grn", "GRN"}, {"issue", "Store Issue"},
@@ -238,7 +238,7 @@ public class MainActivity extends Activity {
         final String fj = json, fm = mode, fl = label;
         new AlertDialog.Builder(this)
                 .setTitle(label)
-                .setMessage(what + (fm.equals("approve") ? "\n\nIt is approved in the ERP straight away."
+                .setMessage(what + (fm.equals("approve") || fm.equals("qcapprove") ? "\n\nIt is approved in the ERP straight away."
                         : fm.equals("verify") ? "\n\nOnly checks the date's production vouchers against the logsheet - nothing is changed. You then choose whether to correct."
                         : fm.equals("fix") ? "\n\nThe differences are put right in the ERP (vouchers updated)." : "\n\nIt is saved in the ERP straight away (no Trial)."))
                 .setPositiveButton("Start", (x, y) -> {
