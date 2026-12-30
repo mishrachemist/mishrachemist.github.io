@@ -1745,7 +1745,7 @@
   }
 
   // 12-Dec-2026: shared with Market → Order Block (js/order-block.js) - the same phone bridge, NSE / Yahoo readers and OneDrive sign-in
-  window.mzMkt = { drivePut, PUT_WAIT, yahooOld, native, nativeOld, relayToken, nse, nseText, yahoo, listOf, marketOpen };
+  window.mzMkt = { nseRaw: nseOld, drivePut, PUT_WAIT, yahooOld, native, nativeOld, relayToken, nse, nseText, yahoo, listOf, marketOpen };
 
   // 29-Dec-2026: NSE's website is opened in the phone a little after the app itself (market hours only, F&O used in the last 3 days), so it is ready when F&O is opened
   const warmNse = () => { try { if (!native() || window.mzBgRun || relayMode() || clock || !marketOpen() || Date.now() - (+localStorage.getItem("fnoUsedAt") || 0) > 3 * 864e5 || state.busy || document.visibilityState !== "visible") return false; nseOld("/api/allIndices").then(j => { const v = (j && j.data || []).find(x => /INDIA VIX/i.test(x.index || x.indexSymbol || "")); if (v && num(v.last) > 0) { state.vix = num(v.last); state.vixAt = Date.now(); } }).catch(() => {}); return true; } catch (e) { return false; } };
