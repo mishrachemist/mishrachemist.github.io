@@ -1258,8 +1258,10 @@ function tileHideApply() {
   let st = document.getElementById("tileHideStyle");
   if (!hide.length) { if (st) st.remove(); return; }
   if (!st) { st = document.createElement("style"); st.id = "tileHideStyle"; document.head.appendChild(st); }
-  st.textContent = hide.map(t => t === "fetch" ? "#bottomTabFetch,#waFetchBtn{display:none!important}"
-    : `.navItem[data-section="${t}"],[data-tab-section="${t}"],#section-${t}{display:none!important}`).join("\n");
+  // 30-Dec-2026 (user: Market stayed visible for smsqc with its tick removed): the app's own "show" rules (body.mktAllowed … !important) were stronger; :not(#…) makes these win always
+  const W = ":not(#_h1):not(#_h2):not(#_h3)";
+  st.textContent = hide.map(t => t === "fetch" ? `#bottomTabFetch${W},#waFetchBtn${W}{display:none!important}`
+    : `.navItem[data-section="${t}"]${W},[data-tab-section="${t}"]${W},#section-${t}${W}{display:none!important}`).join("\n");
   // if the page now open is one of them, go back home
   try { const open = document.querySelector(".sectionPanel:not(.hidden)"); if (open && hide.includes(String(open.id).replace(/^section-/, ""))) { const h = document.querySelector('#bottomTabBar [data-tab-action="home"]'); if (h) h.click(); } } catch (e) {}
 }

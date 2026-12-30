@@ -83,3 +83,4 @@ for (const [q, w] of [["is mahine TAT kitna hai", "tat"], ["AOP me kaun sa item 
 ok("nothing was written to OneDrive", (await p.evaluate(() => __W.writes)) === 0);
 console.log("kashvi checked", N, "wrong", bad.length); bad.slice(0, 20).forEach(x => console.log(x)); const E = errs.filter(e => !/msal|account/i.test(e)); if (E.length) console.log("page errors", E); await b.close(); if (bad.length || E.length) process.exit(1);
 await import("./lab.test.mjs");      // 30-Dec-2026: the strategy team
+await import("./tiles.test.mjs");      // 30-Dec-2026: hidden tiles of a granted account
