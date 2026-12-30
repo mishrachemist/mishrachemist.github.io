@@ -90,7 +90,7 @@
     busy = true; closeAfter = false; hookPreviews();
     // ERP work (03-Dec-2026): start an entry, explain a run's log, heats still pending - done with the app's own code, no model
     const X = window.kashviMore;
-    try { if (X && await X.local(question)) { busy = false; return; } if (await erpLocal(question)) { busy = false; return; } }
+    try { if (X && await X.local(question)) { busy = false; return; } if (window.kashviLab && await kashviLab.chat(question)) { busy = false; return; } if (await erpLocal(question)) { busy = false; return; } }
     catch (e) { busy = false; say("⚠️ " + String(e && e.message || e).slice(0, 300), false); return; }
     const att = pendingAttach; pendingAttach = null; showAttach();
     const thinking = say("Thinking...", false);
@@ -922,7 +922,15 @@
 
   window.kashviAI = ask;
   // for js/kashvi-more.js
-  window.__kv = { say, card, isHi, dateIn, today: todayIso, addDays: addDaysIso, heatsIn, offOf, getProduction, getOffspec, pendingHeats };
+  // one question to the free AI outside of the talk (js/kashvi-lab.js): its text; waits by itself at the minute's limit
+  async function once(text, tell) {
+    for (let w = 0; ; w++) {
+      const r = await fetch(BRAIN + "?kashvi=1", { method: "POST", body: JSON.stringify({ token: await getToken(), messages: [{ role: "user", content: text }], lang: "en", screen: "home" }) }); if (!r.ok) throw new Error("Kashvi's brain did not answer (" + r.status + ")");
+      const j = await r.json(); if (j.ok) return String(j.message && j.message.content || ""); if (!j.limit || w >= MAX_WAITS) throw new Error(j.error || "no reply");
+      if (tell) tell("The free AI's limit for this minute is reached - going on in 1 minute…"); await sleep(window.kashviMore && kashviMore.waitMs || 62000);
+    }
+  }
+  window.__kv = { once, say, card, isHi, dateIn, today: todayIso, addDays: addDaysIso, heatsIn, offOf, getProduction, getOffspec, pendingHeats };
   // a photo -> its text, read by the brain's vision model (owner accounts); used by Reports -> SPECTRO
   window.kashviVision = async (file, question) => vision([await imageJpeg(file)], question);
 })();
