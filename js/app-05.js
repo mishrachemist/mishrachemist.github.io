@@ -153,6 +153,12 @@ async function updateExcel(msgOverride, opts = {}) {
     return { ok: false, error: parsed.heatIssue ? "Heat number not found - " + parsed.heatIssue : "Heat number not found" };
   }
 
+  if (!heatHasData(parsed)) {   // nothing to enter: the size must not be touched either
+    statusEl.className = "err";
+    statusEl.textContent = `Heat ${parsed.heatKey}: no billet pieces and no chemistry in the message - nothing entered.`;
+    return { ok: false, error: `Heat ${parsed.heatKey}: no billet pieces or chemistry in the message`, heatKey: parsed.heatKey };
+  }
+
   // Smart validation: only warn when something in the message is actually
   // inconsistent - specifically, when a section states its own "TOTAL
   // PCS=NN" but the individual "Xmtr=Y" lines above it add up to a
@@ -866,7 +872,7 @@ function rhfDayShiftLate(text, P, rt) {   // "" = go ahead
 }
 
 function waIsPermanentError(err) {
-  return /Heat number not found|Cancelled after anomaly|No recognizable consumption|RHF transfer: (date|no )|crucible \(F-/i.test(String(err || ""));
+  return /Heat number not found|no billet pieces or chemistry|Cancelled after anomaly|No recognizable consumption|RHF transfer: (date|no )|crucible \(F-/i.test(String(err || ""));
 }
 
 /* ----- Old reports after 11:00 (15-Dec-2026) -----
@@ -993,10 +999,13 @@ async function waInboxFetch() {
         const rt = m.receivedAt ? new Date(m.receivedAt) : null;
         heatDateHint = rt && !isNaN(rt) ? { date: rt, exact: false, received: true } : null;
         const pre = parseMessage(text);
-        const oldWhy = waOldAfterCutoff(text, pre, rt, m.group);
+        const noData = !!pre.heatKey && !heatHasData(pre) && !isRhfTransferMessage(text) && !isConsumptionMessage(text);   // strip mill test result, photo caption
+        const oldWhy = noData ? "" : waOldAfterCutoff(text, pre, rt, m.group);
         // "Power consumption" (KWH/KVAH) messages are not raw-material
         // consumption - let them fall through to the skip branch.
-        if (oldWhy) {
+        if (noData) {
+          res = { label, kind: "skip", isRetry: m.isRetry, note: `heat ${pre.heatKey}: no pieces, no chemistry` };
+        } else if (oldWhy) {
           res = { label, kind: "old", isRetry: m.isRetry, note: oldWhy };
         } else if (isRhfTransferMessage(text)) {
           // Only the Day+night message is used: the one received after the
@@ -1033,7 +1042,7 @@ async function waInboxFetch() {
         }
         heatDateHint = null;
         // Remember the latest heat number seen (for the sequence rule).
-        if (!oldWhy && pre.heatKey && rt && !isNaN(rt)) {
+        if (!oldWhy && !noData && pre.heatKey && rt && !isNaN(rt)) {
           const [hd, hm, hn] = pre.heatKey.split(".").map(Number);
           let last = null;
           try { last = JSON.parse(localStorage.getItem("waLastHeat") || "null"); } catch (e) {}

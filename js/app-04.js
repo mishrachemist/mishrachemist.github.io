@@ -761,6 +761,7 @@ function wfAlt(words) { return (words || []).filter(w => String(w || "").trim())
     const P = parseMessage(text); heatDateHint = saveHint;
     if (!P.heatKey && P.heatIssue) return `<b>🔥 Heat message</b> - but: ${esc(P.heatIssue)}`;
     if (!P.heatKey) return `<b>Not recognised</b> - this message would be skipped (no heat number, and not a consumption / RHF transfer message).`;
+    if (!heatHasData(P)) return `<b>Not a billet / chemistry message</b> - heat ${esc(P.heatKey)}, but no pieces and no chemistry in it: this message would be skipped.`;
     const L = (o, got) => got ? [num(o[3]), num(o[4]), num(o[5]), num(o[6])] : ["-", "-", "-", "-"];
     const chemRow = ["C", "MN", "SI", "S", "P"].map(k => `${WF_CHEM_NAMES[k].replace(/ \(.*/, "")}: <b>${P.chem[k] == null ? "-" : esc(P.chem[k])}</b>`).join(" · ");
     return `<b>🔥 Heat ${esc(P.heatKey)}</b>${P.furnace ? " · furnace " + esc(P.furnace) : ""} · size ${esc(P.sz)}${P.dateLine ? ` · date ${P.dateLine.date}/${P.dateLine.month}` : ""}` +
@@ -1437,6 +1438,9 @@ function recoverHeatKey(lines, dateLine) {
   return { issue: `Heat no. "${srcLine}" could not be read reliably. Please correct it to D.M.N` };
 }
 
+// 30-Dec-2026: a message can carry a heat no. without being a billet / chemistry message (strip mill test result: coil size, YS, UTS, El, hardness, bend; a photo
+// caption). Such a message enters nothing - before, its missing size was taken as 160 and written over the heat's right size
+function heatHasData(P) { return !!(P && (P.gotHot || P.gotByp || P.got130 || P.gotHotOut || Object.values(P.chem).some(v => v !== null))); }
 function parseMessage(msg) {
   const F = WA_FMT.heat;   // the words of the message format (Get Started → Message Formats)
   const lines = msg.split(/\r?\n/);

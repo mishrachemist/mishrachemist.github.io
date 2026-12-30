@@ -297,8 +297,20 @@ const got = await p.evaluate(cs => cs.map(c => { const f = { heat: parseMessage,
 const late = await p.evaluate(() => { const T = (d, h) => "Billets Transferred\n" + d + "\n" + h + "\nSMS TO RHF\n20 pcs 160x4m (MIPPL)\n017 pcs\n160x(mippl)", f = (h, d, at) => !!rhfDayShiftLate(T(d, h), parseRhfTransferMessage(T(d, h)), new Date(at));
   return [f("Day shift", "05.11.2026", "2026-11-06T20:02:00+05:30"), f("Day shift", "05.11.2026", "2026-11-06T07:50:00+05:30"), f("Day+night shift", "05.11.2026", "2026-11-06T20:02:00+05:30"), f("Day shift", "06.11.2026", "2026-11-06T20:02:00+05:30"), parseRhfTransferMessage(T("05.11.2026", "Day shift")).bad.length].join(); });
 if (process.env.RHF) console.log(JSON.stringify(await p.evaluate(L => L.map(o => { const P = parseRhfTransferMessage(o.t), l = rhfDayShiftLate(o.t, P, new Date(o.rt.replace(" ", "T") + "+05:30")); return [o.row, o.rt.slice(0, 16), P.dateISO, l ? "BLOCKED" : "", (P.bad || []).join(" / "), P.own, P.party]; }).filter(x => x[3] || x[4] || x[0] > 6500), JSON.parse(fs.readFileSync(process.env.RHF, "utf8"))), null, 0).replace(/\],\[/g, "],\n["));
+// 30-Dec-2026: a strip mill test result / photo caption with a heat no. enters nothing (the heat's size was overwritten with 160). The real fetch runs, only the cloud calls are faked
+const fetchRun = await p.evaluate(async () => {
+  const test = "Heat ID- 05.11.03 (S1)\nCoil Size- 2.90×145\nYS- 351.272mpa\nUTS- 464.905mpa\nEl- 33.01%\nHardness- 73.6hrb\nBend (2T)-Pass", prod = "Date 05/11/2026\nH.no 5.11.4\nSection 130x130\nFeeded Strip Mill\n4mtr=10\nTOTAL PCS=10", chem = "Heat 5.11.4\nChemical report\nC% = 0.18\nMn% = 0.6";
+  const wrote = [], K = { getToken, waFmtLoad, xlFmtLoad, waSyncEnabled, waInboxCfg, detectFilePathForMonth, resolveWorkbook, graphFetch, patchCells, pcsMismatch, waCloudPush, showCompletionPopup, fetch: window.fetch };
+  getToken = async () => "t"; waFmtLoad = xlFmtLoad = async () => {}; waSyncEnabled = () => false; waInboxCfg = () => ({ url: "https://inbox.test/x", token: "t", lastRow: 0 }); detectFilePathForMonth = async () => "Desktop/x.xlsx"; resolveWorkbook = async () => "wb"; pcsMismatch = async () => []; waCloudPush = async () => {}; showCompletionPopup = () => {};
+  graphFetch = async () => ({ values: [["Heat"], ["5.11.3"], ["5.11.4"]], text: [["Heat"], ["5.11.3"], ["5.11.4"]] }); patchCells = async (w, s, c) => { wrote.push(JSON.stringify(c)); };
+  const at = "2026-11-06T03:00:00Z", M = [test, "Heat no-5.11.3", prod, chem, test].map((text, i) => ({ row: i + 1, group: "Strip Mill", sender: "x", text, receivedAt: at }));
+  window.fetch = async (u, o) => /inbox\.test/.test(String(u)) ? { json: async () => ({ ok: true, messages: M }) } : K.fetch(u, o); localStorage.removeItem("waInboxRetry"); localStorage.removeItem("waLastHeat");
+  await waInboxFetch(); const st = document.getElementById("status").textContent.split("\n")[0], last = JSON.parse(localStorage.getItem("waLastHeat") || "{}").n, one = await updateExcel(test, { skipConfirm: true });
+  const r = { wrote, st, last, retry: JSON.parse(localStorage.getItem("waInboxRetry") || "[]").length, one: one.ok, has: [test, prod, chem].map(t => heatHasData(parseMessage(t))).join() }; getToken = K.getToken; graphFetch = K.graphFetch; patchCells = K.patchCells; window.fetch = K.fetch; return r; });
 await b.close();
 let bad = 0;
+const frOk = fetchRun.has === "false,true,true" && fetchRun.wrote.length === 2 && fetchRun.wrote.every(x => !/[A-Z]+2"/.test(x)) && /H3/.test(fetchRun.wrote[0]) && /130/.test(fetchRun.wrote[0]) && !/H3/.test(fetchRun.wrote[1]) && /2 saved \(3 other/.test(fetchRun.st) && fetchRun.last === 4 && fetchRun.retry === 0 && fetchRun.one === false;
+if (!frOk) bad++; console.log((frOk ? "✓" : "✗") + " strip mill test result enters nothing" + (frOk ? "" : " " + JSON.stringify(fetchRun)));
 if (late !== "true,false,false,false,1") { bad++; console.log("✗ RHF day-shift message with an old date: " + late); }
 const diff = (a, e, path) => {
   if (e !== null && typeof e === "object") { for (const k of new Set([...Object.keys(e), ...Object.keys(a || {})])) diff((a || {})[k], e[k], path + "." + k); return; }
