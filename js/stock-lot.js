@@ -15,6 +15,7 @@
   const n = v => { const x = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isFinite(x) ? x : null; };
   const g = x => String(+(+x).toFixed(4));           // a measurement as typed, no trailing zeros
   const f3 = x => (+x).toFixed(3);
+  const fW = (W, k) => { const s = String(+(+W).toFixed(6)); return k && (s.split(".")[1] || "").length > 3 ? s : f3(W); };      // a known weight is shown as it was entered (0.05205, not 0.052), so that weight / volume can be checked by hand
   const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
 
   // ---- shapes: fields, diagram, calculation (lines = the formula with the numbers put in) ----
@@ -144,9 +145,9 @@
     if (!r) { out.innerHTML = ""; $("slAdd").disabled = true; return; }
     const W = d === null ? null : weightOf(r, d);
     out.innerHTML = `<div class="scMM">${r.lines.map(([fm, num, res]) => `<div class="slLine"><b>${esc(fm)}</b>${num ? `<span>= ${esc(num)}</span>` : ""}<span>= <b>${esc(res)}</b></span></div>`).join("")}
-        ${W === null ? "" : kw !== null ? `<div class="slLine"><b>Density = Weight / V</b><span>= ${g(W)} / ${f3(r.V)}</span><span>= <b>${g(d)} T/M³</b></span></div>` : `<div class="slLine"><b>Stock Weight = V × Density</b><span>= ${f3(r.V)} × ${g(d)}</span><span>= <b>${f3(W)} MT</b></span></div>
+        ${W === null ? "" : kw !== null ? `<div class="slLine"><b>Density = Weight / V</b><span>= ${fW(W, 1)} / ${f3(r.V)}</span><span>= <b>${g(d)} T/M³</b></span></div>` : `<div class="slLine"><b>Stock Weight = V × Density</b><span>= ${f3(r.V)} × ${g(d)}</span><span>= <b>${f3(W)} MT</b></span></div>
         <div class="slLine slFull"><span>${esc(r.full)} × ${g(d)}</span></div>`}</div>
-      <div class="scBig"><span>Volume</span><b>${f3(r.V)} m³</b>${W === null ? "" : `${kw !== null ? `<span>Density</span><b>${g(d)} T/M³</b>` : ""}<span>Stock Weight</span><b>${f3(W)} MT</b>`}</div>`;
+      <div class="scBig"><span>Volume</span><b>${f3(r.V)} m³</b>${W === null ? "" : `${kw !== null ? `<span>Density</span><b>${g(d)} T/M³</b>` : ""}<span>Stock Weight</span><b>${fW(W, kw !== null)} MT</b>`}</div>`;
     $("slAdd").disabled = W === null;
   }
   function renderList() {
@@ -156,7 +157,7 @@
     const tot = L.reduce((a, x) => a + x.W, 0), byMat = {};
     L.forEach(x => { byMat[x.mat] = (byMat[x.mat] || 0) + x.W; });
     box.innerHTML = `<div class="tableScroll"><table class="matrixTable"><tr><th>#</th><th>Lot No.</th><th>Material</th><th>Shape</th><th>Volume (m³)</th><th>Density</th><th>Weight (MT)</th><th></th></tr>
-      ${L.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.lot || "-")}</td><td>${esc(x.mat)}</td><td>${esc(x.shape)}. ${esc(SH[x.shape].name)}</td><td>${f3(x.V)}</td><td>${g(x.d)}</td><td><b>${f3(x.W)}</b></td>
+      ${L.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.lot || "-")}</td><td>${esc(x.mat)}</td><td>${esc(x.shape)}. ${esc(SH[x.shape].name)}</td><td>${f3(x.V)}</td><td>${g(x.d)}</td><td><b>${fW(x.W, x.wk)}</b></td>
         <td><button type="button" class="slDel" data-del="${i}" aria-label="Remove">✕</button></td></tr>`).join("")}
       ${Object.keys(byMat).length > 1 ? Object.keys(byMat).map(k => `<tr><td></td><td colspan="5">${esc(k)}</td><td><b>${f3(byMat[k])}</b></td><td></td></tr>`).join("") : ""}
       <tr><td></td><td colspan="5"><b>Total</b></td><td><b>${f3(tot)}</b></td><td></td></tr></table></div>`;
@@ -191,7 +192,7 @@
   $("slListClear").addEventListener("click", () => { if (!confirm("Remove all lots from the list?")) return; listSave([]); renderList(); });
   $("slPdf").addEventListener("click", pdf);
 
-  // ---- PDF: one page per lot (as the sheet) + a summary page when there is more than one lot ----
+  // ---- PDF: one lot = one page (as the sheet). 31-Dec-2026 (user): several lots stand under each other, as many as a page holds, with the summary below - not a page for each ----
   function pdf() {
     const L = listLoad(); if (!L.length) return;
     const { jsPDF } = window.jspdf;
@@ -200,9 +201,9 @@
     const dt = iso => iso ? iso.split("-").reverse().join("-") : "";
     const head = title => {
       doc.setDrawColor(60); doc.setLineWidth(0.6); doc.rect(M, 24, pw - 2 * M, 40);
-      try { coDrawLogo(doc, M + 6, 29, 140, 30); } catch (e) {}
+      let logo = false; try { logo = coDrawLogo(doc, M + 6, 29, 140, 30) !== false; } catch (e) {}
       doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.setTextColor(20, 20, 20);
-      try { if (COMPANY.name) coFitText(doc, COMPANY.name, pw / 2 + 50, 49, pw - 2 * M - 170, "center"); } catch (e) {}
+      try { if (COMPANY.name) coFitText(doc, COMPANY.name, pw / 2, 49, pw - 2 * M - (logo ? 304 : 16), "center"); } catch (e) {}
       doc.rect(M, 64, pw - 2 * M, 20); doc.setFontSize(11.5); doc.text(title, pw / 2, 78, { align: "center" });
       return 84;
     };
@@ -218,8 +219,7 @@
     const fix = rows => rows && rows.map(r => r.map(sup));
     const tbl = (startY, body, opts) => doc.autoTable(Object.assign({ startY, theme: "grid", margin: { left: M, right: M },
       styles: { fontSize: 9, cellPadding: 4, lineColor: [60, 60, 60], lineWidth: 0.5, textColor: 20, overflow: "linebreak" } }, opts || {}, { body: fix(body), head: fix(opts && opts.head) }));
-    L.forEach((x, i) => {
-      if (i) doc.addPage();
+    if (L.length === 1) L.forEach(x => {
       let y = head("STOCK LOT CALCULATION - SHAPE " + x.shape + ": " + SH[x.shape].name);
       tbl(y + 4, [["LOT NO.", x.lot || "", "MATERIAL", x.mat, "DATE", dt(x.date)], ["DENSITY", g(x.d) + " T/M³", { content: "", colSpan: 4 }]],
         { columnStyles: { 0: { fontStyle: "bold", cellWidth: 62 }, 2: { fontStyle: "bold", cellWidth: 66 }, 4: { fontStyle: "bold", cellWidth: 40 } } });
@@ -236,21 +236,29 @@
       }
       y = doc.lastAutoTable.finalY + 10;
       const rows = x.lines.map(([fm, num, res]) => [fm, num ? "= " + num : "", "= " + res]);
-      if (x.wk) rows.push(["Density = Weight / V", `= ${g(x.W)} / ${f3(x.V)}`, `= ${g(x.d)} T/M³`], ["Stock Weight (known)", "", `= ${f3(x.W)} MT`]);
+      if (x.wk) rows.push(["Density = Weight / V", `= ${fW(x.W, 1)} / ${f3(x.V)}`, `= ${g(x.d)} T/M³`], ["Stock Weight (known)", "", `= ${fW(x.W, 1)} MT`]);
       else rows.push(["Stock Weight = V × Density", `= ${f3(x.V)} × ${g(x.d)}`, `= ${f3(x.W)} MT`]);
       if (!x.wk) rows.push([{ content: x.full + " × " + g(x.d) + " = " + f3(x.W) + " MT", colSpan: 3, styles: { fontStyle: "bold", fillColor: [242, 242, 242] } }]);
       tbl(y, rows, { columnStyles: { 0: { fontStyle: "bold", cellWidth: 190 }, 2: { cellWidth: 95, fontStyle: "bold" } } });
       signs();
     });
     if (L.length > 1) {
-      doc.addPage();
-      const y = head("STOCK LOT VOLUME & WEIGHT - SUMMARY");
-      const tot = L.reduce((a, x) => a + x.W, 0);
-      tbl(y + 6, L.map((x, i) => [i + 1, x.lot || "", x.mat, x.shape + ". " + SH[x.shape].name, dt(x.date), f3(x.V), g(x.d), f3(x.W)])
-        .concat([[{ content: "Total", colSpan: 7, styles: { fontStyle: "bold", halign: "right" } }, { content: f3(tot), styles: { fontStyle: "bold" } }]]),
-        { head: [["#", "Lot No.", "Material", "Shape", "Date", "Volume (m³)", "Density (T/M³)", "Weight (MT)"]], headStyles: { fillColor: [221, 235, 247], textColor: 20 },
-          styles: { fontSize: 8.5, cellPadding: 3, lineColor: [60, 60, 60], lineWidth: 0.5, textColor: 20 } });
-      signs();
+      const grid = { fontSize: 8.5, cellPadding: 2.6, lineColor: [60, 60, 60], lineWidth: 0.5, textColor: 20 }, pg = { top: 92, bottom: 96, left: M, right: M }, blue = [221, 235, 247];
+      let y = 92;
+      L.forEach((x, i) => {
+        const sh = SH[x.shape], ms = sh.f.filter(([k]) => x.meas[k] != null).map(([k, lbl]) => `${k} (${lbl.replace(/^or /, "")}) = ${g(x.meas[k])} m`).join("     ");
+        const rows = [[{ content: `${i + 1}. ${x.mat}${x.lot ? "   |   Lot No. " + x.lot : ""}${x.date ? "   |   " + dt(x.date) : ""}`, colSpan: 3, styles: { fontStyle: "bold", fillColor: blue, fontSize: 9.5 } }],
+          [{ content: `Shape ${x.shape}: ${sh.name}`, colSpan: 3 }], [{ content: ms, colSpan: 3 }]].concat(x.lines.map(([fm, num, res]) => [fm, num ? "= " + num : "", "= " + res]));
+        if (x.wk) rows.push(["Density = Weight / V", `= ${fW(x.W, 1)} / ${f3(x.V)}`, `= ${g(x.d)} T/M³`]);
+        else rows.push(["Stock Weight = V × Density", `= ${f3(x.V)} × ${g(x.d)}`, `= ${f3(x.W)} MT`]);
+        tbl(y, rows, { margin: pg, pageBreak: "avoid", rowPageBreak: "avoid", styles: grid, columnStyles: { 0: { fontStyle: "bold", cellWidth: 190 }, 2: { cellWidth: 95, fontStyle: "bold" } } });
+        y = doc.lastAutoTable.finalY + 8;
+      });
+      const tot = L.reduce((a, x) => a + x.W, 0), allK = L.every(x => x.wk);
+      tbl(y + 2, L.map((x, i) => [i + 1, x.lot || "", x.mat, x.shape, dt(x.date), f3(x.V), g(x.d), fW(x.W, x.wk)])
+        .concat([[{ content: "Total", colSpan: 7, styles: { fontStyle: "bold", halign: "right" } }, { content: fW(tot, allK), styles: { fontStyle: "bold" } }]]),
+        { margin: pg, pageBreak: "avoid", head: [["#", "Lot No.", "Material", "Shape", "Date", "Volume (m³)", "Density (T/M³)", "Weight (MT)"]], headStyles: { fillColor: blue, textColor: 20 }, styles: grid });
+      const np = doc.getNumberOfPages(); for (let i = 1; i <= np; i++) { doc.setPage(i); head("STOCK LOT VOLUME & WEIGHT CALCULATION" + (np > 1 ? ` (${i} / ${np})` : "")); signs(); }
     }
     const first = L[0], name = "Stock Lot " + (L.length === 1 && first.lot ? first.lot.replace(/[^\w .-]/g, "") : "Calculation") + (first.date ? " " + dt(first.date) : "") + ".pdf";
     showPdfPreview(doc, name, "Stock Lot Calculation");

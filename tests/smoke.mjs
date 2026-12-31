@@ -705,10 +705,12 @@ const NATIVE_MOCK = (today) => {
     // 31-Dec-2026: a known weight gives the density
     const val = id => document.getElementById(id).value, W = {}, last = () => JSON.parse(localStorage.getItem("stockLotList")).slice(-1)[0], keep = () => localStorage.getItem("stockLotDens");
     set("slShape", "5"); set("slDens", "1.8"); const k0 = keep(); [["L", 5], ["W", 4], ["H", 2.5]].forEach(([k, x]) => set("slF_" + k, x)); W.off = val("slWt") === "" && /90\.000 MT/.test(document.getElementById("slResult").textContent);
-    set("slWt", "100"); W.dens = val("slDens") === "2" && /Density = Weight \/ V= 100 \/ 50\.000= 2 T\/M³/.test(document.getElementById("slResult").textContent) && /100\.000 MT/.test(document.getElementById("slResult").textContent); W.notKept = keep() === k0;
+    set("slWt", "100"); W.dens = val("slDens") === "2" && /Density = Weight \/ V= 100\.000 \/ 50\.000= 2 T\/M³/.test(document.getElementById("slResult").textContent) && /100\.000 MT/.test(document.getElementById("slResult").textContent); W.notKept = keep() === k0;
     set("slWt", "101.37"); document.getElementById("slAdd").click(); const x = last(); W.list = x.W === 101.37 && Math.abs(x.d - 2.0274) < 1e-9 && x.wk === 1; set("slF_H", "5"); W.again = val("slDens") === "1.0137"; set("slF_H", ""); W.none = val("slDens") === "" && document.getElementById("slAdd").disabled; set("slF_H", "2.5");
     set("slMat", "1"); W.mat = val("slDens") === "2.0274"; set("slWt", ""); W.back = val("slDens") === "2.26" && /113\.000 MT/.test(document.getElementById("slResult").textContent); set("slWt", "50"); set("slDens", "1.5"); W.typed = val("slWt") === "" && /75\.000 MT/.test(document.getElementById("slResult").textContent);
     set("slWt", "50"); document.getElementById("slClear").click(); W.clear = val("slWt") === "" && val("slDens") === "1.5"; set("slWt", "0"); W.zero = val("slDens") === "1.5"; set("slWt", "");
+    // several lots: one page, a small known weight not rounded
+    { const o = showPdfPreview; let pages = 0, s = ""; showPdfPreview = d => { pages = d.getNumberOfPages(); s = d.output(); }; [["L", .3], ["W", .3], ["H", .3]].forEach(([k, x]) => set("slF_" + k, x)); set("slWt", "0.05205"); document.getElementById("slAdd").click(); document.getElementById("slPdf").click(); showPdfPreview = o; W.onePage = pages === 1; W.small = /0\.05205/.test(document.getElementById("slList").textContent) && /0\.05205/.test(document.getElementById("slResult").textContent) && val("slDens") === "1.9278"; }
     document.getElementById("slPdf").click(); await new Promise(r => setTimeout(r, 2000));
     return { v, ok, res, list, W, svg: !!document.querySelector("#slDiagram svg") };
   });
