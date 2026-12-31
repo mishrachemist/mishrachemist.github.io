@@ -888,12 +888,14 @@ let SIGNATURE_IMG = "";
    Nothing about any company is kept in this code. Each person enters their own company name, short name,
    address, CM/L licence no. and logo once. It is saved in their own OneDrive (Apps folder: company.json and
    company-logo.png) and remembered on the phone. Reports print only what has been entered here. ===== */
-const COMPANY = { name: "", short: "", address: "", cml: "", logo: "", lw: 0, lh: 0, tc: "", tcw: 0, tch: 0, ls: 100, tcs: 100 };   // ls / tcs = logo size on the PDF in % (22-Dec-2026)   // logo = top of every report, tc = Test Certificate letterhead
+const COMPANY = { name: "", short: "", address: "", cml: "", logo: "", lw: 0, lh: 0, tc: "", tcw: 0, tch: 0, gp: "", gpw: 0, gph: 0, ls: 100, tcs: 100 };   // ls / tcs = logo size on the PDF in % (22-Dec-2026)   // logo = top of every report, tc = Test Certificate letterhead, gp = the group's logo (31-Dec-2026: top left of the Stock Lot report, the company logo top right)
 const COMPANY_JSON_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/company.json:/content";
 const COMPANY_LOGO_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/company-logo.png:/content";
 const COMPANY_LOGO_ITEM = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/company-logo.png";
 const COMPANY_TC_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/company-logo-tc.png:/content";
 const COMPANY_TC_ITEM = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/company-logo-tc.png";
+const COMPANY_GP_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/company-logo-group.png:/content";
+const COMPANY_GP_ITEM = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/company-logo-group.png";
 function coKey() { try { return "companyProfile:" + (account ? accountEmail(account) : ""); } catch (e) { return "companyProfile:"; } }
 function coClean(v, max) { return String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max); }
 const CO_PCT_MIN = 50, CO_PCT_MAX = 600;
@@ -927,7 +929,7 @@ function coTrimImg(url) {
   });
 }
 async function coTrimLogos() {
-  for (const [k, kw, kh] of [["logo", "lw", "lh"], ["tc", "tcw", "tch"]]) {
+  for (const [k, kw, kh] of [["logo", "lw", "lh"], ["tc", "tcw", "tch"], ["gp", "gpw", "gph"]]) {
     const src = COMPANY[k]; if (!src) continue;
     if (!(src in coTrimmed)) coTrimmed[src] = await coTrimImg(src);
     const t = coTrimmed[src];
@@ -942,6 +944,7 @@ function coApply(o) {
   const okImg = v => (typeof v === "string" && /^data:image\/(png|jpe?g);base64,/i.test(v) && v.length < 450000) ? v : "";
   COMPANY.logo = okImg(o.logo); COMPANY.lw = COMPANY.logo ? (+o.lw || 0) : 0; COMPANY.lh = COMPANY.logo ? (+o.lh || 0) : 0;
   COMPANY.tc = okImg(o.tc); COMPANY.tcw = COMPANY.tc ? (+o.tcw || 0) : 0; COMPANY.tch = COMPANY.tc ? (+o.tch || 0) : 0;
+  COMPANY.gp = okImg(o.gp); COMPANY.gpw = COMPANY.gp ? (+o.gpw || 0) : 0; COMPANY.gph = COMPANY.gp ? (+o.gph || 0) : 0;
   COMPANY.ls = coPct(o.ls); COMPANY.tcs = coPct(o.tcs);
   coTrimLogos();
   if (typeof window.reportLogoRefresh === "function") window.reportLogoRefresh();   // show / hide the "Logo on report" switches
@@ -967,6 +970,7 @@ async function companyLoadCloud() {   // this person's OneDrive, so every phone 
     const o = await r.json();
     o.logo = await coFetchImg(COMPANY_LOGO_URL, h);
     o.tc = await coFetchImg(COMPANY_TC_URL, h);
+    o.gp = await coFetchImg(COMPANY_GP_URL, h);
     coApply(o); companySaveLocal(); companyFillForm();
   } catch (e) { console.warn("company details load failed", e); }
 }
@@ -979,9 +983,9 @@ async function companySaveCloud() {
   const token = await getToken(); if (!token) throw new Error("not signed in");
   const h = { Authorization: "Bearer " + token };
   let r = await fetch(COMPANY_JSON_URL, { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, h),
-    body: JSON.stringify({ name: COMPANY.name, short: COMPANY.short, address: COMPANY.address, cml: COMPANY.cml, lw: COMPANY.lw, lh: COMPANY.lh, tcw: COMPANY.tcw, tch: COMPANY.tch, ls: COMPANY.ls, tcs: COMPANY.tcs }) });
+    body: JSON.stringify({ name: COMPANY.name, short: COMPANY.short, address: COMPANY.address, cml: COMPANY.cml, lw: COMPANY.lw, lh: COMPANY.lh, tcw: COMPANY.tcw, tch: COMPANY.tch, gpw: COMPANY.gpw, gph: COMPANY.gph, ls: COMPANY.ls, tcs: COMPANY.tcs }) });
   if (!r.ok) throw new Error("OneDrive save failed (" + r.status + ")");
-  for (const [img, putUrl, itemUrl] of [[COMPANY.logo, COMPANY_LOGO_URL, COMPANY_LOGO_ITEM], [COMPANY.tc, COMPANY_TC_URL, COMPANY_TC_ITEM]]) {
+  for (const [img, putUrl, itemUrl] of [[COMPANY.logo, COMPANY_LOGO_URL, COMPANY_LOGO_ITEM], [COMPANY.tc, COMPANY_TC_URL, COMPANY_TC_ITEM], [COMPANY.gp, COMPANY_GP_URL, COMPANY_GP_ITEM]]) {
     if (img) {
       r = await fetch(putUrl, { method: "PUT", headers: Object.assign({ "Content-Type": "image/png" }, h), body: coDataUrlToBlob(img) });
       if (!r.ok) throw new Error("Logo save failed (" + r.status + ")");
@@ -1009,6 +1013,7 @@ async function coProcessImage(file) {   // picture -> { url, w, h } (PNG, small 
 async function companyLogoFromFile(file, which) {
   const im = await coProcessImage(file);
   if (which === "tc") { COMPANY.tc = im.url; COMPANY.tcw = im.w; COMPANY.tch = im.h; }
+  else if (which === "gp") { COMPANY.gp = im.url; COMPANY.gpw = im.w; COMPANY.gph = im.h; }
   else { COMPANY.logo = im.url; COMPANY.lw = im.w; COMPANY.lh = im.h; }
   coTrimLogos();
 }
@@ -1018,7 +1023,7 @@ function companyFillForm() {
   companyPreview();
 }
 function companyPreview() {
-  [["coLogoPreview", "coLogoNone", COMPANY.logo], ["coTcPreview", "coTcNone", COMPANY.tc]].forEach(([iid, nid, url]) => {
+  [["coLogoPreview", "coLogoNone", COMPANY.logo], ["coTcPreview", "coTcNone", COMPANY.tc], ["coGpPreview", "coGpNone", COMPANY.gp]].forEach(([iid, nid, url]) => {
     const im = document.getElementById(iid), no = document.getElementById(nid);
     if (im) { if (url) { im.src = url; im.style.display = ""; } else { im.removeAttribute("src"); im.style.display = "none"; } }
     if (no) no.style.display = url ? "none" : "";
@@ -1034,7 +1039,7 @@ function coStatus(msg, ok) {
   el.textContent = msg; el.style.color = ok === false ? "#e0584b" : (ok ? "#3fae6a" : "var(--muted)");
 }
 document.addEventListener("click", async e => {
-  const b = e.target && e.target.closest && e.target.closest("#coLogoBtn, #coLogoClear, #coTcBtn, #coTcClear, #coSaveBtn, .coSizeBtn");
+  const b = e.target && e.target.closest && e.target.closest("#coLogoBtn, #coLogoClear, #coTcBtn, #coTcClear, #coGpBtn, #coGpClear, #coSaveBtn, .coSizeBtn");
   if (!b) return;
   if (b.classList.contains("coSizeBtn")) {   // 22-Dec-2026: logo size on the PDF, - / + 10 % (50 - 600 %)
     const k = b.dataset.k === "tcs" ? "tcs" : "ls";
@@ -1045,10 +1050,12 @@ document.addEventListener("click", async e => {
   }
   if (b.id === "coLogoBtn") { const inp = document.getElementById("coLogoInput"); if (inp) inp.click(); return; }
   if (b.id === "coTcBtn") { const inp = document.getElementById("coTcInput"); if (inp) inp.click(); return; }
+  if (b.id === "coGpBtn") { const inp = document.getElementById("coGpInput"); if (inp) inp.click(); return; }
+  if (b.id === "coGpClear") { COMPANY.gp = ""; COMPANY.gpw = 0; COMPANY.gph = 0; companyPreview(); coStatus("Group logo removed. Tap \"Save company details\" to keep this.", null); return; }
   if (b.id === "coTcClear") { COMPANY.tc = ""; COMPANY.tcw = 0; COMPANY.tch = 0; companyPreview(); coStatus("Test Certificate logo removed. Tap \"Save company details\" to keep this.", null); return; }
   if (b.id === "coLogoClear") { COMPANY.logo = ""; COMPANY.lw = 0; COMPANY.lh = 0; companyPreview(); coStatus("Logo removed. Tap \"Save company details\" to keep this.", null); return; }
   const val = id => { const el = document.getElementById(id); return el ? el.value : ""; };
-  coApply({ name: val("coName"), short: val("coShort"), address: val("coAddress"), cml: val("coCml"), logo: COMPANY.logo, lw: COMPANY.lw, lh: COMPANY.lh, tc: COMPANY.tc, tcw: COMPANY.tcw, tch: COMPANY.tch, ls: COMPANY.ls, tcs: COMPANY.tcs });
+  coApply({ name: val("coName"), short: val("coShort"), address: val("coAddress"), cml: val("coCml"), logo: COMPANY.logo, lw: COMPANY.lw, lh: COMPANY.lh, tc: COMPANY.tc, tcw: COMPANY.tcw, tch: COMPANY.tch, gp: COMPANY.gp, gpw: COMPANY.gpw, gph: COMPANY.gph, ls: COMPANY.ls, tcs: COMPANY.tcs });
   companySaveLocal(); companyFillForm();
   coStatus("Saving ...", null);
   try { await companySaveCloud(); coStatus("✅ Saved. Reports now print these details - and nothing else about the company.", true); }
@@ -1056,10 +1063,10 @@ document.addEventListener("click", async e => {
 });
 document.addEventListener("change", async e => {
   const fid = e.target && e.target.id;
-  if (fid !== "coLogoInput" && fid !== "coTcInput") return;
+  if (fid !== "coLogoInput" && fid !== "coTcInput" && fid !== "coGpInput") return;
   const f = e.target.files && e.target.files[0]; e.target.value = "";
   if (!f) return;
-  try { await companyLogoFromFile(f, fid === "coTcInput" ? "tc" : "logo"); companyPreview(); coStatus("Logo ready. Tap \"Save company details\" to keep it.", null); }
+  try { await companyLogoFromFile(f, fid === "coTcInput" ? "tc" : fid === "coGpInput" ? "gp" : "logo"); companyPreview(); coStatus("Logo ready. Tap \"Save company details\" to keep it.", null); }
   catch (err) { coStatus("Logo could not be used: " + (err && err.message ? err.message : err), false); }
 });
 /* ---- helpers the reports use ---- */
@@ -1068,6 +1075,11 @@ function coTag(x) { const n = COMPANY.short || COMPANY.name; return (n ? n + "  
 function coPrintLogo() {   // 22-Dec-2026: the report logo as printed - empty margins cut off when that is ready ({ url, w, h } or null)
   const src = COMPANY.logo; if (!src) return null;
   return COMPANY.logoPrintOf === src ? { url: COMPANY.logoPrint, w: COMPANY.lwP, h: COMPANY.lhP } : { url: src, w: COMPANY.lw, h: COMPANY.lh };
+}
+function coDrawIn(doc, k, x, y, maxW, maxH, right) {   // 31-Dec-2026: a logo ("logo" or "gp") fitted in a fixed box, in the middle of its height, at its left or right edge
+  const src = COMPANY[k]; if (!src || !reportLogoOn()) return false;
+  const p = k === "gp" ? "gp" : "l", cut = COMPANY[k + "PrintOf"] === src, img = cut ? COMPANY[k + "Print"] : src, iw = COMPANY[p + (cut ? "wP" : "w")], ih = COMPANY[p + (cut ? "hP" : "h")];
+  try { const s = iw && ih ? Math.min(maxW / iw, maxH / ih) : 0, w = s ? iw * s : maxW, h = s ? ih * s : maxH; doc.addImage(img, /^data:image\/jpe?g/i.test(img) ? "JPEG" : "PNG", right ? x + maxW - w : x, y + (maxH - h) / 2, w, h); return true; } catch (e) { return false; }
 }
 function coDrawLogo(doc, x, y, maxW, maxH, forTc) {   // forTc: the Test Certificate logo if one was added, else the main logo   // logo fitted inside the box, keeping its shape; prints nothing when there is no logo
   if (!reportLogoOn()) return false;   // "Logo on report" switched off

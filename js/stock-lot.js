@@ -201,9 +201,9 @@
     const dt = iso => iso ? iso.split("-").reverse().join("-") : "";
     const head = title => {
       doc.setDrawColor(60); doc.setLineWidth(0.6); doc.rect(M, 24, pw - 2 * M, 40);
-      let logo = false; try { logo = coDrawLogo(doc, M + 6, 29, 140, 30) !== false; } catch (e) {}
+      let logo = false; try { const a = coDrawIn(doc, "gp", M + 6, 28, 130, 32), b = coDrawIn(doc, "logo", pw - M - 136, 28, 130, 32, true); logo = a || b; } catch (e) {}   // group logo left, company logo right
       doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.setTextColor(20, 20, 20);
-      try { if (COMPANY.name) coFitText(doc, COMPANY.name, pw / 2, 49, pw - 2 * M - (logo ? 304 : 16), "center"); } catch (e) {}
+      try { if (COMPANY.name) coFitText(doc, COMPANY.name, pw / 2, 49, pw - 2 * M - (logo ? 288 : 16), "center"); } catch (e) {}
       doc.rect(M, 64, pw - 2 * M, 20); doc.setFontSize(11.5); doc.text(title, pw / 2, 78, { align: "center" });
       return 84;
     };
@@ -219,6 +219,24 @@
     const fix = rows => rows && rows.map(r => r.map(sup));
     const tbl = (startY, body, opts) => doc.autoTable(Object.assign({ startY, theme: "grid", margin: { left: M, right: M },
       styles: { fontSize: 9, cellPadding: 4, lineColor: [60, 60, 60], lineWidth: 0.5, textColor: 20, overflow: "linebreak" } }, opts || {}, { body: fix(body), head: fix(opts && opts.head) }));
+    // 31-Dec-2026 (user): a density report (weight known) of a box shows the box with its length, width and height; lots measured in the same box share one drawing
+    const cm = v => v < 1 ? g(v * 100) + " cm" : g(v) + " m";
+    const drawBox = (x, y, w, h, m) => {      // the box inside x, y, w, h (its dimension lines included)
+      const mx = Math.max(m.L, m.W, m.H), q = v => Math.max(v / mx, 0.22), l = q(m.L), d = q(m.W) * 0.42, t = q(m.H), s = Math.min((w - 80) / (l + d), (h - 44) / (t + d * 0.8)), fw = l * s, fh = t * s, dx = d * s, dy = d * s * 0.8;
+      const x0 = x + (w - 46 - fw - dx) / 2, y1 = y + 8 + dy, x1 = x0 + fw, y2 = y1 + fh, ln = (a, b, c, e) => doc.line(a, b, c, e);
+      doc.setDrawColor(20); doc.setLineWidth(1.5); doc.setLineJoin("round"); doc.setLineCap("round"); doc.rect(x0, y1, fw, fh); ln(x0, y1, x0 + dx, y1 - dy); ln(x1, y1, x1 + dx, y1 - dy); ln(x1, y2, x1 + dx, y2 - dy); ln(x0 + dx, y1 - dy, x1 + dx, y1 - dy); ln(x1 + dx, y1 - dy, x1 + dx, y2 - dy);
+      doc.setLineWidth(0.6); doc.setFillColor(20, 20, 20); doc.setTextColor(20, 20, 20); doc.setFont("helvetica", "bold"); doc.setFontSize(10);
+      const dim = (ax, ay, bx, by) => { const n1 = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / n1, uy = (by - ay) / n1; ln(ax, ay, bx, by); [[ax, ay, 1], [bx, by, -1]].forEach(([px, py, k]) => { doc.triangle(px, py, px + k * ux * 7 - uy * 2.6, py + k * uy * 7 + ux * 2.6, px + k * ux * 7 + uy * 2.6, py + k * uy * 7 - ux * 2.6, "F"); ln(px - uy * 5, py + ux * 5, px + uy * 5, py - ux * 5); }); };
+      dim(x0, y2 + 12, x1, y2 + 12); doc.text(cm(m.L), (x0 + x1) / 2, y2 + 27, { align: "center" });
+      dim(x1 + dx + 12, y1 - dy, x1 + dx + 12, y2 - dy); doc.text(cm(m.H), x1 + dx + 20, (y1 + y2) / 2 - dy + 3);
+      dim(x1 + 9, y2 + 7, x1 + dx + 9, y2 - dy + 7); doc.text(cm(m.W), x1 + dx / 2 + 19, y2 - dy / 2 + 17);
+    };
+    const boxes = (y, bottom) => {
+      const seen = {}, B = L.filter(x => x.wk && x.shape === "5").filter(x => { const k = [x.meas.L, x.meas.W, x.meas.H].join("|"); if (seen[k]) { seen[k].push(x); return false; } seen[k] = [x]; return true; }).map(x => ({ m: x.meas, of: seen[[x.meas.L, x.meas.W, x.meas.H].join("|")] })); if (!B.length) return;
+      const per = Math.min(B.length, 3), w = (pw - 2 * M) / per, full = per === 1 ? 210 : 160; let h = full;
+      B.forEach((b, i) => { if (i % per === 0) { if (i) y += h + 26; h = Math.min(full, bottom - y - 18); if (h < 110) { doc.addPage(); y = 96; h = full; } } const x = M + (i % per) * w; doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(20, 20, 20);
+        const names = [...new Set(b.of.map(z => z.lot).filter(Boolean))], ti = (names.length === 1 ? names[0] : "Density box") + (B.length > 1 ? " (No. " + b.of.map(z => L.indexOf(z) + 1).join(", ") + ")" : ""); coFitText(doc, ti, x + w / 2, y + 12, w - 10, "center"); drawBox(x, y + 18, w, h, b.m); });
+    };
     if (L.length === 1) L.forEach(x => {
       let y = head("STOCK LOT CALCULATION - SHAPE " + x.shape + ": " + SH[x.shape].name);
       tbl(y + 4, [["LOT NO.", x.lot || "", "MATERIAL", x.mat, "DATE", dt(x.date)], ["DENSITY", g(x.d) + " T/M³", { content: "", colSpan: 4 }]],
@@ -240,7 +258,7 @@
       else rows.push(["Stock Weight = V × Density", `= ${f3(x.V)} × ${g(x.d)}`, `= ${f3(x.W)} MT`]);
       if (!x.wk) rows.push([{ content: x.full + " × " + g(x.d) + " = " + f3(x.W) + " MT", colSpan: 3, styles: { fontStyle: "bold", fillColor: [242, 242, 242] } }]);
       tbl(y, rows, { columnStyles: { 0: { fontStyle: "bold", cellWidth: 190 }, 2: { cellWidth: 95, fontStyle: "bold" } } });
-      signs();
+      boxes(doc.lastAutoTable.finalY + 16, ph - 90); if (doc.getNumberOfPages() > 1) head("STOCK LOT CALCULATION"); signs();
     });
     if (L.length > 1) {
       const grid = { fontSize: 8.5, cellPadding: 2.6, lineColor: [60, 60, 60], lineWidth: 0.5, textColor: 20 }, pg = { top: 92, bottom: 96, left: M, right: M }, blue = [221, 235, 247];
@@ -258,6 +276,7 @@
       tbl(y + 2, L.map((x, i) => [i + 1, x.lot || "", x.mat, x.shape, dt(x.date), f3(x.V), g(x.d), fW(x.W, x.wk)])
         .concat([[{ content: "Total", colSpan: 7, styles: { fontStyle: "bold", halign: "right" } }, { content: fW(tot, allK), styles: { fontStyle: "bold" } }]]),
         { margin: pg, pageBreak: "avoid", head: [["#", "Lot No.", "Material", "Shape", "Date", "Volume (m³)", "Density (T/M³)", "Weight (MT)"]], headStyles: { fillColor: blue, textColor: 20 }, styles: grid });
+      boxes(doc.lastAutoTable.finalY + 14, ph - 90);
       const np = doc.getNumberOfPages(); for (let i = 1; i <= np; i++) { doc.setPage(i); head("STOCK LOT VOLUME & WEIGHT CALCULATION" + (np > 1 ? ` (${i} / ${np})` : "")); signs(); }
     }
     const first = L[0], name = "Stock Lot " + (L.length === 1 && first.lot ? first.lot.replace(/[^\w .-]/g, "") : "Calculation") + (first.date ? " " + dt(first.date) : "") + ".pdf";

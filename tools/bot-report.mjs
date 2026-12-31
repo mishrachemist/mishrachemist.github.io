@@ -129,7 +129,7 @@ function pageInit({ email, token, exp }) {
     try { await companyLoadCloud(); } catch (e) {}   // the company details saved in the app
     // 07-Dec-2026: reports for Telegram carry NO company logo (nor the Test Certificate letterhead picture), and in place
     // of the owner's signature only his name "Durgesh Mishra" (written where the signature picture goes)
-    COMPANY.logo = ""; COMPANY.lw = 0; COMPANY.lh = 0; COMPANY.tc = ""; COMPANY.tcw = 0; COMPANY.tch = 0;
+    COMPANY.logo = ""; COMPANY.lw = 0; COMPANY.lh = 0; COMPANY.tc = ""; COMPANY.tcw = 0; COMPANY.tch = 0; COMPANY.gp = ""; COMPANY.gpw = 0; COMPANY.gph = 0;
     window.companyLoadCloud = async () => {};
     const c = document.createElement("canvas"); c.width = 760; c.height = 470;
     const g = c.getContext("2d"); g.fillStyle = "#14213d"; g.textAlign = "center"; g.textBaseline = "middle";
