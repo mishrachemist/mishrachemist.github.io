@@ -702,10 +702,19 @@ const NATIVE_MOCK = (today) => {
     document.getElementById("slAdd").click();
     const list = document.getElementById("slList").textContent;
     document.getElementById("slPdf").click(); await new Promise(r => setTimeout(r, 2500));
-    return { v, ok, res, list, svg: !!document.querySelector("#slDiagram svg") };
+    // 31-Dec-2026: a known weight gives the density
+    const val = id => document.getElementById(id).value, W = {}, last = () => JSON.parse(localStorage.getItem("stockLotList")).slice(-1)[0], keep = () => localStorage.getItem("stockLotDens");
+    set("slShape", "5"); set("slDens", "1.8"); const k0 = keep(); [["L", 5], ["W", 4], ["H", 2.5]].forEach(([k, x]) => set("slF_" + k, x)); W.off = val("slWt") === "" && /90\.000 MT/.test(document.getElementById("slResult").textContent);
+    set("slWt", "100"); W.dens = val("slDens") === "2" && /Density = Weight \/ V= 100 \/ 50\.000= 2 T\/M³/.test(document.getElementById("slResult").textContent) && /100\.000 MT/.test(document.getElementById("slResult").textContent); W.notKept = keep() === k0;
+    set("slWt", "101.37"); document.getElementById("slAdd").click(); const x = last(); W.list = x.W === 101.37 && Math.abs(x.d - 2.0274) < 1e-9 && x.wk === 1; set("slF_H", "5"); W.again = val("slDens") === "1.0137"; set("slF_H", ""); W.none = val("slDens") === "" && document.getElementById("slAdd").disabled; set("slF_H", "2.5");
+    set("slMat", "1"); W.mat = val("slDens") === "2.0274"; set("slWt", ""); W.back = val("slDens") === "2.26" && /113\.000 MT/.test(document.getElementById("slResult").textContent); set("slWt", "50"); set("slDens", "1.5"); W.typed = val("slWt") === "" && /75\.000 MT/.test(document.getElementById("slResult").textContent);
+    set("slWt", "50"); document.getElementById("slClear").click(); W.clear = val("slWt") === "" && val("slDens") === "1.5"; set("slWt", "0"); W.zero = val("slDens") === "1.5"; set("slWt", "");
+    document.getElementById("slPdf").click(); await new Promise(r => setTimeout(r, 2000));
+    return { v, ok, res, list, W, svg: !!document.querySelector("#slDiagram svg") };
   });
   if (!r.ok) fails.push("E: lot formulas " + JSON.stringify(r.v));
   if (!/226\.090 m³/.test(r.res) || !/404\.700 MT/.test(r.res) || !/\[2\.1\/6 × \(13×11\.22 \+ 9×8\.17/.test(r.res)) fails.push("E: lot screen " + r.res.slice(0, 300));
+  if (Object.values(r.W).some(x => !x)) fails.push("E: known weight " + JSON.stringify(r.W));
   if (!/L-7/.test(r.list) || !/Total/.test(r.list) || !r.svg) fails.push("E: lot list " + r.list.slice(0, 200));
   errs.forEach(e => fails.push("E: " + e));
   console.log(`E stock lot: frustum ${r.v.s1.toFixed(3)} m³, list ${r.list.length} chars, ${errs.length} page errors`);

@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/ https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/ https://cdn.jsdelivr.net/npm/exceljs@4.4.0/ https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1/ blob:; worker-src 'self' blob: https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1/; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://moltrix-relay.mishrachemist.workers.dev https://get.geojs.io https://cdn.jsdelivr.net/npm/@tesseract.js-data/ https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1/ https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "e36cc8a030"; const APP_BUILT = "2026.12.30.1748";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "32ac090f4b"; const APP_BUILT = "2026.12.31.1153";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -1467,6 +1467,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
               <div><label for="slMat">Material</label><select id="slMat"></select></div>
               <div id="slMatOtherWrap" class="hidden"><label for="slMatOther">Material name</label><input type="text" id="slMatOther" autocomplete="off"></div>
               <div><label for="slDens">Density (T/M³)</label><input type="number" inputmode="decimal" step="any" min="0" id="slDens"></div>
+              <div><label for="slWt">Weight (MT), if known</label><input type="number" inputmode="decimal" step="any" min="0" id="slWt"></div>
             </div>
             <div class="scGrid slFields" id="slFields"></div>
             <div id="slGridWrap" class="hidden">
@@ -3436,7 +3437,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 <script src="js/iso-monthly-pack.js?v=f527b46b9c"></script>
 <script src="js/sticky-sponge-iron.js?v=ad998a7ea8"></script>
 <script src="js/solution-calc.js?v=cd91b6208e"></script>
-<script src="js/stock-lot.js?v=1630e2888c"></script>
+<script src="js/stock-lot.js?v=7bfa498045"></script>
 <script src="js/erp-stock.js?v=583e74f36a"></script>
 <script type="text/plain" class="mzLazy" data-src="js/element-periodic-table.js?v=29d33d3948"></script>
 <script type="text/plain" class="mzLazy" data-src="js/element-safety-posters.js?v=05f718ea55"></script>

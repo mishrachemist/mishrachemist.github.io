@@ -97,7 +97,7 @@
   };
 
   // ---- form state ----
-  let st = { shape: "1", mat: "0", dens: "1.79", lot: "", date: "", m: {}, rows: [["", "", "", ""], ["", "", "", ""], ["", "", "", ""], ["", "", "", ""]] };
+  let st = { shape: "1", mat: "0", dens: "1.79", wt: "", lot: "", date: "", m: {}, rows: [["", "", "", ""], ["", "", "", ""], ["", "", "", ""], ["", "", "", ""]] };
   try { const s = JSON.parse(localStorage.getItem(LS_FORM) || "null"); if (s && SH[s.shape]) st = Object.assign(st, s); } catch (e) {}
   const save = () => { try { localStorage.setItem(LS_FORM, JSON.stringify(st)); } catch (e) {} };
   const listLoad = () => { try { return JSON.parse(localStorage.getItem(LS_LIST) || "[]"); } catch (e) { return []; } };
@@ -123,8 +123,14 @@
       $("slGridBody").innerHTML = st.rows.map((r, i) => `<tr><td>${i + 1}</td>${r.map((v, j) => `<td><input type="number" inputmode="decimal" step="any" min="0" data-r="${i}" data-c="${j}" value="${esc(v)}" aria-label="Square ${i + 1} h${j + 1}"></td>`).join("")}<td data-avg="${i}"></td><td data-vol="${i}"></td></tr>`).join("");
     }
   }
+  // 31-Dec-2026 (user): a known weight gives the density (weight / volume). While the weight box is filled it decides; typing a density empties it again. st.dens stays the density
+  // entered by hand: a density worked out is never kept for the material by itself
+  const known = () => { const w = n(st.wt); return w !== null && w > 0 ? w : null; };
+  const densOf = r => { const w = known(); if (w === null) return n(st.dens); return r && r.V > 0 ? w / r.V : null; };
+  const weightOf = (r, d) => { const w = known(); return w !== null ? w : r.V * d; };
   function render() {
-    const sh = SH[st.shape], m = measures(), d = n(st.dens), r = sh.calc(m);
+    const sh = SH[st.shape], m = measures(), r = sh.calc(m), kw = known(), d = densOf(r);
+    if (kw !== null) $("slDens").value = d === null ? "" : g(d);
     if (sh.grid) {
       const s = m.s;
       st.rows.forEach((row, i) => {
@@ -136,11 +142,11 @@
     }
     const out = $("slResult");
     if (!r) { out.innerHTML = ""; $("slAdd").disabled = true; return; }
-    const W = d === null ? null : r.V * d;
+    const W = d === null ? null : weightOf(r, d);
     out.innerHTML = `<div class="scMM">${r.lines.map(([fm, num, res]) => `<div class="slLine"><b>${esc(fm)}</b>${num ? `<span>= ${esc(num)}</span>` : ""}<span>= <b>${esc(res)}</b></span></div>`).join("")}
-        ${W === null ? "" : `<div class="slLine"><b>Stock Weight = V × Density</b><span>= ${f3(r.V)} × ${g(d)}</span><span>= <b>${f3(W)} MT</b></span></div>
+        ${W === null ? "" : kw !== null ? `<div class="slLine"><b>Density = Weight / V</b><span>= ${g(W)} / ${f3(r.V)}</span><span>= <b>${g(d)} T/M³</b></span></div>` : `<div class="slLine"><b>Stock Weight = V × Density</b><span>= ${f3(r.V)} × ${g(d)}</span><span>= <b>${f3(W)} MT</b></span></div>
         <div class="slLine slFull"><span>${esc(r.full)} × ${g(d)}</span></div>`}</div>
-      <div class="scBig"><span>Volume</span><b>${f3(r.V)} m³</b>${W === null ? "" : `<span>Stock Weight</span><b>${f3(W)} MT</b>`}</div>`;
+      <div class="scBig"><span>Volume</span><b>${f3(r.V)} m³</b>${W === null ? "" : `${kw !== null ? `<span>Density</span><b>${g(d)} T/M³</b>` : ""}<span>Stock Weight</span><b>${f3(W)} MT</b>`}</div>`;
     $("slAdd").disabled = W === null;
   }
   function renderList() {
@@ -158,25 +164,26 @@
 
   // ---- events ----
   function syncHead() {
-    st.shape = $("slShape").value; st.mat = $("slMat").value; st.dens = $("slDens").value; st.lot = $("slLot").value; st.date = $("slDate").value;
+    st.shape = $("slShape").value; st.mat = $("slMat").value; if (known() === null) st.dens = $("slDens").value; st.lot = $("slLot").value; st.date = $("slDate").value;
     $("slMatOtherWrap").classList.toggle("hidden", +st.mat !== MAT.length - 1);
   }
   $("slShape").addEventListener("change", () => { syncHead(); buildFields(); render(); save(); });
   $("slMat").addEventListener("change", () => {
     const m = MAT[+$("slMat").value], kept = densLoad()[m[0]], d = kept != null ? kept : m[1];
-    if (d !== null) $("slDens").value = g(d);
+    if (d !== null) { st.dens = g(d); if (known() === null) $("slDens").value = st.dens; }
     syncHead(); render(); save();
   });
-  ["slDens", "slLot", "slDate", "slMatOther"].forEach(id => $(id).addEventListener("input", () => { syncHead(); render(); save(); if (id === "slDens") densKeep(); }));
+  $("slWt").addEventListener("input", () => { st.wt = $("slWt").value; if (known() === null) $("slDens").value = st.dens; render(); save(); });
+  ["slDens", "slLot", "slDate", "slMatOther"].forEach(id => $(id).addEventListener("input", () => { if (id === "slDens") { st.wt = ""; $("slWt").value = ""; } syncHead(); render(); save(); if (id === "slDens") densKeep(); }));
   $("slFields").addEventListener("input", e => { const k = e.target.dataset.k; if (!k) return; st.m[k] = e.target.value; render(); save(); });
   $("slGridBody").addEventListener("input", e => { const r = e.target.dataset.r, c = e.target.dataset.c; if (r == null) return; st.rows[+r][+c] = e.target.value; render(); save(); });
   $("slGridAdd").addEventListener("click", () => { st.rows.push(["", "", "", ""]); buildFields(); render(); save(); });
-  $("slClear").addEventListener("click", () => { st.m = {}; st.rows = [["", "", "", ""], ["", "", "", ""], ["", "", "", ""], ["", "", "", ""]]; buildFields(); render(); save(); });
+  $("slClear").addEventListener("click", () => { st.m = {}; st.wt = ""; $("slWt").value = ""; $("slDens").value = st.dens; st.rows = [["", "", "", ""], ["", "", "", ""], ["", "", "", ""], ["", "", "", ""]]; buildFields(); render(); save(); });
   $("slAdd").addEventListener("click", () => {
-    const sh = SH[st.shape], m = measures(), d = n(st.dens), r = sh.calc(m); if (!r || d === null) return;
+    const sh = SH[st.shape], m = measures(), r = sh.calc(m), d = densOf(r); if (!r || d === null) return;
     const meas = sh.grid ? { s: m.s, rows: m.rows.filter(x => x.some(v => v !== null)) } : Object.fromEntries(sh.f.map(([k]) => [k, m[k]]).filter(x => x[1] !== null));
     const L = listLoad();
-    L.push({ lot: st.lot.trim(), mat: material(), date: st.date, shape: st.shape, meas, d, V: r.V, W: r.V * d, lines: r.lines, full: r.full });
+    L.push({ lot: st.lot.trim(), mat: material(), date: st.date, shape: st.shape, meas, d, V: r.V, W: weightOf(r, d), wk: known() !== null ? 1 : 0, lines: r.lines, full: r.full });
     listSave(L); renderList();
     if (window.mzToast) window.mzToast("Lot added");
   });
@@ -229,8 +236,9 @@
       }
       y = doc.lastAutoTable.finalY + 10;
       const rows = x.lines.map(([fm, num, res]) => [fm, num ? "= " + num : "", "= " + res]);
-      rows.push(["Stock Weight = V × Density", `= ${f3(x.V)} × ${g(x.d)}`, `= ${f3(x.W)} MT`]);
-      rows.push([{ content: x.full + " × " + g(x.d) + " = " + f3(x.W) + " MT", colSpan: 3, styles: { fontStyle: "bold", fillColor: [242, 242, 242] } }]);
+      if (x.wk) rows.push(["Density = Weight / V", `= ${g(x.W)} / ${f3(x.V)}`, `= ${g(x.d)} T/M³`], ["Stock Weight (known)", "", `= ${f3(x.W)} MT`]);
+      else rows.push(["Stock Weight = V × Density", `= ${f3(x.V)} × ${g(x.d)}`, `= ${f3(x.W)} MT`]);
+      if (!x.wk) rows.push([{ content: x.full + " × " + g(x.d) + " = " + f3(x.W) + " MT", colSpan: 3, styles: { fontStyle: "bold", fillColor: [242, 242, 242] } }]);
       tbl(y, rows, { columnStyles: { 0: { fontStyle: "bold", cellWidth: 190 }, 2: { cellWidth: 95, fontStyle: "bold" } } });
       signs();
     });
@@ -249,7 +257,7 @@
   }
 
   // ---- start ----
-  $("slShape").value = st.shape; $("slMat").value = st.mat; $("slDens").value = st.dens; $("slLot").value = st.lot;
+  $("slShape").value = st.shape; $("slMat").value = st.mat; $("slDens").value = st.dens; $("slWt").value = st.wt; $("slLot").value = st.lot;
   $("slDate").value = st.date || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   syncHead(); buildFields(); render(); renderList();
   window.mzStockLot = { calc: (shape, m) => SH[shape].calc(m), SH };
