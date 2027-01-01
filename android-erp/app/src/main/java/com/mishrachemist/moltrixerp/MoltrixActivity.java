@@ -188,6 +188,8 @@ public class MoltrixActivity extends FragmentActivity {
         if (web.getUrl() == null) web.loadUrl(startUrl(getIntent())); else pageReady = true;
         new Handler(Looper.getMainLooper()).postDelayed(() -> { if (!pageReady) { pageReady = true; maybeHideCover(); } }, 25_000);   // a very slow / no network: the page itself (it says what is wrong)
         if (prefs(this).getBoolean("notify", false)) NotifyWorker.schedule(this);
+        GreetWorker.schedule(this);      // 🎉 festival greeting cards
+        if (!prefs(this).getBoolean("greetAsked", false)) { prefs(this).edit().putBoolean("greetAsked", true).apply(); askNotifyPermission(); }   // asked once
         if (LiveService.on(this)) { LiveService.Alarm.schedule(this); LiveService.ensure(this); }      // 📡 live seconds
         if (GammaAlarm.on(this)) GammaAlarm.schedule(this);   // keep the gamma watch's alarm booked
         DhanToken.opened(this);      // 🔑 the Dhan token renews itself

@@ -1,0 +1,32 @@
+// id, title (script), wish, sky, dates
+const N = ["#050817", "#0b1438", "#2a2350"], F = ["#0d0717", "#2a0f2e", "#5a2233"], D = ["#140b2e", "#5a2350", "#e0703c"];
+export default [
+ ["newyear-2028", "Happy New Year", "May you reach every peak you aim for in 2028, with good health, happiness and success.", N, ["2028-01-01"], { art: "newyear", year: "2028", seed: 20270101, name: "New Year 2028" }],
+ ["newyear-2027", "Happy New Year", "May you reach every peak you aim for in 2027, with good health, happiness and success.", N, ["2027-01-01"], { art: "newyear", year: "2027", seed: 20270101, name: "New Year 2027" }],
+ ["sankranti", "Happy Makar Sankranti", "May your hopes rise as high as the kites, and may the new sun bring warmth and plenty to your home.", D, ["2027-01-15", "2028-01-14"]],
+ ["republic", "Happy Republic Day", "Let us carry the promise of our Constitution forward with honest work, unity and pride.", N, ["2027-01-26", "2028-01-26"]],
+ ["vasant", "Happy Vasant Panchami", "May Maa Saraswati bless you with knowledge, wisdom and a voice that is always true.", ["#1a1206", "#4a3208", "#a8741a"], ["2027-02-11", "2028-01-31"], { water: "22,14,4" }],
+ ["shivratri", "Happy Maha Shivratri", "May Lord Shiva bless you with strength, peace and the courage to overcome every difficulty.", ["#030616", "#081642", "#1a3a78"], ["2027-03-06", "2028-02-22"]],
+ ["eid", "Eid Mubarak", "May this Eid bring peace to your home, joy to your family and blessings to all you do.", ["#0a0722", "#1e1450", "#4a2f7a"], ["2027-03-10"]],
+ ["holi", "Happy Holi", "May your life be filled with the colours of joy, friendship, good health and success.", ["#12081f", "#2a1040", "#4a1a4a"], ["2027-03-22", "2028-03-10"], { stars: 120 }],
+ ["ugadi", "Happy Ugadi", "May the new year bring a good share of sweetness, new beginnings and prosperity to your family.", ["#06140f", "#103a24", "#5a5a1a"], ["2027-04-07", "2028-03-26"], { water: "4,16,12" }],
+ ["baisakhi", "Happy Baisakhi", "May every effort you have sown return to you as a golden harvest of happiness and success.", D, ["2027-04-14"]],
+ ["ramnavami", "Happy Ram Navami", "May Lord Ram guide you on the path of truth, duty and kindness, today and always.", F, ["2027-04-15", "2028-04-03"]],
+ ["hanuman", "Happy Hanuman Jayanti", "May Lord Hanuman bless you with strength, courage and devotion in everything you do.", ["#160612", "#451020", "#a8381f"], ["2027-04-20", "2028-04-08"]],
+ ["eid-adha", "Eid al-Adha Mubarak", "May your prayers be accepted and your home be filled with peace, kindness and plenty.", ["#031416", "#06333a", "#1a6a5f"], ["2027-05-17"], { art: "adha", water: "3,16,20" }],
+ ["buddha", "Happy Buddha Purnima", "May the light of wisdom and compassion bring calm to your mind and peace to your life.", N, ["2027-05-20", "2028-05-08"]],
+ ["guru", "Happy Guru Purnima", "With gratitude to every teacher who showed us the way. May their light always guide you.", ["#070a1c", "#1a1a46", "#4a3a5a"], ["2027-07-18", "2028-07-06"]],
+ ["independence", "Happy Independence Day", "Freedom was their gift to us. Our best work is our gift to the nation. Jai Hind!", N, ["2027-08-15", "2028-08-15"]],
+ ["rakhi", "Happy Raksha Bandhan", "May the thread of love and trust between brothers and sisters grow stronger every year.", ["#14061a", "#3a0f3a", "#7a2450"], ["2027-08-17", "2028-08-04"]],
+ ["janmashtami", "Happy Janmashtami", "May Lord Krishna fill your life with love, laughter and the sweet music of happiness.", ["#03081c", "#08245a", "#1f4f8a"], ["2027-08-25", "2028-08-13"]],
+ ["ganesh", "Happy Ganesh Chaturthi", "May Lord Ganesha remove every obstacle and bless your new beginnings with success.", F, ["2027-09-04", "2028-08-23"]],
+ ["onam", "Happy Onam", "May the colours of Onam bring harmony, happiness and a rich harvest to your home.", ["#06140f", "#123a2a", "#5a4a1a"], ["2027-09-12", "2028-09-01"], { water: "4,16,12" }],
+ ["navratri", "Happy Navratri", "May Maa Durga bless you with strength, good health and joy through these nine nights.", ["#14051f", "#3a0c4a", "#7a1f5a"], ["2027-09-30", "2028-09-19"]],
+ ["dussehra", "Happy Dussehra", "May truth win over every wrong, and may courage light the way ahead for you.", F, ["2027-10-09", "2028-09-27"]],
+ ["dhanteras", "Happy Dhanteras", "May your home be blessed with good health, good fortune and lasting prosperity.", ["#140a04", "#3a1f08", "#7a4a14"], ["2027-10-27", "2028-10-15"], { water: "20,11,4" }],
+ ["diwali", "Happy Diwali", "May the lights of Diwali fill your life with happiness, good health and success.", N, ["2027-10-29", "2028-10-17"]],
+ ["bhaidooj", "Happy Bhai Dooj", "May the bond of love between brothers and sisters stay as bright as this lamp, always.", F, ["2027-10-31", "2028-10-19"]],
+ ["chhath", "Happy Chhath Puja", "May Surya Dev and Chhathi Maiya bless your family with good health, happiness and plenty.", D, ["2027-11-04", "2028-10-23"]],
+ ["gurunanak", "Happy Gurpurab", "May the teachings of Guru Nanak Dev Ji fill your life with light, service and peace.", N, ["2027-11-14"], { name: "Guru Nanak Jayanti" }],
+ ["christmas", "Merry Christmas", "May your home be filled with warmth, laughter and the quiet joy of Christmas.", ["#04101c", "#0a2c44", "#2a5a7a"], ["2027-12-25", "2028-12-25"], { stars: 200 }]
+];

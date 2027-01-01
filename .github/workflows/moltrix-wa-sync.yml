@@ -50,6 +50,7 @@ jobs:
           sparse-checkout: |
             tools/bullion-parse.mjs
             tools/fcm-send.mjs
+            /greetings.json
           sparse-checkout-cone-mode: false
           fetch-depth: 1
 
@@ -163,6 +164,28 @@ jobs:
           if (sr.status === 404) fail("wa_inbox_state.json not found in this account's OneDrive - sign in (Moltrix Microsoft login) with the main account that the app uses.");
           if (!sr.ok) fail("Could not read the WhatsApp state from OneDrive (" + sr.status + ").");
           const keys = ((await sr.json().catch(() => ({}))) || {}).keys || {};
+          // ---- 01-Jan-2027: festival morning - the greeting card to the browsers that have notifications on (once; the Android app shows its own) ----
+          try {
+            const ist = new Date(Date.now() + 330 * 60000), day = ist.toISOString().slice(0, 10), hr = ist.getUTCHours();
+            const gr = (hr >= 6 && hr < 22) ? JSON.parse(fs.readFileSync("greetings.json", "utf8")).find(x => x.dates.includes(day)) : null;
+            if (gr) {
+              const PC = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/push_config.json:/content";
+              const pr = await g(PC + "?t=" + Date.now()), cfg = pr.ok ? await pr.json().catch(() => null) : null;
+              const subs = ((cfg && cfg.subs) || []).filter(x => !(cfg.app && cfg.app.key && x && x.device === "Android"));
+              if (cfg && cfg.vapid && subs.length && cfg.greetDay !== day) {
+                execSync("npm install --prefix /tmp/mx --no-audit --no-fund --silent web-push@3", { stdio: "ignore" });
+                const webpush = createRequire("/tmp/mx/")("web-push");
+                webpush.setVapidDetails(cfg.vapid.subject || APP_URL, cfg.vapid.publicKey, cfg.vapid.privateKey);
+                cfg.greetDay = day;   // saved first, so a failure never sends it every hour
+                const up = await fetch(PC, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(cfg) });
+                if (!up.ok) throw new Error("OneDrive " + up.status);
+                const base = new URL("./", APP_URL).href, payload = JSON.stringify({ tag: "moltrix-greet", title: gr.title, body: gr.body, url: base + "?greet=" + gr.id, image: base + "img/greet/" + gr.id + "-n.jpg" });
+                let n = 0; for (const s of subs) { try { await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, payload, { TTL: 12 * 3600 }); n++; } catch (e) {} }
+                out(`🎉 ${gr.name}: greeting card sent to ${n} browser(s).`);
+              }
+            }
+          } catch (e) { console.log("Greeting card not sent: " + e.message); }
+
           // ☁️ Cloud auto sync switched OFF in the app (WhatsApp → ☁️ Cloud auto sync) - no fetch, also not a forced one
           if (keys.waCloudOff === "1") { out("⏸️ Cloud auto sync is OFF in the Moltrix app - nothing fetched."); process.exit(0); }
           // 09-Dec-2026: daily pause 09:00-12:00 India time - no fetch, also not a forced (real-time) one; the messages

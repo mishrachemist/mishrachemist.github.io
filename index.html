@@ -3,7 +3,7 @@
 <head>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/ https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/ https://cdn.jsdelivr.net/npm/exceljs@4.4.0/ https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1/ blob:; worker-src 'self' blob: https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1/; connect-src 'self' https://api.open-meteo.com https://graph.microsoft.com https://login.microsoftonline.com https://login.live.com https://*.1drv.com https://*.files.1drv.com https://*.livefilestore.com https://*.sharepoint.com https://script.google.com https://script.googleusercontent.com https://moltrix-relay.mishrachemist.workers.dev https://get.geojs.io https://cdn.jsdelivr.net/npm/@tesseract.js-data/ https://cdn.jsdelivr.net/npm/tesseract.js@v5.1.1/ https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.1.1/ https://tessdata.projectnaptha.com data: blob:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' blob: data: https://login.microsoftonline.com https://login.live.com https://script.google.com https://*.googleusercontent.com; media-src 'self' blob: data:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "406c41d999"; const APP_BUILT = "2027.01.01.1951";
+<script>const APP_VERSION = "2026.11.21.11"; const APP_BUILD = "27049e72d3"; const APP_BUILT = "2027.01.01.2021";
 /* the app is in several files (js/…): work that must wait for ALL of them (sign-in, timers) starts through mzAfterLoad */
 /* Error log (☰ → Error Log): page errors and errors that parts of the app report through mzErr(source, message) */
 (function () {
@@ -221,9 +221,9 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
   api.autoTable = wrapped;
 };
 </script>
-<link rel="stylesheet" href="css/app-1.css?v=264ce96d49">
+<link rel="stylesheet" href="css/app-1.css?v=d46dae38f7">
 
-<link rel="stylesheet" href="css/app-2.css?v=7555cb7aef">
+<link rel="stylesheet" href="css/app-2.css?v=0eb6507b70">
 <link rel="stylesheet" href="css/sheet.css?v=5674a841f3">
 <link rel="stylesheet" href="css/notes.css?v=18ace55621">
 <link rel="stylesheet" href="css/bullion.css?v=3c5bb0275e">
@@ -657,6 +657,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
     <button class="navDrawerItem" data-drawer-action="apk" id="navApkItem"><span class="navDrawerIcon">🤖</span><span>Download Android App</span></button>
     <button class="navDrawerItem" data-drawer-action="dark"><span class="navDrawerIcon">🌙</span><span>Dark Mode</span></button>
     <button class="navDrawerItem" data-drawer-action="theme"><span class="navDrawerIcon">🎨</span><span>Theme Colour</span></button>
+    <button class="navDrawerItem" id="navGreetItem"><span class="navDrawerIcon">🎉</span><span>Greeting Cards</span></button>
     <button class="navDrawerItem" data-drawer-action="games"><span class="navDrawerIcon">🎮</span><span>Games</span></button>
     <button class="navDrawerItem" data-drawer-action="iconstyle"><span class="navDrawerIcon">🧩</span><span>Icon Style</span></button>
     <button class="navDrawerItem" data-drawer-action="fplock" id="navFpLockItem" style="display:none"><span class="navDrawerIcon">🔒</span><span>Fingerprint Lock: OFF</span></button>
@@ -2368,7 +2369,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
             </div>
 
             <label for="rmQtyInput">Quantity (MT)</label>
-            <input type="text" id="rmQtyInput" placeholder="jaise 38.340">
+            <input type="text" id="rmQtyInput" placeholder="e.g. 38.340">
             <label for="rmGradeInput">Grade (optional)</label>
             <input type="text" id="rmGradeInput" placeholder="Can be left blank">
 
@@ -3413,7 +3414,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 </div>
 
 <script src="js/app-01.js?v=aa95b3ca09"></script>
-<script src="js/app-02.js?v=140e6a65c8"></script>
+<script src="js/app-02.js?v=5776d129d9"></script>
 <script src="js/app-03.js?v=ca78540421"></script>
 <script src="js/app-04.js?v=bf57072e58"></script>
 <script src="js/app-05.js?v=889d8e1a9c"></script>
@@ -3442,7 +3443,7 @@ window.mzZeroBlank = function zeroBlankTables() {   // run by js/lazy-libs.js on
 <script src="js/nav-drawer.js?v=ae0d7c34f2"></script>
 
 
-<script src="js/home-effects.js?v=ed74c6f158"></script>
+<script src="js/home-effects.js?v=7beed3cc8e"></script>
 
 <script src="js/iso-monthly-pack.js?v=6dcc89f294"></script>
 <script src="js/sticky-sponge-iron.js?v=ad998a7ea8"></script>
@@ -3798,6 +3799,7 @@ async function downloadAndroidApk() {
 <script src="js/backup.js?v=6af640e8be"></script>
 <script src="js/error-log.js?v=52373c776e"></script>
 <script src="js/widgets.js?v=c565ba6962"></script>
+<script src="js/greetings.js?v=31e6d3b6e4"></script>
 <script src="js/share-in.js?v=25348d466a"></script>
 <script src="js/info-notes.js?v=133c976721"></script>
 <script src="js/order-block.js?v=437ee85727"></script>

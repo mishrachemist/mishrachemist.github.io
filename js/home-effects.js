@@ -34,7 +34,9 @@
     const d = new Date(), pad = n => String(n).padStart(2, "0");
     const iso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, md = iso.slice(5);
     const f = FEST.find(x => iso >= x[0] && iso <= x[1]) || FIXED.find(x => md >= x[0] && md <= x[1]);
-    return f ? { kind: f[2], hi: f[3], en: f[4] } : null;
+    if (f) return { kind: f[2], hi: f[3], en: f[4] };
+    const g = window.mzGreet && mzGreet.today();   // the other festivals of the greeting cards
+    return g ? { kind: "petals", hi: g.title, en: g.title } : null;
   }
 
   // ---- weather (Open-Meteo, free, no key) ----

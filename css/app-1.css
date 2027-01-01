@@ -48,7 +48,7 @@
   }
   body{
     margin:0;
-    font-family:'Poppins', 'Segoe UI', Tahoma, sans-serif;
+    font-family:"Moltrix UI",'Poppins', 'Segoe UI', Tahoma, sans-serif;
     background:var(--bg);
     color:var(--ink);
     position:relative;
@@ -745,7 +745,7 @@
     background:#ffffff;
     box-shadow:0 .04em .08em rgba(0,0,0,.35), inset 0 -.04em 0 rgba(0,0,0,.12);
     vertical-align:middle; line-height:1;
-    font-family:"Poppins", "Segoe UI", Arial, sans-serif;
+    font-family:"Moltrix UI","Poppins", "Segoe UI", Arial, sans-serif;
   }
   .liveCalMon{
     background:#e53935; color:#fff;
@@ -2696,7 +2696,7 @@
   .mzLogo{ overflow:visible; }
   .mzHeadRow{ margin-top:calc(var(--mz-logo-h) * .38); }
   header:where(:not(#msGrid *, [class*=univer-], [class*=univer-] *)) .liveClock, html body.tex-clean header:where(:not(#msGrid *, [class*=univer-], [class*=univer-] *)) .liveClock{ margin:0 !important; padding:0 !important; line-height:1 !important;
-    font-family:"Inter","Poppins",system-ui,sans-serif !important; font-weight:800 !important; font-variant-numeric:tabular-nums; font-size:calc(var(--mz-logo-h) * .25) !important; letter-spacing:1.5px !important; }
+    font-family:"Moltrix UI","Inter","Poppins",system-ui,sans-serif !important; font-weight:400 !important; font-variant-numeric:tabular-nums; font-size:calc(var(--mz-logo-h) * .25) !important; letter-spacing:1.5px !important; }
 
   /* ===== Molten-steel title ===== */
   header:where(:not(#msGrid *, [class*=univer-], [class*=univer-] *)) h1.molten{
