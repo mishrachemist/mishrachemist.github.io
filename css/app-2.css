@@ -425,7 +425,7 @@ body.dark-mode #ntSearch{ border-color:rgba(255,255,255,.18); }
 html body .sidebar.sidebar > .navItem.navItem .navShort.navShort{ font-family:"Moltrix Tile",'Inter','Poppins','Noto Sans Devanagari',sans-serif !important; font-weight:400; letter-spacing:0; font-size:12.5px; -webkit-text-stroke:.3px currentColor; }
 html body .sidebar.sidebar:not(.subNav):not(.subGrid) > .navItem.navItem .navShort.navShort{ white-space:normal; text-overflow:clip; line-height:1.2; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
 html body .sidebar.sidebar[data-ico="cards"] > .navItem.navItem .navShort.navShort{ font-size:12px; }
-html body.uiHi .sidebar.sidebar > .navItem.navItem .navShort.navShort{ font-weight:600; font-synthesis:none; -webkit-text-stroke:0; }
+html body.uiHi .sidebar.sidebar > .navItem.navItem .navShort.navShort{ font-weight:600; font-synthesis:none; -webkit-text-stroke:0; line-height:1.6 !important; padding-top:2px; padding-bottom:3px; }
 html body .sidebar.sidebar.subGrid > .navItem.navItem .navShort.navShort{ font-size:11.5px; }
 @media (max-width:600px){ html body .sidebar.sidebar > .navItem.navItem .navShort.navShort{ font-size:clamp(9px, 2.65vw, 11px); }
   html body .sidebar.sidebar[data-ico="cards"] > .navItem.navItem .navShort.navShort{ font-size:clamp(9px, 2.75vw, 12px); padding-right:2px; } }
