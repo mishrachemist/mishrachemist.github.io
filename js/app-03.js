@@ -1108,6 +1108,26 @@ const SILICO_PO = { sizeRange: "25 mm to 150 mm", overSize: 10, underSize: 10, m
 const LUMPS_PO = { sizeRange: "4 mm to 20 mm", overSize: 10, underSize: 10, fem: 79, p: 0.11, s: 0.05, nmag: 1 };
 const FINES_PO = { sizeRange: "1 mm to 4 mm", underSize: 50, p: 0.075, s: 0.1, nmag: 1 };
 
+// 01-Jan-2027 (user): a quarter can have two Silico Manganese specifications, and a wrong or empty Min Limit must not make a specification of its own.
+// A Min Limit counts only when it can be the limit of that material (Mn % of Silico Manganese, Fe(M) % of Fines / Lumps); 0, blank, 55 on Fines or 79 on Silico Manganese do not.
+const INWARD_LIMIT_RANGE = { "SILICO MANGANES": [45, 70], "SPONGE IRON FIN": [60, 90], "SPONGE IRON LUM": [60, 95] };
+function inwardLimit(bucketKey, v) {
+  const n = typeof v === "number" ? v : parseFloat(v), R = INWARD_LIMIT_RANGE[bucketKey];
+  return R && n >= R[0] && n <= R[1] ? Math.round(n * 100) / 100 : null;
+}
+// Groups the rows by specification, highest first. A row without a usable limit goes to the only specification there is, or to the one its own result is nearest to; such rows are returned in `odd`.
+function inwardSpecGroups(bucketKey, records, valueKey) {
+  const lim = records.map(r => inwardLimit(bucketKey, r.minLimit)), specs = Array.from(new Set(lim.filter(v => v !== null))).sort((a, b) => b - a), odd = [];
+  if (!specs.length) return { groups: [{ limit: null, records }], odd: records.slice() };
+  const groups = specs.map(limit => ({ limit, records: [] }));
+  records.forEach((r, i) => {
+    let g = groups.find(x => x.limit === lim[i]);
+    if (!g) { odd.push(r); const v = r[valueKey]; g = v > 0 ? groups.reduce((a, x) => Math.abs(x.limit - v) < Math.abs(a.limit - v) ? x : a) : groups.reduce((a, x) => x.records.length > a.records.length ? x : a); }
+    g.records.push(r);
+  });
+  return { groups, odd };
+}
+
 document.getElementById("inwardQcPdfBtn").addEventListener("click", async () => {
   const statusEl = document.getElementById("status");
   const fromVal = document.getElementById("inwardQcFromMonth").value; // "YYYY-MM"
@@ -1151,6 +1171,7 @@ document.getElementById("inwardQcPdfBtn").addEventListener("click", async () => 
         p: num(row[col.p]),
         s: num(row[col.s]),
         si: num(row[col.si]),
+        where: `Excel row ${i + 1} (${rowText[col.grnDate] || ""}, ${row[col.vehicleNo] || ""}) Min Limit "${rowText[col.minLimit] || ""}"`,
         minLimit: num(row[col.minLimit]) // the PO target entered directly in Excel - may be blank
       });
     }
@@ -1165,41 +1186,31 @@ document.getElementById("inwardQcPdfBtn").addEventListener("click", async () => 
 
     const siList = buckets["SILICO MANGANES"], lumList = buckets["SPONGE IRON LUM"];
 
-    // Fines: automatically split into one group per distinct Min Limit
-    // (Fe(M)% PO target) actually present in the selected month/date range -
-    // e.g. if 70, 72, 73 and 74 all appear, that's 4 columns; if only 2
-    // distinct values appear, that's 2. Values are rounded to 2 decimals
-    // only to collapse floating-point noise from Excel, not to merge
-    // genuinely different specs together.
-    const finRecords = buckets["SPONGE IRON FIN"];
-    const roundLimit = (v) => Math.round(v * 100) / 100;
-    const distinctFinLimits = Array.from(new Set(finRecords.filter(r => r.minLimit !== null).map(r => roundLimit(r.minLimit)))).sort((a, b) => b - a);
-    const finGroups = distinctFinLimits.length ? distinctFinLimits : [null];
-    const finBuckets = finGroups.map(limit => ({
-      limit,
-      records: limit === null ? finRecords : finRecords.filter(r => r.minLimit !== null && roundLimit(r.minLimit) === limit)
-    }));
+    // Fines and Silico Manganese: one column pair for each PO specification (Min Limit) of the period
+    const fin = inwardSpecGroups("SPONGE IRON FIN", buckets["SPONGE IRON FIN"], "fem"), sil = inwardSpecGroups("SILICO MANGANES", siList, "mn");
+    const finBuckets = fin.groups, silBuckets = sil.groups.map(g => Object.assign({ po: g.limit === null || g.limit === SILICO_PO.mn ? SILICO_PO : { sizeRange: SILICO_PO.sizeRange, overSize: SILICO_PO.overSize, underSize: SILICO_PO.underSize, mn: g.limit, si: "", c: "", p: "", s: "" } }, g));   // the other limits of a grade other than Mn 60 are not known here: left empty
 
     const NAVY = [31, 56, 100], GOLD = [201, 162, 39];
     const rangeLabel = fromVal === toVal ? `${MONTH_ABBR[Number(fromVal.split("-")[1]) - 1]} ${fromVal.split("-")[0]}` : `${fromDate.split("-").reverse().join("-")} to ${toDate.split("-").reverse().join("-")}`;
 
     const blankFin = () => finBuckets.flatMap(() => ["", ""]);
 
-    const headers = ["Test", "UOM", "Silico Manganese", "", ...finBuckets.flatMap((g, i) => [finBuckets.length > 1 ? `SI Fines - Type ${i + 1}` : "SI Fines", ""]), "SI Lumps", ""];
-    const subHeaders = ["", "", "PO", "Actual", ...finBuckets.flatMap(() => ["PO", "Actual"]), "PO", "Actual"];
+    const H2 = t => ({ content: t, colSpan: 2 }), many = (B, t) => B.map((g, i) => H2(B.length > 1 ? `${t} - Type ${i + 1}` : t)), sil2 = f => silBuckets.flatMap(f), blankSil = () => silBuckets.flatMap(() => ["", ""]);
+    const headers = ["Test", "UOM", ...many(silBuckets, "Silico Manganese"), ...many(finBuckets, "SI Fines"), H2("SI Lumps")];
+    const subHeaders = ["", "", ...sil2(() => ["PO", "Actual"]), ...finBuckets.flatMap(() => ["PO", "Actual"]), "PO", "Actual"];
 
     const specRows = [
-      ["Size Range", "MM", SILICO_PO.sizeRange, "", ...finBuckets.flatMap(() => [FINES_PO.sizeRange, ""]), LUMPS_PO.sizeRange, ""],
-      ["Over Size", "%", SILICO_PO.overSize, fmtVal(avg(siList, "plus150")), ...blankFin(), LUMPS_PO.overSize, fmtVal(avg(lumList, "plus20"))],
-      ["Under Size", "%", SILICO_PO.underSize, fmtVal(avg(siList, "minus25")), ...finBuckets.flatMap(g => [FINES_PO.underSize, fmtVal(avg(g.records, "minus1"))]), LUMPS_PO.underSize, fmtVal(avg(lumList, "minus4"))],
-      ["Moisture", "%", "", "", ...blankFin(), "", ""],
-      ["Mn", "%", SILICO_PO.mn, fmtVal(avg(siList, "mn")), ...blankFin(), "", ""],
-      ["Si", "%", SILICO_PO.si, fmtVal(avg(siList, "si")), ...blankFin(), "", ""],
-      ["C", "%", SILICO_PO.c, fmtVal(avg(siList, "c")), ...blankFin(), "", ""],
-      ["P", "%", SILICO_PO.p, fmtVal(avg(siList, "p")), ...finBuckets.flatMap(g => [FINES_PO.p, fmtVal(avg(g.records, "p"))]), LUMPS_PO.p, fmtVal(avg(lumList, "p"))],
-      ["S", "%", SILICO_PO.s, fmtVal(avg(siList, "s")), ...finBuckets.flatMap(g => [FINES_PO.s, fmtVal(avg(g.records, "s"))]), LUMPS_PO.s, fmtVal(avg(lumList, "s"))],
-      ["Fe(M)", "%", "", "", ...finBuckets.flatMap(g => [g.limit !== null ? g.limit : "", fmtVal(avg(g.records, "fem"))]), LUMPS_PO.fem, fmtVal(avg(lumList, "fem"))],
-      ["N.Mag", "%", "", "", ...finBuckets.flatMap(g => [FINES_PO.nmag, fmtVal(avg(g.records, "nmag"))]), LUMPS_PO.nmag, fmtVal(avg(lumList, "nmag"))]
+      ["Size Range", "MM", ...sil2(g => [g.po.sizeRange, ""]), ...finBuckets.flatMap(() => [FINES_PO.sizeRange, ""]), LUMPS_PO.sizeRange, ""],
+      ["Over Size", "%", ...sil2(g => [g.po.overSize, fmtVal(avg(g.records, "plus150"))]), ...blankFin(), LUMPS_PO.overSize, fmtVal(avg(lumList, "plus20"))],
+      ["Under Size", "%", ...sil2(g => [g.po.underSize, fmtVal(avg(g.records, "minus25"))]), ...finBuckets.flatMap(g => [FINES_PO.underSize, fmtVal(avg(g.records, "minus1"))]), LUMPS_PO.underSize, fmtVal(avg(lumList, "minus4"))],
+      ["Moisture", "%", ...blankSil(), ...blankFin(), "", ""],
+      ["Mn", "%", ...sil2(g => [g.po.mn, fmtVal(avg(g.records, "mn"))]), ...blankFin(), "", ""],
+      ["Si", "%", ...sil2(g => [g.po.si, fmtVal(avg(g.records, "si"))]), ...blankFin(), "", ""],
+      ["C", "%", ...sil2(g => [g.po.c, fmtVal(avg(g.records, "c"))]), ...blankFin(), "", ""],
+      ["P", "%", ...sil2(g => [g.po.p, fmtVal(avg(g.records, "p"))]), ...finBuckets.flatMap(g => [FINES_PO.p, fmtVal(avg(g.records, "p"))]), LUMPS_PO.p, fmtVal(avg(lumList, "p"))],
+      ["S", "%", ...sil2(g => [g.po.s, fmtVal(avg(g.records, "s"))]), ...finBuckets.flatMap(g => [FINES_PO.s, fmtVal(avg(g.records, "s"))]), LUMPS_PO.s, fmtVal(avg(lumList, "s"))],
+      ["Fe(M)", "%", ...blankSil(), ...finBuckets.flatMap(g => [g.limit !== null ? g.limit : "", fmtVal(avg(g.records, "fem"))]), LUMPS_PO.fem, fmtVal(avg(lumList, "fem"))],
+      ["N.Mag", "%", ...blankSil(), ...finBuckets.flatMap(g => [FINES_PO.nmag, fmtVal(avg(g.records, "nmag"))]), LUMPS_PO.nmag, fmtVal(avg(lumList, "nmag"))]
     ];
 
     const { jsPDF } = window.jspdf;
@@ -1246,6 +1257,9 @@ document.getElementById("inwardQcPdfBtn").addEventListener("click", async () => 
     doc.save(`Inward_RM_PO_vs_Actual_${rangeLabel.replace(/\s+/g, "_")}.pdf`);
     statusEl.className = "ok";
     statusEl.textContent = `PO vs Actual report ready for ${rangeLabel}.`;
+    const oddRows = [["Silico Manganese", sil], ["Fines", fin]].filter(([, g]) => g.odd.length && (g.groups.length > 1 || g.groups[0].limit !== null));
+    if (oddRows.length) statusEl.textContent += `\n\n⚠️ The Min Limit of these rows is empty or not possible for the material. They were counted with the nearest specification - please correct the Excel file:\n` +
+      oddRows.map(([t, g]) => `${t}: ${g.odd.length} row(s)\n` + g.odd.slice(0, 15).map(r => r.where).join("\n") + (g.odd.length > 15 ? `\n...and ${g.odd.length - 15} more` : "")).join("\n");
     if (suspects.length) {
       statusEl.className = "err";
       statusEl.textContent += `\n\n⚠️ ${suspects.length} row(s) have Mn% / Fe(M)% blank or 0 - their values may be under the wrong column headers in Excel. Please check:\n` +

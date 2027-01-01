@@ -101,7 +101,7 @@
       const k = party.toUpperCase() + "|" + bucket;
       const g = groups[k] || (groups[k] = { key: k, party, bucket, material: VEN_RULES[bucket].label, lots: 0, tested: 0, ok: 0, fails: {} });
       g.lots++;
-      const r = {}; ["plus150", "plus20", "minus1", "minus25", "minus4", "c", "fem", "mn", "nmag", "p", "s", "si", "minLimit"].forEach(f => { r[f] = num(row[col[f]]); });
+      const r = {}; ["plus150", "plus20", "minus1", "minus25", "minus4", "c", "fem", "mn", "nmag", "p", "s", "si", "minLimit"].forEach(f => { r[f] = num(row[col[f]]); }); r.minLimit = inwardLimit(bucket, r.minLimit);
       const checks = VEN_RULES[bucket].rules(r).filter(([, v, , lim]) => v != null && lim != null);
       if (!checks.length) continue;
       g.tested++;
@@ -466,7 +466,7 @@
         const g = groups[k] || (groups[k] = { party, material: VEN_RULES[bucket].label, lots: 0, qty: 0, tested: 0, ok: 0, fails: {}, par: {}, months: {} });
         g.lots++;
         const q = num(row[col.reachedQty]); if (q != null) g.qty += q;
-        const r = {}; ["plus150", "plus20", "minus1", "minus25", "minus4", "c", "fem", "mn", "nmag", "p", "s", "si", "minLimit"].forEach(f => { r[f] = num(row[col[f]]); });
+        const r = {}; ["plus150", "plus20", "minus1", "minus25", "minus4", "c", "fem", "mn", "nmag", "p", "s", "si", "minLimit"].forEach(f => { r[f] = num(row[col[f]]); }); r.minLimit = inwardLimit(bucket, r.minLimit);
         const checks = VEN_RULES[bucket].rules(r).filter(([, v, , lim]) => v != null && lim != null);
         checks.forEach(([n, v, t, lim]) => { const a = g.par[n] || (g.par[n] = { sum: 0, n: 0, t, lim }); a.sum += v; a.n++; a.lim = lim; });
         if (!checks.length) continue;
