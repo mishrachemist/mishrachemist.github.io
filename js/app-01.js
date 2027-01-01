@@ -259,7 +259,7 @@ function uiHiDict() {
 }
 function uiT(en) { if (uiLang() !== "hi") return en; const d = uiHiDict(); return d[en] || en; }
 function uiLangApply(lang) {
-  lang = lang || uiLang();
+  lang = lang || uiLang(); if (document.body) document.body.classList.toggle("uiHi", lang === "hi");
   const d = uiHiDict();
   document.querySelectorAll(".navShort, .subLabel, .backBtn, .navDrawerItem > span:last-child, .bottomTabItem > span:last-child, #bottomTabFetchLabel, .navGroupHead, .navSub, .contentArea h2, .contentArea h3, .contentArea label, .contentArea button, [data-i18n]").forEach(el => {
     if (el.children.length) return;                       // only plain-text labels
