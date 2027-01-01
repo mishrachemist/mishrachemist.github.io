@@ -29,7 +29,8 @@ const PSV_SECTIONS = [
     items: [
       { name: "SI LUMPS", erp: "Lumps", lots: 2, fixedLots: true, lotRe: /^SI\s*LUMPS\b/i, lotLabel: n => `SI LUMPS LOT ${n}` },
       { name: "S I PELLETS", erp: "Pellets" }, { name: "SI FINES", erp: "Fines" },
-      { name: "PIG IRON", label: "PIG IRON (Weighted)", erp: "Pig Iron" }, { name: "SILICO MANGANESE", label: "SILICO MANGANESE (Weighted)", erp: "Silico Manganeese" }] },
+      { name: "PIG IRON", label: "PIG IRON (Weighted)", erp: "Pig Iron", lots: 1, lotRe: /^PIG\s*IRON\s*(\(WEIGHTED\)|LOT\s*\d+|\d+)?\s*$/i,   // 01-Jan-2027 (user): lots can be added and removed; one lot keeps the old name
+        lotLabel: (n, of) => of > 1 ? `PIG IRON LOT ${n}` : "PIG IRON (Weighted)" }, { name: "SILICO MANGANESE", label: "SILICO MANGANESE (Weighted)", erp: "Silico Manganeese" }] },
   { key: "fg", nature: "Finished Good", mode: "fg",
     head: ["Size of Billet & Length of Billet", "UOM", "Measurement using by counting of No. of billets (i.e. No. of pieces X density)"],
     items: [] },   // filled from PSV_FG_DEFAULT + extra Daily Stock sizes
@@ -79,7 +80,7 @@ function psvExtraItems(sec) { const x = psvState && psvState.extraItems && psvSt
 function psvSectionItems(sec) { return sec.key === "fg" ? psvFgItems() : sec.items.concat(psvExtraItems(sec)); }
 function psvId(sec, item) { return sec.key + ":" + item.name; }
 const psvLabel = item => item.label || item.name;
-function psvLotLabel(item, n) { return item.lotLabel ? item.lotLabel(n) : `${item.name} ${n}`; }
+function psvLotLabel(item, n, of) { return item.lotLabel ? item.lotLabel(n, of) : `${item.name} ${n}`; }
 function psvSt(sec, item) {
   const id = psvId(sec, item);
   if (!psvState.items[id]) psvState.items[id] = { erp: "", e: "", phys: "", lots: item.lots ? new Array(item.lots).fill("") : undefined, meas: "", adj: "", rem: "", src: "" };
@@ -87,6 +88,7 @@ function psvSt(sec, item) {
   if (item.lots && !Array.isArray(st.lots)) {
     st.lots = new Array(item.lots).fill("");
     if (psvNum(st.phys) !== null) st.lots[0] = st.phys;   // saved before this item had lots
+    if (String(st.meas || "").trim() && !st.lotMeas) st.lotMeas = [st.meas];
   }
   if (item.fixedLots && Array.isArray(st.lots)) {         // SI LUMPS: always LOT 1 and LOT 2
     const extra = st.lots.slice(item.lots).map(psvNum).filter(v => v !== null).reduce((a, b) => a + b, 0);
@@ -204,9 +206,9 @@ function psvRender() {
       h += `<label>Receipt/Issue after ERP report ${sec.mode === "fg" ? (item.len ? "(pcs, ±)" : "(m, ±)") : "(MT, ±)"}${inp("e", st.e, "0", "text")}</label>`;
       if (item.lots) {
         st.lots.forEach((lv, li) => {
-          h += `<label>${_escH(psvLotLabel(item, li + 1))} (MT)<input type="text" inputmode="decimal" data-f="lot" data-li="${li}" value="${_escH(lv)}" placeholder="0"></label>`;
+          h += `<label>${_escH(psvLotLabel(item, li + 1, st.lots.length))} (MT)<input type="text" inputmode="decimal" data-f="lot" data-li="${li}" value="${_escH(lv)}" placeholder="0"></label>`;
           // 01-Dec-2026: the lot's measurement as written in the sheet, e.g. "[2.1/6 × (13×11.22 + …)] × 1.791" - shown in column C
-          if (sec.measLabel) h += `<label>${_escH(psvLotLabel(item, li + 1))} - ${_escH(sec.measLabel)}<input type="text" data-f="lotMeas" data-li="${li}" value="${_escH((st.lotMeas || [])[li] || "")}" placeholder="as in the sheet (optional)"></label>`;
+          if (sec.measLabel) h += `<label>${_escH(psvLotLabel(item, li + 1, st.lots.length))} - ${_escH(sec.measLabel)}<input type="text" data-f="lotMeas" data-li="${li}" value="${_escH((st.lotMeas || [])[li] || "")}" placeholder="as in the sheet (optional)"></label>`;
         });
       } else if (sec.mode === "fg") {
         h += `<label>${item.len ? "No. of pieces" : "Metres"}${inp("phys", st.phys, "0")}</label>`;
@@ -295,7 +297,7 @@ function psvInit() {
     const wrap = b.closest(".psvItem"), f = psvFindItem(wrap.dataset.id); if (!f) return;
     const st = psvSt(f.sec, f.item);
     if (b.dataset.act === "addlot") st.lots.push("");
-    if (b.dataset.act === "dellot" && st.lots.length > 1) st.lots.pop();
+    if (b.dataset.act === "dellot" && st.lots.length > 1) { st.lots.pop(); if (st.lotMeas) st.lotMeas.length = Math.min(st.lotMeas.length, st.lots.length); }
     psvDirty(); psvRender();
   });
   ["psvPeriod", "psvDivision", "psvDate", "psvErpDate", "psvSignQad", "psvSignQad2", "psvSignFin", "psvSignProd", "psvSignProd2", "psvSignPh"].forEach(id => {
@@ -441,6 +443,7 @@ function psvFillFromWorkbook(wb) {
           st.lotMeas = st.lotMeas || []; st.lotMeas[li] = raw && N(C) === null ? raw : fxText; }
         if (li > 0) continue;            // ERP / E / remarks are on the first lot row
         lotSeen[item.name].F = F; lotSeen[item.name].E = E || 0;
+        { const fx = ws[col(5) + r] && ws[col(5) + r].f, m = /^=?(\d[\d.]*(?:\+\d[\d.]*)*)\+[A-Z]+\d+$/.exec(String(fx || "").replace(/\s+/g, "")); lotSeen[item.name].parts = m ? m[1].split("+").map(Number) : null; }   // the lots' weights, when column C has measurements
       }
       if (D !== null) { st.erp = fmt(D); st.src = "excel"; }
       st.adj = T(col(8) + r); st.rem = T(col(9) + r);
@@ -464,6 +467,8 @@ function psvFillFromWorkbook(wb) {
   PSV_SECTIONS.forEach(sec => sec.items.filter(it => it.lots).forEach(it => {
     const seen = lotSeen[it.name]; if (!seen) return;
     const st = psvSt(sec, it);
+    if (seen.parts && seen.parts.length === seen.n && (st.lotMeas || []).some(Boolean)) st.lots = seen.parts.map(fmt);
+    else if (seen.n === 1 && seen.F !== null && psvNum(st.lots[0]) !== null && Math.abs(psvNum(st.lots[0]) - (seen.F - seen.E)) > 0.0006) { st.lotMeas = [st.lots[0]]; st.lots[0] = fmt(seen.F - seen.E); }   // a bare number written as the measurement
     const lotNums = st.lots.map(psvNum).filter(v => v !== null);
     if (!lotNums.length && seen.F !== null) st.lots = [fmt(seen.F - seen.E)].concat(new Array(Math.max(0, st.lots.length - 1)).fill(""));
     while (st.lots.length > (it.lots || 1) && !String(st.lots[st.lots.length - 1]).trim()) st.lots.pop();
@@ -733,7 +738,7 @@ function psvBlockRows(sec) {
     const st = psvSt(sec, item), r = psvCalc(sec, item, st);
     if (item.lots) {
       st.lots.forEach((lv, li) => out.push({ sec, item, st, r, first: li === 0, span: st.lots.length, lotIdx: li,
-        a: psvLotLabel(item, li + 1), lot: psvNum(lv) }));
+        a: psvLotLabel(item, li + 1, st.lots.length), lot: psvNum(lv) }));
     } else out.push({ sec, item, st, r, first: true, span: 1, a: psvLabel(item) });
   });
   return out;
@@ -754,9 +759,9 @@ function psvPdf() {
     // header: logo | company name, then the title
     doc.setDrawColor(60); doc.setLineWidth(0.6);
     doc.rect(M, 20, pw - 2 * M, 38);
-    coDrawLogo(doc, M + 6, 24, 150, 30);
+    coDrawIn(doc, "gp", M + 6, 23, 150, 32); coDrawIn(doc, "logo", pw - M - 156, 23, 150, 32, true);   // 01-Jan-2027 (user): group logo left, company logo right
     doc.setFont("helvetica", "bold"); doc.setFontSize(15); doc.setTextColor(20, 20, 20);
-    if (COMPANY.name) coFitText(doc, COMPANY.name, pw / 2 + 40, 44, pw - 2 * M - 200, "center");
+    if (COMPANY.name) coFitText(doc, COMPANY.name, pw / 2, 44, pw - 2 * M - 330, "center");
     doc.setFontSize(12);
     doc.rect(M, 58, pw - 2 * M, 18);
     doc.text("Physical verification of stock", pw / 2, 71, { align: "center" });
@@ -921,12 +926,9 @@ async function psvXlsx() {
     const thin = { style: "thin", color: { argb: "FF000000" } };
     const BOX = { top: thin, left: thin, bottom: thin, right: thin };
     const F3 = "0.000", PCT = "0.00%";
-    let logoId = null;
-    const PL = COMPANY.logo && reportLogoOn() ? ((typeof coPrintLogo === "function" && coPrintLogo()) || { url: COMPANY.logo, w: COMPANY.lw, h: COMPANY.lh }) : null;
-    if (PL) {
-      const m = /^data:image\/(png|jpe?g);base64,(.+)$/i.exec(PL.url);
-      if (m) logoId = wb.addImage({ base64: m[2], extension: m[1].toLowerCase() === "png" ? "png" : "jpeg" });
-    }
+    // 01-Jan-2027 (user): group logo left, company logo right
+    const logoOf = k => { const P = reportLogoOn() && coPrintLogo(k), m = P && /^data:image\/(png|jpe?g);base64,(.+)$/i.exec(P.url); return m ? { id: wb.addImage({ base64: m[2], extension: m[1].toLowerCase() === "png" ? "png" : "jpeg" }), w: P.w || 171, h: P.h || 38 } : null; };
+    const logoL = logoOf("gp"), logoR = logoOf("logo");
     const blocks = PSV_SECTIONS.map(sec => ({ sec, rows: psvBlockRows(sec) }));
     const nData = Math.max(11, ...blocks.map(b => b.rows.length));
     const R0 = 10, RT = R0 + nData, RS = RT + 1;   // first data row, total row, first signature row
@@ -939,13 +941,12 @@ async function psvXlsx() {
       for (let i = 0; i < 10; i++) ws.getColumn(b + 1 + i).width = WIDTHS[i];
       if (bi < 3) ws.getColumn(b + 11).width = 3;
       ws.mergeCells(`${col(0)}1:${col(1)}2`);
-      ws.mergeCells(`${col(2)}1:${col(9)}2`);
+      ws.mergeCells(`${col(2)}1:${col(7)}2`); ws.mergeCells(`${col(8)}1:${col(9)}2`);
       Object.assign(cell(2, 1), { value: COMPANY.name || "" });
       cell(2, 1).font = { bold: true, size: 14 }; cell(2, 1).alignment = { horizontal: "center", vertical: "middle" };
-      if (logoId !== null) {
-        const iw = PL.w || 171, ih = PL.h || 38, k = Math.min(180 / iw, 36 / ih);
-        ws.addImage(logoId, { tl: { col: b + 0.1, row: 0.1 }, ext: { width: Math.round(iw * k), height: Math.round(ih * k) } });
-      }
+      const px = i => Math.round(WIDTHS[i] * 7 + 5), putLogo = (g, first, right) => { if (!g) return; const room = px(first) + px(first + 1), k = Math.min((room - 12) / g.w, 36 / g.h), w = Math.round(g.w * k), h = Math.round(g.h * k); let x = right ? room - 6 - w : 6, c = first; if (x >= px(c)) { x -= px(c); c++; }
+        ws.addImage(g.id, { tl: { nativeCol: b + c, nativeColOff: x * 9525, nativeRow: 0, nativeRowOff: 19050 }, ext: { width: w, height: h } }); };
+      putLogo(logoL, 0, false); putLogo(logoR, 8, true);
       ws.mergeCells(`${col(0)}3:${col(9)}3`);
       cell(0, 3).value = "Physical verification of stock"; cell(0, 3).font = { bold: true, size: 12 }; cell(0, 3).alignment = { horizontal: "center" };
       [["Period", psvState.period || ""], ["Date of Verification", dateVal], ["Nature Of Product", sec.nature], ["Division", psvState.division || ""]]
@@ -978,7 +979,7 @@ async function psvXlsx() {
         } else if (psvNum(row.st.e) !== null && psvNum(row.st.e) !== 0) { cell(4, r).value = psvNum(row.st.e); cell(4, r).numFmt = F3; }
         if (rr.F !== null) {
           let f;
-          if (row.item.lots) f = `SUM(${col(2)}${r}:${col(2)}${r + row.span - 1})+${E}`;
+          if (row.item.lots) f = (row.st.lotMeas || []).slice(0, row.span).some(z => String(z || "").trim()) ? `${row.st.lots.map(psvNum).filter(z => z !== null).join("+")}+${E}` : `SUM(${col(2)}${r}:${col(2)}${r + row.span - 1})+${E}`;      // a measurement written in column C is text, so the weights go into the formula
           else if (isFg) f = `${col(2)}${r}*${row.item.len ? row.item.len + "*" : ""}${PSV_DENS[row.item.sec]}`;
           else if (sec.mode === "rm") f = `${psvNum(row.st.phys)}+${E}`;
           if (f) cell(5, r).value = { formula: f, result: rr.F }; else cell(5, r).value = rr.F;

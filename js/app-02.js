@@ -1072,9 +1072,9 @@ document.addEventListener("change", async e => {
 /* ---- helpers the reports use ---- */
 function coCmlText() { return /^\s*CM\s*\/\s*L/i.test(COMPANY.cml) ? COMPANY.cml : "CM/L- " + COMPANY.cml; }
 function coTag(x) { const n = COMPANY.short || COMPANY.name; return (n ? n + "  \u00b7  " : "") + x; }   // "ABC  ·  QAD - SMS"
-function coPrintLogo() {   // 22-Dec-2026: the report logo as printed - empty margins cut off when that is ready ({ url, w, h } or null)
-  const src = COMPANY.logo; if (!src) return null;
-  return COMPANY.logoPrintOf === src ? { url: COMPANY.logoPrint, w: COMPANY.lwP, h: COMPANY.lhP } : { url: src, w: COMPANY.lw, h: COMPANY.lh };
+function coPrintLogo(k = "logo") {   // 22-Dec-2026: the report logo as printed - empty margins cut off when that is ready ({ url, w, h } or null)
+  const src = COMPANY[k]; if (!src) return null; const p = k === "gp" ? "gp" : "l";
+  return COMPANY[k + "PrintOf"] === src ? { url: COMPANY[k + "Print"], w: COMPANY[p + "wP"], h: COMPANY[p + "hP"] } : { url: src, w: COMPANY[p + "w"], h: COMPANY[p + "h"] };
 }
 function coDrawIn(doc, k, x, y, maxW, maxH, right) {   // 31-Dec-2026: a logo ("logo" or "gp") fitted in a fixed box, in the middle of its height, at its left or right edge
   const src = COMPANY[k]; if (!src || !reportLogoOn()) return false;
