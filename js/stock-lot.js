@@ -219,23 +219,64 @@
     const fix = rows => rows && rows.map(r => r.map(sup));
     const tbl = (startY, body, opts) => doc.autoTable(Object.assign({ startY, theme: "grid", margin: { left: M, right: M },
       styles: { fontSize: 9, cellPadding: 4, lineColor: [60, 60, 60], lineWidth: 0.5, textColor: 20, overflow: "linebreak" } }, opts || {}, { body: fix(body), head: fix(opts && opts.head) }));
-    // 31-Dec-2026 (user): a density report (weight known) of a box shows the box with its length, width and height; lots measured in the same box share one drawing
-    const cm = v => v < 1 ? g(v * 100) + " cm" : g(v) + " m";
-    const drawBox = (x, y, w, h, m) => {      // the box inside x, y, w, h (its dimension lines included)
-      const mx = Math.max(m.L, m.W, m.H), q = v => Math.max(v / mx, 0.22), l = q(m.L), d = q(m.W) * 0.42, t = q(m.H), s = Math.min((w - 80) / (l + d), (h - 44) / (t + d * 0.8)), fw = l * s, fh = t * s, dx = d * s, dy = d * s * 0.8;
-      const x0 = x + (w - 46 - fw - dx) / 2, y1 = y + 8 + dy, x1 = x0 + fw, y2 = y1 + fh, ln = (a, b, c, e) => doc.line(a, b, c, e);
-      doc.setDrawColor(20); doc.setLineWidth(1.5); doc.setLineJoin("round"); doc.setLineCap("round"); doc.rect(x0, y1, fw, fh); ln(x0, y1, x0 + dx, y1 - dy); ln(x1, y1, x1 + dx, y1 - dy); ln(x1, y2, x1 + dx, y2 - dy); ln(x0 + dx, y1 - dy, x1 + dx, y1 - dy); ln(x1 + dx, y1 - dy, x1 + dx, y2 - dy);
-      doc.setLineWidth(0.6); doc.setFillColor(20, 20, 20); doc.setTextColor(20, 20, 20); doc.setFont("helvetica", "bold"); doc.setFontSize(10);
-      const dim = (ax, ay, bx, by) => { const n1 = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / n1, uy = (by - ay) / n1; ln(ax, ay, bx, by); [[ax, ay, 1], [bx, by, -1]].forEach(([px, py, k]) => { doc.triangle(px, py, px + k * ux * 7 - uy * 2.6, py + k * uy * 7 + ux * 2.6, px + k * ux * 7 + uy * 2.6, py + k * uy * 7 - ux * 2.6, "F"); ln(px - uy * 5, py + ux * 5, px + uy * 5, py - ux * 5); }); };
-      dim(x0, y2 + 12, x1, y2 + 12); doc.text(cm(m.L), (x0 + x1) / 2, y2 + 27, { align: "center" });
-      dim(x1 + dx + 12, y1 - dy, x1 + dx + 12, y2 - dy); doc.text(cm(m.H), x1 + dx + 20, (y1 + y2) / 2 - dy + 3);
-      dim(x1 + 9, y2 + 7, x1 + dx + 9, y2 - dy + 7); doc.text(cm(m.W), x1 + dx / 2 + 19, y2 - dy / 2 + 17);
+    // 31-Dec-2026 / 01-Jan-2027 (user): every lot type is drawn on the page with its own measurements (a box with its length, width and height); lots with the same shape and measurements share one drawing
+    const cm = v => v > 0 && v < 1 ? g(v * 100) + " cm" : g(v) + " m";
+    let FS = 9.5;
+    const ink = () => { doc.setDrawColor(20); doc.setFillColor(20, 20, 20); doc.setTextColor(20, 20, 20); doc.setFont("helvetica", "bold"); doc.setFontSize(FS); };
+    const ln = (p, q, lw, dash) => { doc.setLineWidth(lw); doc.setLineDashPattern(dash ? [3, 2.5] : [], 0); doc.line(p[0], p[1], q[0], q[1]); doc.setLineDashPattern([], 0); };
+    const dim = (p, q, dash) => { ink(); const [ax, ay] = p, [bx, by] = q, n1 = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / n1, uy = (by - ay) / n1, k1 = Math.min(1, n1 / 18); ln(p, q, 0.6, dash); [[ax, ay, 1], [bx, by, -1]].forEach(([px, py, k]) => { const e = k * 7 * k1; doc.triangle(px, py, px + e * ux - uy * 2.6, py + e * uy + ux * 2.6, px + e * ux + uy * 2.6, py + e * uy - ux * 2.6, "F"); if (!dash) ln([px - uy * 4.5, py + ux * 4.5], [px + uy * 4.5, py - ux * 4.5], 0.6); }); };
+    const lab = (s, x, y, al) => { ink(); const w = doc.getTextWidth(s), x0 = al === "center" ? x - w / 2 : x; doc.setFillColor(255, 255, 255); doc.rect(x0 - 1.5, y - 8, w + 3, 10.5, "F"); ink(); doc.text(s, x0, y); };
+    // heaps with straight sides (shapes 1, 2, 5, 7): base A × B, top a × b standing at x0, y0 over the base; edges behind are dashed
+    const drawStraight = (x, y, w, h, it) => {
+      const m = it.meas, k = it.shape, v = k === "5" ? { A: m.L, B: m.W, a: m.L, b: m.W, h: m.H } : k === "2" ? { A: m.A, B: m.B, a: m.a, b: 0, h: m.h } : m, same = (p, q) => Math.abs(p - q) < 1e-9, wall = k !== "7" ? "" : same(v.A, v.a) ? "back" : "left";      /* the wall stands at the side that does not slope: full length on top = the long side is at the wall */
+      const LX = Math.max(v.A, v.a), LY = Math.max(v.B, v.b), mx = Math.max(LX, LY, v.h) || 1, lo = w < 300 ? 0.45 : 0.28, fac = z => z > 0 ? Math.max(z / mx, lo) / z : 0, fx = fac(LX), fy = fac(LY), fz = fac(v.h), A = v.A * fx, a = v.a * fx, B = v.B * fy, b = v.b * fy, H = v.h * fz, KX = 0.42, KY = 0.34;
+      const xa = wall === "left" ? 0 : (A - a) / 2, ya = wall === "back" ? B - b : (B - b) / 2, V = [[0, 0, 0], [A, 0, 0], [A, B, 0], [0, B, 0], [xa, ya, H], [xa + a, ya, H], [xa + a, ya + b, H], [xa, ya + b, H]], raw = V.map(p => [p[0] + p[1] * KX, -p[2] - p[1] * KY]);
+      const X = raw.map(p => p[0]), Y = raw.map(p => p[1]), x1 = Math.min(...X), x2 = Math.max(...X), y1 = Math.min(...Y), y2 = Math.max(...Y), mg = { l: wall === "left" ? 26 : 14, r: FS * 7.8, t: wall === "back" ? 42 : k === "5" ? 10 : 26, b: 32 }, s = Math.min((w - mg.l - mg.r) / (x2 - x1), (h - mg.t - mg.b) / (y2 - y1)), ox = x + mg.l + (w - mg.l - mg.r - (x2 - x1) * s) / 2 - x1 * s, oy = y + mg.t + (h - mg.t - mg.b - (y2 - y1) * s) / 2 - y1 * s;
+      const P = (X1, Y1, Z1) => [ox + (X1 + Y1 * KX) * s, oy - (Z1 + Y1 * KY) * s], Q = V.map(p => P(...p)), up = p => [p[0], p[1] - 17];
+      if (wall) { const c = wall === "back" ? [P(0, B, 0), P(A, B, 0), up(P(A, B, H)), up(P(0, B, H))] : [P(0, 0, 0), P(0, B, 0), up(P(0, B, H)), up(P(0, 0, H))], at = (u, z) => [0, 1].map(i => (c[0][i] * (1 - u) + c[1][i] * u) * (1 - z) + (c[3][i] * (1 - u) + c[2][i] * u) * z), wl = Math.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1]), hl = c[0][1] - c[3][1], sl = hl / wl, N = Math.max(4, Math.round((wl + hl) / 9));
+        doc.setDrawColor(150); for (let i = 0; i <= N; i++) { const u0 = -sl + (1 + sl) * i / N, z0 = u0 < 0 ? -u0 / sl : 0, z1 = Math.min(1, (1 - u0) / sl); if (z1 > z0) ln(at(u0 + z0 * sl, z0), at(u0 + z1 * sl, z1), 0.35); } doc.setDrawColor(90); c.forEach((p, i) => ln(p, c[(i + 1) % 4], 0.8)); const q = wall === "back" ? [c[3][0] - 4, c[3][1] + 11] : [c[3][0] - 4, c[3][1] + 4]; ink(); doc.setFontSize(8); doc.text("Wall", q[0], q[1], { align: "right" }); }
+      const F = [[0, 1, 5, 4, 246], [1, 2, 6, 5, 226], [2, 3, 7, 6, 240], [3, 0, 4, 7, 240], [4, 5, 6, 7, 236], [3, 2, 1, 0, 240]], vis = F.map(q => { let z = 0; for (let i = 0; i < 4; i++) { const p = Q[q[i]], r = Q[q[(i + 1) % 4]]; z += p[0] * r[1] - r[0] * p[1]; } return z < -0.5; });
+      F.forEach((q, i) => { if (!vis[i]) return; const c = q.slice(0, 4).map(n1 => Q[n1]); doc.setFillColor(q[4], q[4], q[4]); doc.triangle(...c[0], ...c[1], ...c[2], "F"); doc.triangle(...c[0], ...c[2], ...c[3], "F"); });
+      const E = {}; F.forEach((q, i) => { for (let j1 = 0; j1 < 4; j1++) { const e = [q[j1], q[(j1 + 1) % 4]].sort().join(); E[e] = E[e] || vis[i]; } }); doc.setLineJoin("round"); doc.setLineCap("round"); [false, true].forEach(on => Object.keys(E).forEach(e => { if (E[e] !== on) return; const [p, r] = e.split(",").map(n1 => Q[n1]); if (Math.hypot(p[0] - r[0], p[1] - r[1]) < 0.5) return; doc.setDrawColor(on ? 20 : 130); ln(p, r, on ? 1.4 : 0.6, !on); }));
+      const N1 = k === "5" ? ["L", "W", "", "", "H"] : ["A", "B", "a", "b", "h"], tx = (i, z) => (k === "5" && it.wk ? "" : N1[i] + " = ") + cm(z), mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], mv = (p, dx, dy) => [p[0] + dx, p[1] + dy];
+      { const p = mv(Q[0], 0, 12), q = mv(Q[1], 0, 12); dim(p, q); lab(tx(0, v.A), mid(p, q)[0], p[1] + 14, "center"); }
+      { const p = mv(Q[1], 9, 7), q = mv(Q[2], 9, 7), c = mid(p, q); dim(p, q); lab(tx(1, v.B), c[0] + 9, c[1] + 10); }
+      if (k === "5" || wall === "back") { const p = mv(Q[2], 13, 0), q = mv(P(A, B, H), 13, 0); dim(p, q); lab(tx(4, v.h), p[0] + 7, mid(p, q)[1] + 1); }
+      else { const cx = xa + a / 2, cy = ya + b / 2, p = P(cx, cy, 0), q = P(cx, cy, H); dim(p, q, true); lab(tx(4, v.h), p[0] + 6, mid(p, q)[1] + 8); }
+      if (k !== "5" && v.a > 0) { const o = wall === "back" ? -27 : -10, p = mv(Q[7], 0, o), q = mv(Q[6], 0, o); dim(p, q); lab(tx(2, v.a), mid(p, q)[0], p[1] - 6, "center"); }
+      if (k !== "5" && v.b > 0) { if (wall === "back") { const p = mv(Q[5], -12, 0), q = mv(Q[6], -12, 0), c = mid(p, q); dim(p, q); const z = tx(3, v.b); ink(); lab(z, c[0] - 9 - doc.getTextWidth(z), c[1] + 3); } else { const p = mv(Q[5], 8, 3), q = mv(Q[6], 8, 3), c = mid(p, q); dim(p, q); lab(tx(3, v.b), c[0] + 8, c[1] + 4); } }
     };
-    const boxes = (y, bottom) => {
-      const seen = {}, B = L.filter(x => x.wk && x.shape === "5").filter(x => { const k = [x.meas.L, x.meas.W, x.meas.H].join("|"); if (seen[k]) { seen[k].push(x); return false; } seen[k] = [x]; return true; }).map(x => ({ m: x.meas, of: seen[[x.meas.L, x.meas.W, x.meas.H].join("|")] })); if (!B.length) return;
-      const per = Math.min(B.length, 3), w = (pw - 2 * M) / per, full = per === 1 ? 210 : 160; let h = full;
-      B.forEach((b, i) => { if (i % per === 0) { if (i) y += h + 26; h = Math.min(full, bottom - y - 18); if (h < 110) { doc.addPage(); y = 96; h = full; } } const x = M + (i % per) * w; doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(20, 20, 20);
-        const names = [...new Set(b.of.map(z => z.lot).filter(Boolean))], ti = (names.length === 1 ? names[0] : "Density box") + (B.length > 1 ? " (No. " + b.of.map(z => L.indexOf(z) + 1).join(", ") + ")" : ""); coFitText(doc, ti, x + w / 2, y + 12, w - 10, "center"); drawBox(x, y + 18, w, h, b.m); });
+    // round heaps (shapes 3, 4)
+    const drawRound = (x, y, w, h, it) => {
+      const m = it.meas, flat = it.shape === "4", byD = flat ? m.D1 != null && m.D2 != null : m.D != null, d1 = flat ? (byD ? m.D1 : m.C1 / 6.2832) * (byD ? 1 : 2) : byD ? m.D : m.C / 3.1416, d2 = !flat ? 0 : byD ? m.D2 : m.C2 / 3.1416, big = Math.max(d1, d2, m.h) || 1, D = Math.max(Math.max(d1, d2) / big, 0.3), H = Math.max(m.h / big, 0.28), q = D / Math.max(d1, d2), EY = 0.17, mt = flat ? 30 : 10, mb = 34;
+      const s = Math.min((w - 70) / D, (h - mt - mb) / (H + D * EY)), r1 = d1 * q * s / 2, r2 = d2 * q * s / 2, hh = H * s, cx = x + w / 2, top = y + mt + (h - mt - mb - hh - r1 * EY - r2 * EY) / 2 + r2 * EY, bot = top + hh, arc = (cy, r, a0, a1, lw, dash) => { const n1 = 40; let p = null; for (let i = 0; i <= n1; i++) { const z = a0 + (a1 - a0) * i / n1, c = [cx + r * Math.cos(z), cy + r * EY * Math.sin(z)]; if (p && !(dash && i % 2)) ln(p, c, lw); p = c; } };
+      doc.setFillColor(240, 240, 240); doc.ellipse(cx, bot, r1, r1 * EY, "F"); doc.triangle(cx - r1, bot, cx + r1, bot, cx - r2, top, "F"); doc.triangle(cx + r1, bot, cx - r2, top, cx + r2, top, "F"); if (flat) { doc.setFillColor(226, 226, 226); doc.ellipse(cx, top, r2, r2 * EY, "F"); }
+      doc.setLineJoin("round"); doc.setLineCap("round"); doc.setDrawColor(130); arc(bot, r1, Math.PI, 2 * Math.PI, 0.6, true); doc.setDrawColor(20); arc(bot, r1, 0, Math.PI, 1.4); if (flat) arc(top, r2, 0, 2 * Math.PI, 1.4); ln([cx - r1, bot], [cx - r2, top], 1.4); ln([cx + r1, bot], [cx + r2, top], 1.4);
+      dim([cx, bot], [cx, top], true); lab("h = " + cm(m.h), cx + 6, (top + bot) / 2 + 6);
+      const yb = bot + r1 * EY + 11; if (byD) { dim([cx - r1, yb], [cx + r1, yb]); lab((flat ? "D1 = " : "D = ") + cm(d1), cx, yb + 14, "center"); } else lab((flat ? "C1" : "C") + " (around the base) = " + cm(flat ? m.C1 : m.C), cx, yb + 8, "center");
+      if (flat) { const yt = top - r2 * EY - 9; if (byD) { dim([cx - r2, yt], [cx + r2, yt]); lab("D2 = " + cm(d2), cx, yt - 6, "center"); } else lab("C2 (around the top) = " + cm(m.C2), cx, yt, "center"); }
+    };
+    // grid method (shape 6): each square as a column with its four corner heights
+    const drawGrid = (x, y, w, h, it) => {
+      const s0 = it.meas.s, R = it.meas.rows, nc = Math.max(1, Math.min(R.length, Math.floor(w / 125))), nr = Math.max(1, Math.min(Math.ceil(R.length / nc), Math.floor(h / 100))), n1 = Math.min(R.length, nc * nr), cw = w / nc, ch = (h - 8) / nr, mx = Math.max(...R.flat().map(z => z || 0)) || 1;
+      for (let i = 0; i < n1; i++) { const H = R[i].map(z => z || 0), bx = Math.min(54, cw * 0.4), dx = bx * 0.42, dy = bx * 0.34, hm = ch - dy - 44, ox = x + (i % nc) * cw + (cw - bx - dx) / 2 - 8, oy = y + Math.floor(i / nc) * ch + ch - 26, B = [[ox, oy], [ox + bx, oy], [ox + bx + dx, oy - dy], [ox + dx, oy - dy]], T = B.map((p, j1) => [p[0], p[1] - H[j1] / mx * hm]);
+        doc.setFillColor(246, 246, 246); doc.triangle(...B[0], ...B[1], ...T[1], "F"); doc.triangle(...B[0], ...T[1], ...T[0], "F"); doc.setFillColor(226, 226, 226); doc.triangle(...B[1], ...B[2], ...T[2], "F"); doc.triangle(...B[1], ...T[2], ...T[1], "F"); doc.setDrawColor(130); ln(B[2], B[3], 0.6, true); ln(B[3], B[0], 0.6, true); ln(B[3], T[3], 0.6, true); doc.setDrawColor(20); doc.setLineCap("round"); ln(B[0], B[1], 1.2); ln(B[1], B[2], 1.2); [0, 1, 2].forEach(j1 => ln(B[j1], T[j1], 1.2)); [0, 1, 2, 3].forEach(j1 => ln(T[j1], T[(j1 + 1) % 4], 1.2));
+        const sm = (z, px, py, al) => { ink(); doc.setFontSize(7.5); doc.text(z, px, py, { align: al }); }; sm("h1 " + g(H[0]), T[0][0] - 3, T[0][1] + 3, "right"); sm("h2 " + g(H[1]), T[1][0] - 3, T[1][1] + 10, "right"); sm("h3 " + g(H[2]), T[2][0] + 3, T[2][1] + 3, "left"); sm("h4 " + g(H[3]), T[3][0], T[3][1] - 4, "center"); sm("s = " + cm(s0), ox + bx / 2, oy + 10, "center"); sm("Square " + (i + 1), ox + bx / 2, oy + 20, "center"); }
+      if (n1 < R.length) { ink(); doc.setFontSize(7.5); doc.text(`Squares 1 to ${n1} of ${R.length}`, x + w, y + h + 2, { align: "right" }); }
+    };
+    const diagrams = (y, bottom) => {
+      const seen = {}, B = []; L.forEach((x, i) => { const k = x.shape + "|" + (x.shape === "5" && x.wk ? 1 : 0) + "|" + JSON.stringify(x.meas); if (seen[k]) seen[k].no.push(i + 1); else B.push(seen[k] = { it: x, no: [i + 1] }); });
+      const one = B.length === 1, wide = b => b.it.shape === "6" && b.it.meas.rows.length > 1, G = B.filter(wide), S = B.filter(b => !wide(b)), fits = (p, mn) => y + Math.ceil(S.length / p) * (mn + 26) <= bottom, per = S.length < 2 ? 1 : S.every(b => b.it.wk && b.it.shape === "5") ? Math.min(3, S.length) : S.length < 3 || S.length === 4 || fits(2, 138) || !fits(3, 110) ? 2 : 3, rows = [];      /* two beside each other are clearer; three when that saves a page */
+      for (let i = 0; i < S.length; i += per) rows.push(S.slice(i, i + per)); G.forEach(b => rows.push([b])); let h = 0;
+      rows.forEach((R, ri) => {
+        const grid = wide(R[0]), w = (pw - 2 * M) / (grid ? 1 : per), full = grid ? Math.min(330, 8 + Math.ceil(R[0].it.meas.rows.length / 4) * 105) : one ? 230 : per === 2 ? 180 : 150, min = Math.min(full, grid ? 110 : per === 1 ? 120 : per === 2 ? 138 : 110), left = bottom - y - 18, more = grid ? 1 : rows.filter((q, k) => k >= ri && !wide(q[0])).length;
+        h = Math.max(min, Math.min(full, (left - (more - 1) * 26) / more)); if (h > left) { doc.addPage(); y = 96; h = Math.min(full, Math.max(min, (bottom - y - 18 - (more - 1) * 26) / more)); }
+        R.forEach((b, i) => { const x = M + i * w, it = b.it, box = it.shape === "5" && it.wk; FS = w < 200 ? 7.5 : w < 300 ? 8.5 : 9.5;
+          ink(); doc.setFontSize(10); coFitText(doc, (box ? "Density box" : w > 200 ? SH[it.shape].name : "Shape " + it.shape) + (L.length > 1 ? " (No. " + b.no.join(", ") + ")" : ""), x + w / 2, y + 12, w - 10, "center");
+          (it.shape === "3" || it.shape === "4" ? drawRound : it.shape === "6" ? drawGrid : drawStraight)(x, y + 18, w, h, it); });
+        y += h + 26; });
+      y -= h + 26;
+      ink(); doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.text("Diagrams are not to scale", M, Math.min(y + h + 27, bottom + 8));
     };
     if (L.length === 1) L.forEach(x => {
       let y = head("STOCK LOT CALCULATION - SHAPE " + x.shape + ": " + SH[x.shape].name);
@@ -258,7 +299,7 @@
       else rows.push(["Stock Weight = V × Density", `= ${f3(x.V)} × ${g(x.d)}`, `= ${f3(x.W)} MT`]);
       if (!x.wk) rows.push([{ content: x.full + " × " + g(x.d) + " = " + f3(x.W) + " MT", colSpan: 3, styles: { fontStyle: "bold", fillColor: [242, 242, 242] } }]);
       tbl(y, rows, { columnStyles: { 0: { fontStyle: "bold", cellWidth: 190 }, 2: { cellWidth: 95, fontStyle: "bold" } } });
-      boxes(doc.lastAutoTable.finalY + 16, ph - 90); if (doc.getNumberOfPages() > 1) head("STOCK LOT CALCULATION"); signs();
+      diagrams(doc.lastAutoTable.finalY + 16, ph - 90); if (doc.getNumberOfPages() > 1) head("STOCK LOT CALCULATION"); signs();
     });
     if (L.length > 1) {
       const grid = { fontSize: 8.5, cellPadding: 2.6, lineColor: [60, 60, 60], lineWidth: 0.5, textColor: 20 }, pg = { top: 92, bottom: 96, left: M, right: M }, blue = [221, 235, 247];
@@ -276,7 +317,7 @@
       tbl(y + 2, L.map((x, i) => [i + 1, x.lot || "", x.mat, x.shape, dt(x.date), f3(x.V), g(x.d), fW(x.W, x.wk)])
         .concat([[{ content: "Total", colSpan: 7, styles: { fontStyle: "bold", halign: "right" } }, { content: fW(tot, allK), styles: { fontStyle: "bold" } }]]),
         { margin: pg, pageBreak: "avoid", head: [["#", "Lot No.", "Material", "Shape", "Date", "Volume (m³)", "Density (T/M³)", "Weight (MT)"]], headStyles: { fillColor: blue, textColor: 20 }, styles: grid });
-      boxes(doc.lastAutoTable.finalY + 14, ph - 90);
+      diagrams(doc.lastAutoTable.finalY + 14, ph - 90);
       const np = doc.getNumberOfPages(); for (let i = 1; i <= np; i++) { doc.setPage(i); head("STOCK LOT VOLUME & WEIGHT CALCULATION" + (np > 1 ? ` (${i} / ${np})` : "")); signs(); }
     }
     const first = L[0], name = "Stock Lot " + (L.length === 1 && first.lot ? first.lot.replace(/[^\w .-]/g, "") : "Calculation") + (first.date ? " " + dt(first.date) : "") + ".pdf";
