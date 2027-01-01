@@ -173,7 +173,7 @@
     let top = -1;
     colA.values.forEach((r, i) => { if (cellISO(r[0]) === iso) top = i + 1; });
     if (top < 0) return null;
-    const blk = await graphFetch(`${sh}/range(address='A${top}:Q${top + 17}')?$select=values,formulas,text`, token, { noCache: true });
+    const blk = await graphFetch(`${sh}/range(address='A${top}:Q${top + 34}')?$select=values,formulas,text`, token, { noCache: true });
     const rows = [];
     for (let i = 3; i < blk.values.length; i++) {
       const size = String(blk.text[i][0] || "").trim();
@@ -183,20 +183,12 @@
     return { top, rows };
   }
 
-  // ---- Billet Stock Format: the day's block ("As on DD.MM.YYYY" in column R) -> its "Total" line (G and H) ----
+  // ---- Billet Stock Format: the day's block ("As on DD.MM.YYYY" in column A) -> its "Total" line (G and H) ----
   async function readBilletTotal(wb, token, iso) {
     const sh = sheetUrl(wb, "Billet Stock Format");
-    const d = await graphFetch(`${sh}/range(address='A1:R2500')?$select=text`, token, { noCache: true });
-    let asOn = -1;
-    d.text.forEach((r, i) => {
-      const m = /As\s*on\s*(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2,4})/i.exec(String(r[17] || ""));
-      if (m) { let y = +m[3]; if (y < 100) y += 2000; if (`${y}-${String(+m[2]).padStart(2, "0")}-${String(+m[1]).padStart(2, "0")}` === iso) asOn = i; }
-    });
-    if (asOn < 0) return null;
-    let tot = -1;
-    for (let i = Math.max(0, asOn - 6); i < Math.min(d.text.length, asOn + 45); i++) if (/^\s*total\s*$/i.test(String(d.text[i][0] || ""))) { tot = i; break; }
-    if (tot < 0) return null;
-    const row = tot + 1;
+    const b = (await sbBilletBlocks(wb, "Billet Stock Format", token, true)).find(x => x.iso === iso);
+    if (!b) return null;
+    const row = b.top + b.total;
     const gh = await graphFetch(`${sh}/range(address='G${row}:H${row}')?$select=values,formulas`, token, { noCache: true });
     return { row, g: gh.values[0][0], h: gh.values[0][1], gF: gh.formulas[0][0], hF: gh.formulas[0][1] };
   }

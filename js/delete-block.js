@@ -27,11 +27,10 @@
     }
     if (choice === "billetstock") {
       const name = $("stockSheetName").value.trim() || "Billet Stock Format";
-      const a = await graphFetch(`${sh(wb, name)}/range(address='A1:A2000')?$select=text`, token, { noCache: true });
-      let row = -1, txt = ""; a.text.forEach((r, i) => { if (/as on/i.test(r[0] || "")) { row = i + 1; txt = r[0]; } });
-      const m = String(txt).match(/(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})/);
-      if (row < 0 || !m) throw new Error("Billet Stock Format: no 'As on' date found.");
-      return { label: "Billet Stock Format", name, top: row - 1, n: 32, lastCol: "I", extra: "X:AA", iso: dmyISO(m[1], m[2], m[3]) };
+      const b = (await sbBilletBlocks(wb, name, token, true)).pop();
+      if (!b) throw new Error("Billet Stock Format: no 'As on' date found.");
+      const compact = await sbBilletCompact(wb, name, token, b);
+      return { label: "Billet Stock Format", name, top: b.top, n: b.period, lastCol: compact ? "V" : "I", extra: compact ? "" : "X:AA", iso: b.iso };
     }
     if (choice === "dailyprodformat") {
       const name = $("rmSheetName").value.trim() || "Daily Prod Format";
@@ -43,10 +42,9 @@
     }
     if (choice === "dailystock") {
       const name = "Daily Stock";
-      const a = await graphFetch(`${sh(wb, name)}/range(address='A1:A2000')?$select=values`, token, { noCache: true });
-      let row = -1, v = null; a.values.forEach((r, i) => { if (typeof r[0] === "number" && r[0] > 40000) { row = i + 1; v = r[0]; } });
-      if (row < 0) throw new Error("Daily Stock: no date found.");
-      return { label: "Daily Stock", name, top: row, n: 18, lastCol: "S", iso: excelSerialToISODate(v) };
+      const b = (await sbDailyBlocks(wb, token, true)).filter(x => x.num).pop();
+      if (!b) throw new Error("Daily Stock: no date found.");
+      return { label: "Daily Stock", name, top: b.top, n: b.period, lastCol: b.compact ? "W" : "S", iso: b.iso };
     }
     throw new Error("Pick a sheet first.");
   }

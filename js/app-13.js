@@ -757,7 +757,7 @@ async function readDailyStockDiff(token, iso) {
   let top = -1;
   colA.values.forEach((r, i) => { if (typeof r[0] === "number" && r[0] > 40000 && excelSerialToISODate(r[0]) === iso) top = i + 1; });
   if (top < 0) throw new Error(`No Daily Stock block for ${iso.split("-").reverse().join(".")}.`);
-  const blk = await graphFetch(`${sh}/range(address='A${top}:S${top + 17}')?$select=text,values`, token);
+  const blk = await graphFetch(`${sh}/range(address='A${top}:S${top + 34}')?$select=text,values`, token);
   const rows = [];
   for (let i = 3; i < blk.text.length; i++) {
     const t = blk.text[i], v = blk.values[i];

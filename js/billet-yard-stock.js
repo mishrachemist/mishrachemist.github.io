@@ -51,7 +51,7 @@
       if (d === iso) top = i + 1;
     });
     if (top < 0) return null;
-    const blk = await graphFetch(`${sh}/range(address='A${top}:N${top + 17}')?$select=values,formulas,text`, token, { noCache: true });
+    const blk = await graphFetch(`${sh}/range(address='A${top}:N${top + 34}')?$select=values,formulas,text`, token, { noCache: true });
     const rows = [];
     for (let i = 3; i < blk.values.length; i++) {
       const size = String(blk.text[i][0] || "").trim();

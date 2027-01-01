@@ -750,10 +750,10 @@ function mostCommon(list) {
   return best;
 }
 
-async function readBlockFormats({ wb, sheetName, token, srcTop, nRows, lastColIdx, skipCell, label, useCache, colOff = 0 }) {
+async function readBlockFormats({ wb, sheetName, token, srcTop, nRows, lastColIdx, skipCell, label, useCache, colOff = 0, full = false }) {   // full: font name and size too (a block that goes on empty rows)
   const statusEl = document.getElementById("status");
   const sh = `${wb}/worksheets('${encodeURIComponent(String(sheetName).replace(/'/g, "''"))}')`;
-  const cacheKey = `nextDayFmt:${sheetName}:${nRows}:${lastColIdx}` + (colOff ? `:c${colOff}` : "");
+  const cacheKey = `nextDayFmt${full ? "Full" : ""}:${sheetName}:${nRows}:${lastColIdx}` + (colOff ? `:c${colOff}` : "");
   const skip = (r, c) => !!(skipCell && skipCell(r, c));
 
   let fmt = null;
@@ -777,7 +777,7 @@ async function readBlockFormats({ wb, sheetName, token, srcTop, nRows, lastColId
       const font = got[2 * k + 1] && got[2 * k + 1].body ? got[2 * k + 1].body : {};
       fmt[`${r},${c}`] = {
         fill: (fill.color || "#FFFFFF").toUpperCase(),
-        font: { color: font.color || "#000000", bold: !!font.bold, italic: !!font.italic }
+        font: { color: font.color || "#000000", bold: !!font.bold, italic: !!font.italic, ...(full && font.name ? { name: font.name, size: font.size } : {}) }
       };
     });
     // remember only a complete layout (nothing skipped)
@@ -786,11 +786,11 @@ async function readBlockFormats({ wb, sheetName, token, srcTop, nRows, lastColId
   return fmt;
 }
 
-async function copyBlockFormats({ wb, sheetName, token, srcTop, destTop, nRows, lastColIdx, skipCell, label, useCache, colOff = 0, queue = null }) {
+async function copyBlockFormats({ wb, sheetName, token, srcTop, destTop, nRows, lastColIdx, skipCell, label, useCache, colOff = 0, queue = null, full = false }) {
   const statusEl = document.getElementById("status");
   const sh = `${wb}/worksheets('${encodeURIComponent(String(sheetName).replace(/'/g, "''"))}')`;
   const skip = (r, c) => !!(skipCell && skipCell(r, c));
-  const fmt = await readBlockFormats({ wb, sheetName, token, srcTop, nRows, lastColIdx, skipCell, label, useCache, colOff });
+  const fmt = await readBlockFormats({ wb, sheetName, token, srcTop, nRows, lastColIdx, skipCell, label, useCache, colOff, full });
 
   // Build rectangles of identical value: first runs along each row, then
   // stack identical runs (same columns, same value) from consecutive rows.
@@ -966,7 +966,7 @@ async function copyBlockBorders({ wb, sheetName, token, srcTop, destTop, nRows, 
 
 // override(rowOffset, colIdx) -> undefined (copy from previous block),
 // { blank: true } (leave empty), or { value: X } (write X).
-async function cloneNextDayBlock({ wb, sheetName, token, srcTop, destTop, nRows, lastColIdx, override, label, collapseConst, colOff = 0, copyAlign = false }) {
+async function cloneNextDayBlock({ wb, sheetName, token, srcTop, destTop, nRows, lastColIdx, override, label, collapseConst, colOff = 0, copyAlign = false, full = false }) {
   const statusEl = document.getElementById("status");
   const sh = `${wb}/worksheets('${encodeURIComponent(String(sheetName).replace(/'/g, "''"))}')`;
   const firstCol = colLetter(colOff), lastCol = colLetter(colOff + lastColIdx);   // colOff: block that does not start in column A
@@ -1008,7 +1008,7 @@ async function cloneNextDayBlock({ wb, sheetName, token, srcTop, destTop, nRows,
   // in order) instead of 4-7 separate rounds - fewer waits for Excel
   const Q = [{ method: "PATCH", url: `${sh}/range(address='${destAddr}')`, body: { numberFormat: numFmt, formulas } }];
   await copyBlockFormats({ wb, sheetName, token, srcTop, destTop, nRows, lastColIdx, label, useCache: true, colOff,
-    skipCell: (r, c) => filled(r, c), queue: Q });
+    skipCell: (r, c) => filled(r, c), queue: Q, full });
   await copyBlockBorders({ wb, sheetName, token, srcTop, destTop, nRows, lastColIdx, label, useCache: true, colOff, queue: Q });
   if (copyAlign) {   // alignment / wrap (only cells that are not "General"); the layout is remembered like the colours
     const key = `nextDayAln:v1:${sheetName}:${nRows}:${lastColIdx}` + (colOff ? `:c${colOff}` : "");
@@ -1046,7 +1046,7 @@ async function cloneNextDayBlock({ wb, sheetName, token, srcTop, destTop, nRows,
   if (fBad) throw new Error(`the formulas of the new block were not accepted: ${fBad}`);
   bad.forEach(m => _nextDayWarn.push(`${label} ${m}`));
 
-  return { skipped };
+  return { skipped, formulas: src.formulas };
 }
 
 /* Automatic next-day blocks: while it runs, no sheet may create a block AFTER this date (sheets that already
@@ -1147,31 +1147,29 @@ async function createNextDayStripMillFromSheet(wb, token, sheetOverride) {
 }
 
 async function createNextDayBilletStockFromSheet(wb, token) {
-  const sheetName = document.getElementById("stockSheetName").value.trim() || "Billet Stock Format";
-  const PERIOD = 32;
-  const scanA = await graphFetch(`${wb}/worksheets('${encodeURIComponent(String(sheetName).replace(/'/g, "''"))}')/range(address='A1:A2000')?$select=text`, token);
-  let asOnRow = -1, lastDateText = "";
-  for (let i = 0; i < scanA.text.length; i++) {
-    const t = (scanA.text[i][0] || "").toString();
-    if (/as on/i.test(t)) { asOnRow = i + 1; lastDateText = t; }
+  const sheetName = document.getElementById("stockSheetName").value.trim() || "Billet Stock Format", label = "Billet Stock Format";
+  const all = await sbBilletBlocks(wb, sheetName, token, true), b = all[all.length - 1];   // the last day's block, measured from its own lines
+  if (!b) throw new Error("Billet Stock Format: no existing 'As on' date found.");
+  const [y, m, d] = b.iso.split("-").map(Number), nextDate = new Date(y, m - 1, d + 1);
+  const nextDateText = `As on ${ndISO(nextDate).split("-").reverse().join(".")}`;
+  ndGuard(ndISO(nextDate), label);
+  const PERIOD = b.period, newTitleRow = b.top + PERIOD;
+  const collapseConst = (ro, c) => c === 4 && ro >= 5 && ro < b.total;   // E (pcs) carried from the previous day (Hot Out "+pcs" added on top)
+
+  if (await sbBilletCompact(wb, sheetName, token, b)) {   // from January 2027: directly below, everything A:V, the date is a formula
+    const r = await cloneNextDayBlock({ wb, sheetName, token, label, srcTop: b.top, destTop: newTitleRow, nRows: PERIOD, lastColIdx: 21, copyAlign: true, full: true, collapseConst,
+      override: (ro, c, src) => ro === 1 && c === 0 && !String(src).startsWith("=") ? { value: nextDateText } : undefined });
+    await sbFinish({ wb, sheetName, token, label, srcTop: b.top, destTop: newTitleRow, nRows: PERIOD, merges: sbBilletMerges(b, newTitleRow, r.formulas) });
+    const made = (await sbBilletBlocks(wb, sheetName, token, true)).pop();
+    if (!made || made.iso !== ndISO(nextDate)) _nextDayWarn.push(`${label}: the new block at row ${newTitleRow} should be ${nextDateText} but the sheet shows "${made ? made.dateText : "no date"}" - check K${newTitleRow}`);
+    return { sheetName, nextDateText, newTitleRow, skipped: r.skipped };
   }
-  if (asOnRow === -1) throw new Error("Billet Stock Format: no existing 'As on' date found.");
-  const lastTitleRow = asOnRow - 1;
-  const m = lastDateText.match(/(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})/);
-  if (!m) throw new Error(`Billet Stock Format: couldn't parse the date text ("${lastDateText}").`);
-  const nextDate = new Date(new Date(parseInt(m[3]), parseInt(m[2]) - 1, parseInt(m[1])).getTime() + 86400000);
-  const nextDateText = `As on ${String(nextDate.getDate()).padStart(2, "0")}.${String(nextDate.getMonth() + 1).padStart(2, "0")}.${nextDate.getFullYear()}`;
-  ndGuard(ndISO(nextDate), "Billet Stock Format");
-  const newTitleRow = lastTitleRow + PERIOD;
 
   const r = await cloneNextDayBlock({
-    wb, sheetName, token, label: "Billet Stock Format",
-    srcTop: lastTitleRow, destTop: newTitleRow, nRows: PERIOD, lastColIdx: 8, // A:I
-    override: (ro, c) => {
-      if (ro === 1 && c === 0) return { value: nextDateText };
-      return undefined; // E (pcs) now carried from the previous day (Hot Out "+pcs" added on top)
-    },
-    collapseConst: (ro, c) => c === 4 && ro >= 6 && ro <= 23
+    wb, sheetName, token, label,
+    srcTop: b.top, destTop: newTitleRow, nRows: PERIOD, lastColIdx: 8, // A:I
+    override: (ro, c) => (ro === 1 && c === 0) ? { value: nextDateText } : undefined,
+    collapseConst
   });
   // the small summary block on the right (X:AA, same rows): copied like the main block - formulas shifted to the
   // new day's rows, typed numbers kept as they are, colours / borders / alignment the same; its "As on" date moves on
@@ -1179,7 +1177,7 @@ async function createNextDayBilletStockFromSheet(wb, token) {
   try {
     small = await cloneNextDayBlock({
       wb, sheetName, token, label: "Billet Stock Format (X:AA)",
-      srcTop: lastTitleRow, destTop: newTitleRow, nRows: PERIOD, colOff: 23, lastColIdx: 3, copyAlign: true,   // X:AA
+      srcTop: b.top, destTop: newTitleRow, nRows: PERIOD, colOff: 23, lastColIdx: 3, copyAlign: true,   // X:AA
       override: (ro, c, src) => (typeof src === "string" && !src.startsWith("=") && /as\s*on\s*\d{1,2}[.\/]\d{1,2}[.\/]\d{4}/i.test(src))
         ? { value: src.replace(/\d{1,2}[.\/]\d{1,2}[.\/]\d{4}/, nextDateText.replace(/^As on\s*/i, "")) } : undefined
     });
@@ -1193,28 +1191,21 @@ async function mergeDailyStockDateRow(wb, sheetName, titleRow, token) {
     { method: "POST", body: JSON.stringify({ across: false }) });
 }
 async function createNextDayDailyStockFromSheet(wb, token) {
-  const sheetName = "Daily Stock";
-  const PERIOD = 18;
-  const scanA = await graphFetch(`${wb}/worksheets('${encodeURIComponent(String(sheetName).replace(/'/g, "''"))}')/range(address='A1:A2000')?$select=values,formulas`, token);
-  let lastTitleRow = -1, lastSerial = null, wasFormula = false;
-  for (let i = 0; i < scanA.values.length; i++) {
-    const v = scanA.values[i][0];
-    if (typeof v === "number" && v > 40000) {
-      lastTitleRow = i + 1; lastSerial = v;
-      wasFormula = typeof scanA.formulas[i][0] === "string" && scanA.formulas[i][0].startsWith("=");
-    }
-  }
-  if (lastTitleRow === -1) throw new Error("Daily Stock: no existing date found.");
-  ndGuard(excelSerialToISODate(lastSerial + 1), "Daily Stock");
-  const newTitleRow = lastTitleRow + PERIOD;
+  const sheetName = "Daily Stock", label = "Daily Stock";
+  const all = (await sbDailyBlocks(wb, token, true)).filter(x => x.num), b = all[all.length - 1];   // measured from its own lines
+  if (!b) throw new Error("Daily Stock: no existing date found.");
+  const nextSerial = nmYMDToSerial(...b.iso.split("-").map((x, i) => +x - (i === 1 ? 1 : 0))) + 1, nextISO = excelSerialToISODate(nextSerial);
+  ndGuard(nextISO, label);
+  const newTitleRow = b.top + b.period;
 
   const r = await cloneNextDayBlock({
-    wb, sheetName, token, label: "Daily Stock",
-    srcTop: lastTitleRow, destTop: newTitleRow, nRows: PERIOD, lastColIdx: 18, // A:S
-    override: (ro, c) => (ro === 0 && c === 0 && !wasFormula) ? { value: lastSerial + 1 } : undefined
+    wb, sheetName, token, label,
+    srcTop: b.top, destTop: newTitleRow, nRows: b.period, lastColIdx: b.compact ? 22 : 18, copyAlign: b.compact, full: b.compact, // A:W (from January 2027) or A:S
+    override: (ro, c) => (ro === 0 && c === 0 && !b.formula) ? { value: nextSerial } : undefined
   });
-  await mergeDailyStockDateRow(wb, sheetName, newTitleRow, token);
-  return { sheetName, nextISO: excelSerialToISODate(lastSerial + 1), newTitleRow, skipped: r.skipped };
+  if (b.compact) await sbFinish({ wb, sheetName, token, label, srcTop: b.top, destTop: newTitleRow, nRows: b.period, merges: sbDailyMerges(newTitleRow) });
+  else await mergeDailyStockDateRow(wb, sheetName, newTitleRow, token);
+  return { sheetName, nextISO, newTitleRow, skipped: r.skipped };
 }
 
 async function createNextDayDailyProdFormatFromSheet(wb, token) {
@@ -1266,17 +1257,12 @@ async function locateLastBlock(choice, wb, token) {
   }
   if (choice === "billetstock") {
     const sheetName = document.getElementById("stockSheetName").value.trim() || "Billet Stock Format";
-    const scan = await get(sheetName, "A1:A2000", "text");
-    let row = -1;
-    scan.text.forEach((r, i) => { if (/as on/i.test(String(r[0] || ""))) row = i + 1; });
-    return { sheetName, top: row === -1 ? -1 : row - 1, period: 32, lastColIdx: 8 };
+    const L = await sbBilletBlocks(wb, sheetName, token, true), b = L.pop(), p = L.pop();
+    return { sheetName, top: b ? b.top : -1, period: b ? b.period : 0, prev: p, lastColIdx: b && await sbBilletCompact(wb, sheetName, token, b) ? 21 : 8 };
   }
   if (choice === "dailystock") {
-    const sheetName = "Daily Stock";
-    const scan = await get(sheetName, "A1:A2000", "values");
-    let top = -1;
-    scan.values.forEach((r, i) => { if (typeof r[0] === "number" && r[0] > 40000) top = i + 1; });
-    return { sheetName, top, period: 18, lastColIdx: 18 };
+    const L = (await sbDailyBlocks(wb, token, true)).filter(x => x.num), b = L.pop(), p = L.pop();
+    return { sheetName: "Daily Stock", top: b ? b.top : -1, period: b ? b.period : 0, prev: p, lastColIdx: b && b.compact ? 22 : 18 };
   }
   // dailyprodformat
   const sheetName = document.getElementById("rmSheetName").value.trim() || "Daily Prod Format";
@@ -1304,6 +1290,7 @@ async function fixColoursOfLastBlock() {
     const b = await locateLastBlock(choice, wb, token);
     _nextDayWarn = [];
     if (b.top === -1 || b.top - b.period < 1) throw new Error(`${label}: couldn't find the latest block and the one before it.`);
+    if (b.prev && b.prev.period !== b.period) throw new Error(`${label}: the day before has a different number of rows (${b.prev.period}, now ${b.period}), so its colours cannot be copied.`);
     await copyBlockFormats({ wb, sheetName: b.sheetName, token, label,
       srcTop: b.top - b.period, destTop: b.top, nRows: b.period, lastColIdx: b.lastColIdx });
     await copyBlockBorders({ wb, sheetName: b.sheetName, token, label, useCache: false,

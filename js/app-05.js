@@ -1717,16 +1717,15 @@ async function downloadLogsheetPDF() {
 document.getElementById("pdfBtn").addEventListener("click", downloadLogsheetPDF);
 
 /* ===================== BILLET STOCK FORMAT PDF ===================== */
-// Billet Stock block offsets (from the title row): headers 3-4, data 5-22,
-// total 23, stock table header 24 / values 26, "Monthly production" bar 28,
-// monthly table header 29 / values 30. Columns are 1:1 with A:I.
-function renderBilletStockPage(doc, t, dateVal, layout) {
-  const dataRows = t.slice(5, 23);      // 18 MS BILLET rows
-  const totalRow = t[23];
-  const stockHeader = [t[24].slice(0, 7), t[25].slice(0, 7)];
-  const stockValues = t[26].slice(0, 7);
-  const monthlyHeaderRow = t[29].slice(0, 7);
-  const monthlyValues = t[30].slice(0, 7);
+// Billet Stock block: headers 3-4, data from 5 to the line before "Total"; the rows of the tables below come from
+// B = sbBilletGeom (js/stock-blocks.js), so the page follows the sheet when rows are taken out or added. Columns are 1:1 with A:I.
+function renderBilletStockPage(doc, t, dateVal, layout, B) {
+  const dataRows = t.slice(5, B.total);
+  const totalRow = t[B.total];
+  const stockHeader = [t[B.head].slice(0, 7), t[B.head + 1].slice(0, 7)];
+  const stockValues = t[B.head + 2].slice(0, 7);
+  const monthlyHeaderRow = t[B.mhead].slice(0, 7);
+  const monthlyValues = t[B.mhead + 1].slice(0, 7);
 
   lastReportRows = dataRows.concat([totalRow]);
   lastReportHeaders = ["Sl No.", "Particular", "Size", "Length (In Mtr)", "No of Pieces/Meter", "Standard Weight", "Quantity (In Mt)", "Quantity as per ERP (In Mt)", "Remarks"];
@@ -1807,13 +1806,13 @@ function renderBilletStockPage(doc, t, dateVal, layout) {
     theme: "grid",
     margin: { left: leftMargin, right: leftMargin },
     didParseCell: function (data) {
-      const ro = data.section === "head" ? 24 : data.section === "body" ? 26 : -1;
+      const ro = data.section === "head" ? B.head : data.section === "body" ? B.head + 2 : -1;
       if (ro >= 0) pdfCellFromLayout(data, layout, ro, data.column.index);
     }
   });
 
   yPos = doc.lastAutoTable.finalY + 15;
-  const barFill = layout && layout["28,0"] ? hexToRgbArr(layout["28,0"].fill) : null;
+  const barFill = layout && layout[`${B.bar},0`] ? hexToRgbArr(layout[`${B.bar},0`].fill) : null;
   doc.setFillColor(...(barFill || YELLOW));
   doc.rect(leftMargin, yPos, 482, 16, "F");
   doc.setFont("helvetica", "bold");
@@ -1830,7 +1829,7 @@ function renderBilletStockPage(doc, t, dateVal, layout) {
     theme: "grid",
     margin: { left: leftMargin, right: leftMargin },
     didParseCell: function (data) {
-      const ro = data.section === "head" ? 29 : data.section === "body" ? 30 : -1;
+      const ro = data.section === "head" ? B.mhead : data.section === "body" ? B.mhead + 1 : -1;
       if (ro >= 0) pdfCellFromLayout(data, layout, ro, data.column.index);
     }
   });
@@ -1870,43 +1869,27 @@ async function downloadBilletStockPDF(mode) {
     let pageAdded = false;
 
     for (const sub of wbList) {
-      const colA = await graphFetch(
-        `${sub.wb}/worksheets('${encodeURIComponent(String(sheetName).replace(/'/g, "''"))}')/range(address='A1:A2000')?$select=text`,
-        token
-      );
-      const texts = colA.text;
-      const matches = [];
-      for (let i = 0; i < texts.length; i++) {
-        const txt = (texts[i][0] || "").toString().trim();
-        const m = txt.match(/as on\s+(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})/i);
-        if (m) {
-          const iso = `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
-          if (iso >= sub.fromDate && iso <= sub.toDate) matches.push({ titleRow: i + 1 - 1, iso });
-        }
-      }
+      const matches = (await sbBilletBlocks(sub.wb, sheetName, token)).filter(b => b.iso >= sub.fromDate && b.iso <= sub.toDate);
       matches.sort((a, b) => a.iso.localeCompare(b.iso));
 
-      // Sheet colours (remembered layout, or read once from this file).
-      let layout = null;
-      if (matches.length) {
+      // Sheet colours (remembered layout, or read once from this file) - one layout for each block size in the range.
+      const layouts = {};
+      for (const b of matches) {
+        if (b.period in layouts) continue;
         try {
-          layout = await readBlockFormats({ wb: sub.wb, sheetName, token, srcTop: matches[0].titleRow,
-            nRows: 32, lastColIdx: 8, label: "Billet Stock PDF", useCache: true });
-        } catch (e) { layout = null; }
+          layouts[b.period] = await readBlockFormats({ wb: sub.wb, sheetName, token, srcTop: b.top,
+            nRows: b.period, lastColIdx: 8, label: "Billet Stock PDF", useCache: true });
+        } catch (e) { layouts[b.period] = null; }
       }
 
-      await graphPrefetchBatch(matches.map(({ titleRow }) => `${sub.wb}/worksheets('${encodeURIComponent(String(sheetName).replace(/'/g, "''"))}')/range(address='A${titleRow}:I${titleRow + 31}')?$select=text`), token); // all dates in one go
-      for (const { titleRow, iso } of matches) {
-        const blockEndRow = titleRow + 31;
-        const address = `A${titleRow}:I${blockEndRow}`;
-        const blockData = await graphFetch(
-          `${sub.wb}/worksheets('${encodeURIComponent(String(sheetName).replace(/'/g, "''"))}')/range(address='${address}')?$select=text`,
-          token
-        );
+      const urlOf = b => `${sbSheet(sub.wb, sheetName)}/range(address='A${b.top}:I${b.top + b.period - 1}')?$select=text`;
+      await graphPrefetchBatch(matches.map(urlOf), token); // all dates in one go
+      for (const b of matches) {
+        const blockData = await graphFetch(urlOf(b), token);
 
         if (pageAdded) doc.addPage();
-        renderBilletStockPage(doc, blockData.text, iso, layout);
-        pageDates.push(iso);
+        renderBilletStockPage(doc, blockData.text, b.iso, layouts[b.period], b);
+        pageDates.push(b.iso);
         pageAdded = true;
         totalDates++;
         statusEl.textContent = `Preparing Billet Stock PDF... (${totalDates} date(s) so far)`;
