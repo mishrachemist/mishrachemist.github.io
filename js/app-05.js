@@ -873,7 +873,7 @@ async function submitRhfTransferMessage(text) {
 }
 
 // 27-Dec-2026: a day-shift message sent in the evening with yesterday's date by mistake overwrote yesterday's finished report. A message that
-// comes after 11:00 for an earlier day and does not say "night" is such a mistake: not used, also not by hand. (In the morning a full
+// comes after the cut-off (WA_OLD_CUTOFF) for an earlier day and does not say "night" is such a mistake: not used, also not by hand. (In the morning a full
 // Day+night report has twice been headed "Day shift" only, so the word alone does not decide; a correction headed Day+night still goes in.)
 function rhfDayShiftLate(text, P, rt) {   // "" = go ahead
   if (!P || P.error || !rt || isNaN(rt) || /night/i.test(text)) return "";
@@ -887,13 +887,14 @@ function waIsPermanentError(err) {
   return /Heat number not found|no billet pieces or chemistry|Cancelled after anomaly|No recognizable consumption|RHF transfer: (date|no )|crucible \(F-/i.test(String(err || ""));
 }
 
-/* ----- Old reports after 11:00 (15-Dec-2026) -----
-   The day's report is complete by 11:00 the next morning. A message in the STRIP MILL group (group name with "strip")
-   that comes after 11:00 (India time) with the date of yesterday or earlier is a mistake / resend: the AUTO sync
-   (fixed times, cloud, MacroDroid) does not apply it. The other groups are not touched.
-   📥 Fetch WhatsApp by hand is not stopped. The date is the message's own: heat date (Date line or heat no. dd.mm),
+/* ----- Old reports after 10:00 (15-Dec-2026: 11:00, Strip Mill group, auto sync only; 02-Jan-2027 (user): 10:00, both production groups) -----
+   The day's report is complete by then the next morning. A message in the STRIP MILL or the SMS PRODUCTION & QUALITY group
+   that comes after 10:00 (India time) with the date of yesterday or earlier is a mistake / resend: the AUTO sync
+   (fixed times, cloud, MacroDroid) does not apply it. The other groups (stock / consumption) are not touched.
+   📥 Fetch WhatsApp by hand asks first (one question for all of them). The date is the message's own: heat date (Date line or heat no. dd.mm),
    the Consumption "Date", or the RHF transfer date. A message without a date found goes on as before. */
-const WA_OLD_CUTOFF = 11 * 60;   // minutes of the day, India time
+const WA_OLD_CUTOFF = 10 * 60;   // minutes of the day, India time
+const WA_OLD_TIME = String(Math.floor(WA_OLD_CUTOFF / 60)).padStart(2, "0") + ":" + String(WA_OLD_CUTOFF % 60).padStart(2, "0");
 function waMsgDateISO(text, pre, rt) {
   try {
     if (isRhfTransferMessage(text)) { const P = parseRhfTransferMessage(text); return P.error ? null : P.dateISO; }
@@ -906,16 +907,16 @@ function waMsgDateISO(text, pre, rt) {
     return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
   } catch (e) { return null; }
 }
-const WA_OLD_GROUP = /strip/i;   // only the Strip Mill group
-function waOldAfterCutoff(text, pre, rt, group) {   // "" = go ahead; otherwise why the auto sync leaves it
-  if (!waAutoRun || !rt || isNaN(rt) || !WA_OLD_GROUP.test(String(group || ""))) return "";
+const WA_OLD_GROUP = /strip|production/i;   // "Mippl Sms & Strip Reports", "SMS PRODUCTION & QUALITY"
+function waOldAfterCutoff(text, pre, rt, group) {   // "" = go ahead; otherwise why it is left
+  if (!rt || isNaN(rt) || !WA_OLD_GROUP.test(String(group || ""))) return "";
   const ist = new Date(rt.getTime() + 330 * 60000), mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
   if (mins < WA_OLD_CUTOFF) return "";
   const iso = waMsgDateISO(text, pre, rt); if (!iso) return "";
   const recv = ist.toISOString().slice(0, 10);
   if (iso >= recv) return "";
   const dmy = x => x.slice(8, 10) + "." + x.slice(5, 7) + "." + x.slice(0, 4);
-  return `report of ${dmy(iso)} came at ${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")} on ${dmy(recv)} - after 11:00, not synced`;
+  return `report of ${dmy(iso)} came at ${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")} on ${dmy(recv)} - after ${WA_OLD_TIME}, not synced`;
 }
 
 async function waInboxFetch() {
@@ -1008,6 +1009,18 @@ async function waInboxFetch() {
     };
 
     try {
+      let oldToo = false;   // by hand: old reports are asked about once, before anything is written
+      if (!waAutoRun) {
+        const L = msgs.map(m => {
+          const t = String(m.text || ""), r0 = m.receivedAt ? new Date(m.receivedAt) : null;
+          heatDateHint = r0 && !isNaN(r0) ? { date: r0, exact: false, received: true } : null;
+          const P0 = parseMessage(t); heatDateHint = null;
+          if (P0.heatKey && !heatHasData(P0) && !isRhfTransferMessage(t) && !isConsumptionMessage(t)) return "";
+          const w = waOldAfterCutoff(t, P0, r0, m.group);
+          return w ? `• ${P0.heatKey ? "Heat " + P0.heatKey + " - " : ""}${w.replace(/ - after .*$/, "")} (${m.group})` : "";
+        }).filter(Boolean);
+        if (L.length) oldToo = confirm(`${L.length} report(s) of an earlier day came after ${WA_OLD_TIME}:\n\n${L.slice(0, 12).join("\n")}${L.length > 12 ? "\n..." : ""}\n\nOK = sync them too\nCancel = leave them out (the new ones are synced)`);
+      }
       for (let i = 0; i < msgs.length; i++) {
         const m = msgs[i];
         const text = String(m.text || "");
@@ -1020,7 +1033,7 @@ async function waInboxFetch() {
         heatDateHint = rt && !isNaN(rt) ? { date: rt, exact: false, received: true } : null;
         const pre = parseMessage(text);
         const noData = !!pre.heatKey && !heatHasData(pre) && !isRhfTransferMessage(text) && !isConsumptionMessage(text);   // strip mill test result, photo caption
-        const oldWhy = noData ? "" : waOldAfterCutoff(text, pre, rt, m.group);
+        const oldWhy = noData || oldToo ? "" : waOldAfterCutoff(text, pre, rt, m.group);
         // "Power consumption" (KWH/KVAH) messages are not raw-material
         // consumption - let them fall through to the skip branch.
         if (noData) {
@@ -1035,7 +1048,7 @@ async function waInboxFetch() {
           const rtISO = rt && !isNaN(rt) ? localDateToISO(rt) : null;
           if (!P0.error && rtISO && rtISO <= P0.dateISO) {
             res = { label, kind: "skip", isRetry: m.isRetry, note: "RHF day-shift message (before midnight)" };
-          } else if (rhfDayShiftLate(text, P0, rt)) {
+          } else if (!oldToo && rhfDayShiftLate(text, P0, rt)) {
             res = { label, kind: "old", isRetry: m.isRetry, note: rhfDayShiftLate(text, P0, rt) };
           } else {
             let rr;
@@ -1100,7 +1113,7 @@ async function waInboxFetch() {
     const rhfN = results.filter(x => x.kind === "rhf").length;
     const oldN = results.filter(x => x.kind === "old").length;
     let summary = `WhatsApp fetch: ${okN} saved` + (failN ? `, ${failN} failed` : "") + (skipN ? ` (${skipN} other message(s) ignored)` : "") +
-      (consN ? `, ${consN} consumption` : "") + (rhfN ? `, ${rhfN} RHF transfer` : "") + (oldN ? `, ${oldN} old report(s) not synced (after 11:00)` : "") + "\n";
+      (consN ? `, ${consN} consumption` : "") + (rhfN ? `, ${rhfN} RHF transfer` : "") + (oldN ? `, ${oldN} old report(s) not synced (after ${WA_OLD_TIME})` : "") + "\n";
     if (results.some(x => x.kind === "fail" && /locked/.test(shortError(x.r.error))))
       summary += `⚠️ Excel file is open on the PC - close it, then press Fetch again.\n`;
     if (retryList.length) summary += `🔁 ${retryList.length} message(s) will be retried on the next Fetch.\n`;
@@ -1211,7 +1224,7 @@ function waSlotShowInfo() {
   el.textContent = uiT("Next scheduled sync: ") + nx.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) +
     uiT(nx.toDateString() === new Date().toDateString() ? " today" : " tomorrow") + (waCloudOn() ? uiT(" (cloud)") : "") +
     "\n" + uiT("Paused every day 09:00-12:00 (📥 Fetch WhatsApp still works).") +
-    "\n" + uiT("Strip Mill group: after 11:00, a report of yesterday or earlier is not auto-synced.");
+    "\n" + uiT("Production groups: after 10:00, a report of yesterday or earlier is not auto-synced.");
 }
 
 function waAutoReason(now, forced) {   // "" = go ahead, otherwise the reason it is not running now
