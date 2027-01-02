@@ -28,7 +28,7 @@ const PSV_SECTIONS = [
     head: ["Name of item", "UOM", "Measurement by Length, Width and Height"],
     items: [
       { name: "SI LUMPS", erp: "Lumps", lots: 2, fixedLots: true, lotRe: /^SI\s*LUMPS\b/i, lotLabel: n => `SI LUMPS LOT ${n}` },
-      { name: "S I PELLETS", erp: "Pellets" }, { name: "SI FINES", erp: "Fines" },
+      { name: "S I PELLETS", label: "S I PELLETS (Weighted)", erp: "Pellets" }, { name: "SI FINES", label: "SI FINES (Weighted)", erp: "Fines" },
       { name: "PIG IRON", label: "PIG IRON (Weighted)", erp: "Pig Iron", lots: 1, lotRe: /^PIG\s*IRON\s*(\(WEIGHTED\)|LOT\s*\d+|\d+)?\s*$/i,   // 01-Jan-2027 (user): lots can be added and removed; one lot keeps the old name
         lotLabel: (n, of) => of > 1 ? `PIG IRON LOT ${n}` : "PIG IRON (Weighted)" }, { name: "SILICO MANGANESE", label: "SILICO MANGANESE (Weighted)", erp: "Silico Manganeese" }] },
   { key: "fg", nature: "Finished Good", mode: "fg",
