@@ -14,6 +14,7 @@ const R = await p.evaluate(async () => {
   o.normal = await go(K(6964), n - 9e6, K(7000), n - 1e6);
   o.newerPhone = await go(K(6964, { waSlots: "04:00" }), n - 1000, K(7000, { waSlots: "every hour" }), n - 1e6);
   o.newerCloud = await go(K(7008), n - 9e6, K(7000, { waSlots: "05:00" }), n - 1e6);
+  applyOwnerCfg({ owners: ["new@x.com", em], viewers: [], revoke: [] }); o.second = await go(K(6964), n - 9e6, K(7000), n - 1e6); applyOwnerCfg({ owners: [em], viewers: [], revoke: [] });
   o.net = await go(K(6964), n - 9e6, K(7000), n - 1e6, 9); o.once = await go(K(6964), n - 9e6, K(7000), n - 1e6, 1);
   o.hand = await go(K(6900, { waRowSetAt: String(n - 1000) }), n - 1000, K(7000), n - 1e6);
   o.handOther = await go(K(7000), n - 9e6, K(6900, { waRowSetAt: String(n - 2e6) }), n - 1e6);
@@ -21,6 +22,6 @@ const R = await p.evaluate(async () => {
 ok("phone behind, cloud ahead: starts from the cloud's row", R.normal.asked === "7000", R.normal);
 ok("phone's copy newer but behind: still the cloud's row, its own setting kept", R.newerPhone.asked === "7000" && R.newerPhone.put === "7000" && R.newerPhone.slots === "04:00" && R.newerPhone.putSlots === "04:00", R.newerPhone);
 ok("phone ahead, cloud's copy newer: does not go back, takes the setting", R.newerCloud.asked === "7008" && R.newerCloud.put === "7008" && R.newerCloud.slots === "05:00", R.newerCloud);
-ok("OneDrive not reached: nothing fetched, nothing changed, said so", R.net.asked === "" && R.net.row === "6964" && !R.net.put && /^WhatsApp fetch not started/.test(R.net.st), R.net); ok("one failed try: tried again, right row", R.once.asked === "7000", R.once);
+ok("signed in with an owner e-mail that is not the first of the list: same memory", R.second.asked === "7000" && R.second.put === "7000", R.second); ok("OneDrive not reached: nothing fetched, nothing changed, said so", R.net.asked === "" && R.net.row === "6964" && !R.net.put && /^WhatsApp fetch not started/.test(R.net.st), R.net); ok("one failed try: tried again, right row", R.once.asked === "7000", R.once);
 ok("row typed by hand may go back (this device / another)", R.hand.asked === "6900" && R.handOther.asked === "6900", [R.hand, R.handOther]);
 await b.close(); srv.close(); process.exit(bad ? 1 : 0);

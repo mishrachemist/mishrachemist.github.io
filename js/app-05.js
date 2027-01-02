@@ -614,7 +614,7 @@ function waInboxShowInfo() {
   let retry = 0;
   try { retry = (JSON.parse(localStorage.getItem("waInboxRetry") || "[]") || []).length; } catch (e) {}
   el.textContent = `WhatsApp Inbox: last processed row = ${c.lastRow}` + last +
-    (retry ? ` · 🔁 ${retry} pending retry` : "") + (waSyncEnabled() ? " · ☁️ synced" : "");
+    (retry ? ` · 🔁 ${retry} pending retry` : "") + (waStateOn() ? " · ☁️ synced" : "");
 }
 
 function waInboxEditSettings() {
@@ -661,6 +661,9 @@ const WA_SYNC_KEYS = ["waInboxUrl", "waInboxToken", "waInboxLastRow", "waLastHea
 // what has been done so far (the rest are settings); these always follow the copy that has read further
 const WA_DONE_KEYS = ["waInboxLastRow", "waLastHeat", "waInboxRetry", "rhfPartyApplied2", "waInboxLastNote", "waInboxLastAt", "waInboxLastDevice"];
 function waSyncEnabled() { return !!account && accountRole(account) === "owner" && ALLOWED_EMAILS.length > 0 && accountEmail(account) === ALLOWED_EMAILS[0]; }
+// The memory of what is synced is a file in the signed-in account's OWN OneDrive, so every owner sign-in uses it - not only the first
+// e-mail of the owner list (02-Jan-2027: after the change of the company mail the phone was not "the first" and worked from its old row).
+function waStateOn() { return !!account && accountRole(account) === "owner"; }
 function waStateTouch() { try { localStorage.setItem("waStateTs", String(Date.now())); } catch (e) {} }
 function waDeviceLabel() {
   const ua = navigator.userAgent || "";
@@ -677,7 +680,7 @@ function waStateSnapshot() {
 }
 let waCloudBusy = null, waCloudLastPull = 0;
 async function waCloudPush() {
-  if (!waSyncEnabled()) return;
+  if (!waStateOn()) return;
   try {
     const token = await getToken(); if (!token) return;
     const snap = waStateSnapshot();
@@ -690,7 +693,7 @@ async function waCloudPush() {
 // Returns "pulled" (OneDrive copy applied here), "pushed" (this device was newer),
 // "same", "off" or "error".
 function waCloudPull() {
-  if (!waSyncEnabled()) return Promise.resolve("off");
+  if (!waStateOn()) return Promise.resolve("off");
   if (waCloudBusy) return waCloudBusy;
   waCloudBusy = (async () => {
     try {
@@ -924,7 +927,7 @@ async function waInboxFetch() {
   await xlFmtLoad();   // where the entries go (Get Started → Excel Formats)
   const statusEl = document.getElementById("status");
   // Another device may have fetched meanwhile - take the latest row / status from OneDrive first.
-  if (waSyncEnabled()) {
+  if (waStateOn()) {
     waInboxBusy = true;   // block a second tap while checking
     statusEl.className = "wait";
     statusEl.textContent = "Checking last WhatsApp update status...";
