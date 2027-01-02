@@ -1241,7 +1241,7 @@ function aopEditor(P, AOP_DIR, opts) {
         if (any && rows.length) { total = k; break; }     // the total row under the list
         if (!any && rows.length) { let more = false; for (let z = k + 1; z <= Math.min(lastR, k + 2); z++) if (ws[enc(z, 0)] && !isHeader(z) && ws[enc(z, 0)].v !== undefined && ws[enc(z, 0)].v !== "") more = true; if (!more) break; }
       }
-      if (fixed && rows.length) total = r - 1;
+      if (fixed && rows.length && head.some((h, c) => { const x = ws[enc(r - 1, c)]; return x && x.f; })) total = r - 1;   // (a table without a sum row, e.g. CAPEX, has none)
       const cols = head.map((h, c) => c).filter(c => head[c] || rows.some(k => ws[enc(k, c)]));
       // input columns: a typed number in at least one row (not the Sr. No. column)
       const input = new Set(cols.filter(c => c > 0 && rows.some(k => { const x = ws[enc(k, c)]; return x && !x.f && typeof x.v === "number"; })));
