@@ -62,12 +62,12 @@
         const H = []; for (let c = 0; c <= rg.e.c; c++) H.push(tx(cell(h, c)));
         const find = (re, cur) => { let k = -1; H.forEach((t, c) => { if (re.test(t) && (!cur || isCur(t))) k = c; }); return k; };
         const first = re => H.findIndex(t => re.test(t));
-        const cqCol = find(/consumption.*qty|qty.*consumption/i, true), ccCol = find(/consumption.*cost|cost.*consumption/i, true);
-        let qtyCol = find(/indent\s*(budget\s*)?qty/i, true), costCol = find(/indent\s*(budget\s*)?cost/i, true);
+        const cqCol = find(/consumption.*qty|qty.*consumption/i, true), ccCol = find(/consumption.*(cost|budget\s*value)|cost.*consumption/i, true);
+        let qtyCol = find(/indent\s*(budget\s*)?qty/i, true), costCol = find(/indent\s*(budget\s*)?cost|indent\s*budget\s*value/i, true);
         const indentBudget = qtyCol >= 0 || costCol >= 0;
         if (qtyCol < 0) qtyCol = cqCol;
         if (costCol < 0) costCol = ccCol;
-        const col = { code: first(/item\s*code/i), name: first(/item\s*name|description|particular/i), um: first(/^(um|uom|unit)$/i), rate: first(/rate/i), qty: qtyCol, cost: costCol, cq: cqCol, cc: ccCol,
+        const col = { code: first(/item\s*code/i), name: first(/item\s*name|description|particular/i), um: first(/^(um|uom|unit)$/i), rate: first(/^new\s*rate/i) >= 0 ? first(/^new\s*rate/i) : first(/rate/i), qty: qtyCol, cost: costCol, cq: cqCol, cc: ccCol,
           inv: find(/budgeted\s*inventory\s*qty|inventory\s*budget\s*qty/i, true) };
         const items = [];
         for (let r = h + 1; r <= rg.e.r; r++) {
@@ -81,7 +81,7 @@
         return { title: title || "Table", items, indentBudget, hasCons: cqCol >= 0 || ccCol >= 0,
           meaning: indentBudget ? "AOP indent budget" : "AOP consumption budget (not an indent budget - kept out of the indent total)" };
       });
-      return { sheet: sn, fy, fyStart, sections };
+      return { sheet: sn, fy, fyStart, sections: sections.filter((s, i) => i || s.items.length || sections.length === 1) };   // (the final format has its headings in row 1 too)
     }
     throw new Error("no AOP table (\"Sr.No.\" heading) found in this file");
   }
@@ -868,6 +868,10 @@
     const res = R.res, st = $("status");
     if (!res || !res.hasCons) { st.className = "err"; st.textContent = "Compare with a consumption file first - the estimate needs it."; return; }
     try {
+      const tk0 = await getToken(); if (!tk0) return;
+      { const nm0 = await wipName(tk0, res), r0 = await fetch(`${AOP_ROOT}/WIP/${encodeURIComponent(nm0)}:/content`, { headers: { Authorization: "Bearer " + tk0 }, cache: "no-store" }).catch(() => null);
+        if (r0 && r0.ok) { const w0 = XLSX.read(new Uint8Array(await r0.arrayBuffer()), { type: "array" });
+          if (window.aopFixed && aopFixed.is(w0.Sheets[w0.SheetNames[0]])) { st.className = "ok"; st.textContent = `${nm0} is in the final format - no new file is made. ⚖️ Compare updates it by itself.`; return; } } }
       st.className = "wait"; st.textContent = "Making the next FY AOP...";
       await pkLoad().catch(() => null);
       // sections and their rows; new items (only those really indented or issued) join them - 08-Dec-2026: no separate
@@ -946,8 +950,27 @@
     if (!fr.ok) throw new Error("WIP file not readable (" + fr.status + ")");
     let unsaved = false; try { unsaved = Object.keys(localStorage).some(k => k.startsWith("aopwEdits:" + name + ":")); } catch (e) {}
     if (unsaved) return `ℹ️ Next FY AOP (${name}) not updated: it has changes not saved yet - 💾 Save (or ↩ Undo) them in Next FY AOP (WIP), then Compare again.`;
+    const fab = await fr.arrayBuffer();
+    { // 02-Jan-2027: the final format - only single cells of his file change (js/aop-fixed.js)
+      const wb0 = XLSX.read(new Uint8Array(fab), { type: "array" }), ws0 = wb0.Sheets[wb0.SheetNames[0]];
+      if (window.aopFixed && aopFixed.is(ws0)) {
+        const X0 = nextAopCtx(res, null), monthOf = d => cellMonth(d), dk = s => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{2,4})/.exec(String(s || "").trim()); if (!m) return 0; return (+m[3] < 100 ? 2000 + +m[3] : +m[3]) * 10000 + (MON.findIndex(x => x.toLowerCase() === m[2].toLowerCase()) + 1) * 100 + +m[1]; };
+        const late = (lines, q, v, k0) => { const l = lines.filter(x => { const k = x.mk != null ? x.mk : monthOf(x.date); return k != null && k > k0 && x[q] > 0 && x[v] > 0; }).sort((a, b) => dk(b.date) - dk(a.date))[0]; return l ? l[v] / l[q] : 0; };
+        const P = aopFixed.plan(ws0, name, await aopFixed.side(token), { res, stock: STOCK, stockOf, packStep: X0.packStep, upTo: X0.upTo, monthOf, late });
+        if (!P.side) return P.msg;
+        if (Object.keys(P.edits).length) {
+          const blob = await window._aopWip.patch(fab, P.edits), nb = await blob.arrayBuffer(), chk = XLSX.read(new Uint8Array(nb), { type: "array" });
+          if (chk.SheetNames.join("|") !== wb0.SheetNames.join("|") || chk.Sheets[chk.SheetNames[0]]["!ref"] !== ws0["!ref"]) throw new Error("the new file does not have the same rows and columns - not saved");
+          const up0 = await fetch(furl, { method: "PUT", headers: { Authorization: "Bearer " + token, "Content-Type": blob.type }, body: blob });
+          if (!up0.ok) throw new Error("OneDrive upload failed (" + up0.status + ")");
+          if (window._aopWip.S.name === name) await window._aopWip.openFile(name, nb);
+        }
+        await aopFixed.side(token, P.side);
+        return P.msg;
+      }
+    }
     await psvLoadExcelJs();
-    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await fr.arrayBuffer());
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(fab);
     const ws = wb.worksheets[0];
     const txt = v => { if (v && typeof v === "object") v = v.richText ? v.richText.map(t => t.text).join("") : (v.formula !== undefined || v.sharedFormula !== undefined ? v.result : v.text); return String(v == null ? "" : v).trim(); };
     const numv = v => { if (v && typeof v === "object") v = v.result; return typeof v === "number" && isFinite(v) ? v : (typeof v === "string" && v.trim() !== "" && isFinite(+v) ? +v : 0); };
@@ -1787,7 +1810,7 @@
     else { R.filter = t.dataset.flt; show(R.res); }
   });
   $("aovNext").addEventListener("click", nextAop);
-  window._aopNext = { update: updateNextAop };   // (tests)
+  window._aopNext = { update: updateNextAop, parseAop };   // (tests)
   // step 1: the file choices open from a button, like Compare; the chosen files are shown under it
   const chosenLine = () => { const v = id => { const e = $(id); return e && e.value ? e.value : ""; };
     $("aovChosen").textContent = [v("aovAop") && "📑 " + v("aovAop"), v("aovInd") && "🧾 " + v("aovInd"), v("aovCons") && "📦 " + v("aovCons"), v("aovDept") && "🏷️ " + v("aovDept")].filter(Boolean).join("   ·   "); };

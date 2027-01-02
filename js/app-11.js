@@ -1194,6 +1194,8 @@ function aopEditor(P, AOP_DIR, opts) {
         if (fn === "ABS") return Math.abs(flat[0] || 0);
         if (fn === "ROUND") { const p = Math.pow(10, flat[1] || 0); return Math.round((flat[0] || 0) * p) / p; }
         if (fn === "IF") return (a[0] && a[0] !== 0) ? (a[1] !== undefined ? a[1] : true) : (a[2] !== undefined ? a[2] : false);
+        if (fn === "N") return typeof a[0] === "number" ? a[0] : 0;
+        if (fn === "SUMPRODUCT") { const L = a.map(x => Array.isArray(x) ? x : [x]); return L[0].reduce((s, x, k) => s + L.reduce((p, l) => p * (typeof l[k] === "number" ? l[k] : 0), 1), 0); }
         if (fn === "IFERROR") { const x = a[0]; return (typeof x === "number" && !isFinite(x)) ? a[1] : x; }
         throw new Error("unsupported function " + fn);
       }
@@ -1220,7 +1222,9 @@ function aopEditor(P, AOP_DIR, opts) {
     const isHeader = r => /^s(r)?\.?\s*no/i.test(txt(ws[enc(r, 0)]));   // "Sr.No." or "S. No."
     const sections = [];
     let summary = null;
-    for (let r = 0; r <= lastR; r++) {
+    // the final format (js/aop-fixed.js): headings in row 1 too, the sum row ABOVE each table, only numbered lines are items
+    const fixed = !!(window.aopFixed && aopFixed.is(ws));
+    for (let r = fixed ? 1 : 0; r <= lastR; r++) {
       if (!isHeader(r)) continue;
       // title: nearest text above in columns A-D (e.g. "Consumables")
       let title = "", titleRow = -1;
@@ -1232,10 +1236,12 @@ function aopEditor(P, AOP_DIR, opts) {
         const a = ws[enc(k, 0)];
         const hasA = a && a.v !== "" && a.v !== null && a.v !== undefined;
         let any = false; for (let c = 0; c <= lastC; c++) { const x = ws[enc(k, c)]; if (x && (x.f || (x.v !== "" && x.v !== undefined && x.v !== null))) { any = true; break; } }
+        if (fixed) { if (!hasA || !/^\d+$/.test(txt(a))) break; rows.push(k); continue; }
         if (hasA) { rows.push(k); continue; }
         if (any && rows.length) { total = k; break; }     // the total row under the list
         if (!any && rows.length) { let more = false; for (let z = k + 1; z <= Math.min(lastR, k + 2); z++) if (ws[enc(z, 0)] && !isHeader(z) && ws[enc(z, 0)].v !== undefined && ws[enc(z, 0)].v !== "") more = true; if (!more) break; }
       }
+      if (fixed && rows.length) total = r - 1;
       const cols = head.map((h, c) => c).filter(c => head[c] || rows.some(k => ws[enc(k, c)]));
       // input columns: a typed number in at least one row (not the Sr. No. column)
       const input = new Set(cols.filter(c => c > 0 && rows.some(k => { const x = ws[enc(k, c)]; return x && !x.f && typeof x.v === "number"; })));
@@ -1244,7 +1250,7 @@ function aopEditor(P, AOP_DIR, opts) {
     // summary: rows above the first table that have formulas / numbers (e.g. the SUMMARY block)
     const firstHead = sections.length ? sections[0].titleRow >= 0 ? sections[0].titleRow : sections[0].headRow : lastR + 1;
     let sHead = -1;
-    for (let r = 0; r < firstHead; r++) { let n = 0; for (let c = 0; c <= lastC; c++) if (txt(ws[enc(r, c)])) n++; if (n >= 3 && sHead < 0) { sHead = r; break; } }
+    for (let r = fixed ? 1 : 0; r < firstHead; r++) { let n = 0; for (let c = 0; c <= lastC; c++) if (txt(ws[enc(r, c)])) n++; if (n >= 3 && sHead < 0) { sHead = r; break; } }
     if (sHead >= 0) {
       const head = []; for (let c = 0; c <= lastC; c++) head.push(txt(ws[enc(sHead, c)]));
       const rows = [];
@@ -1281,7 +1287,7 @@ function aopEditor(P, AOP_DIR, opts) {
       const nameCol = sec.cols.find(c => /item\s*name|description|particular/i.test(sec.head[c])) ?? 2;
       const umCol = sec.cols.find(c => /^(um|uom|unit)$/i.test(sec.head[c]));
       const fcol = c => sec.rows.some(k => S.ws[enc(k, c)] && S.ws[enc(k, c)].f);
-      const keyCol = [...sec.cols].reverse().find(c => /consum.*cost/i.test(sec.head[c]) && fcol(c)) ?? [...sec.cols].reverse().find(c => /cost/i.test(sec.head[c]) && fcol(c));
+      const keyCol = [...sec.cols].reverse().find(c => /consum.*(cost|budget value)/i.test(sec.head[c]) && fcol(c)) ?? [...sec.cols].reverse().find(c => /cost/i.test(sec.head[c]) && fcol(c));
       const totTxt = sec.total !== null && keyCol !== undefined ? ` · ${_escH(sec.head[keyCol])}: ₹${fmtN(cellNum(enc(sec.total, keyCol)), true)}` : "";
       h += `<details class="aopSec" data-k="s${si}" ${openIds.has("s" + si) ? "open" : ""}><summary>${_escH(sec.title)} <small>(${sec.rows.length} items${totTxt})</small></summary>`;
       sec.rows.forEach(r => {
@@ -1368,6 +1374,10 @@ function aopEditor(P, AOP_DIR, opts) {
       cellEl.set(a, c);
       return c;
     }
+    if (opt && opt.text) Object.keys(opt.text).forEach(a => {   // headings (the cell keeps its style)
+      const c = ensureCell(a); [...c.childNodes].forEach(ch => c.removeChild(ch)); c.setAttribute("t", "inlineStr");
+      const i = doc.createElementNS(NS, "is"), t = doc.createElementNS(NS, "t"); t.textContent = opt.text[a]; if (/^\s|\s$|\n/.test(opt.text[a])) t.setAttribute("xml:space", "preserve"); i.appendChild(t); c.appendChild(i);
+    });
     const setV = (c, num) => {
       [...c.childNodes].forEach(ch => { if (ch.localName === "v" || ch.localName === "is") c.removeChild(ch); });
       c.removeAttribute("t");
@@ -1644,7 +1654,16 @@ function aopEditor(P, AOP_DIR, opts) {
       if (window._aopMain) await window._aopMain.listFiles(window._aopMain.S.name || undefined, true);   // just refresh its list
     } catch (e) { st.className = "err"; st.textContent = "Move error: " + e.message; }
   });
-  return { evalFormula: f => { S.memo = new Map(); return evalFormula(f); }, S, openFile, buildXlsx, zipRead, zipText, listFiles };
+  // single cells of a file (numbers and heading texts) -> the new file; what is open in the tile is not touched
+  async function patch(bytes, edits) {
+    const keep = Object.assign({}, S), num = {}, text = {};
+    Object.keys(edits).forEach(a => { if (typeof edits[a] === "number") num[a] = String(edits[a]); else text[a] = edits[a]; });
+    try {
+      S.bytes = bytes; S.wb = XLSX.read(new Uint8Array(bytes), { type: "array", cellFormula: true, cellNF: false, cellStyles: false, sheetStubs: true }); S.sheet = S.wb.SheetNames[0]; S.ws = S.wb.Sheets[S.sheet]; S.edits = num; S.model = null;
+      return await buildXlsx({ text });
+    } finally { Object.assign(S, keep); }
+  }
+  return { patch, evalFormula: f => { S.memo = new Map(); return evalFormula(f); }, S, openFile, buildXlsx, zipRead, zipText, listFiles };
 }
 window._aopMain = aopEditor("aop", AOP_ROOT, { tile: "app", locked: true, qadOnly: true });
 window._aopTest = window._aopMain;

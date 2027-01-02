@@ -42,7 +42,9 @@
 
   /* ---------- the WIP file: sections, items, cut-off date ---------- */
   const DATE_RE = /Till\s+(\d{1,2})(?:st|nd|rd|th)?[\s-]+([A-Za-z]{3})[A-Za-z]*[-\s]+(\d{4})/i;
-  const dateOf = h => { const m = DATE_RE.exec(h || ""); if (!m) return null; const mo = MON.findIndex(x => x.toLowerCase() === m[2].toLowerCase()); return mo < 0 ? null : { d: +m[1], mo, y: +m[3], label: `${m[1].padStart(2, "0")}-${MON[mo]}-${m[3]}` }; };
+  const dateOf = h => { const u = /^Consumption Upto\s+([A-Za-z]{3})[a-z]*-(\d{4})/i.exec(h || ""), ui = u ? MON.findIndex(x => x.toLowerCase() === u[1].toLowerCase()) : -1;
+    if (ui >= 0) { const d = new Date(+u[2], ui + 1, 0).getDate(); return { d, mo: ui, y: +u[2], label: `${d}-${MON[ui]}-${u[2]}` }; }   // the final format: a month only
+    const m = DATE_RE.exec(h || ""); if (!m) return null; const mo = MON.findIndex(x => x.toLowerCase() === m[2].toLowerCase()); return mo < 0 ? null : { d: +m[1], mo, y: +m[3], label: `${m[1].padStart(2, "0")}-${MON[mo]}-${m[3]}` }; };
   function parse(wb, name) {
     const ws = wb.Sheets[wb.SheetNames[0]]; if (!ws || !ws["!ref"]) throw new Error(name + ": empty sheet");
     const rg = XLSX.utils.decode_range(ws["!ref"]), cell = (r, c) => ws[XLSX.utils.encode_cell({ r, c })];
@@ -50,13 +52,13 @@
     const nv = c => { if (!c || c.v == null) return 0; if (typeof c.v === "number") return isFinite(c.v) ? c.v : 0; const s = String(c.v).replace(/,/g, "").trim(); return s !== "" && isFinite(+s) ? +s : 0; };
     const items = []; let till = null, indBy = null, dept = "";
     for (let r = 1; r <= rg.e.r; r++) {
-      if (!/^s(r)?\.?\s*no/i.test(tx(cell(r, 0))) || !tx(cell(r - 1, 0))) continue;
-      const title = tx(cell(r - 1, 0)), m = {};
+      const title = tx(cell(r - 1, 0)) || (r > 1 ? tx(cell(r - 2, 0)) : ""), m = {};      // (final format: a sum row between title and headings)
+      if (!/^s(r)?\.?\s*no/i.test(tx(cell(r, 0))) || !title) continue;
       for (let c = 0; c <= Math.min(rg.e.c, 40); c++) {
         const h = tx(cell(r, c)); if (!h) continue;
-        const k = /^Item Code/i.test(h) ? "code" : /^Material Description/i.test(h) ? "name" : /^UoM$/i.test(h) ? "um"
-          : /^Budgeted Consumption Qty/i.test(h) ? "bud" : /^Total Consumed Qty Till/i.test(h) ? "used"
-          : /^Assumption\s*Total Expected Consumed Qty/i.test(h) ? "est" : /^Total Expected Opening/i.test(h) ? ""
+        const k = /^Item Code/i.test(h) ? "code" : /^(Material Description|Item Name$)/i.test(h) ? "name" : /^(UoM|UM)$/i.test(h) ? "um"
+          : /^(Budgeted Consumption Qty|Annual Consumption Budget Qty FY \d\d-\d\d$)/i.test(h) ? "bud" : /^(Total Consumed Qty Till|Consumption Upto)/i.test(h) ? "used"
+          : /^(Assumption\s*Total Expected Consumed Qty|To be consume upto)/i.test(h) ? "est" : /^Total Expected Opening/i.test(h) ? ""
           : /Expected Opening Qty Till/i.test(h) ? "stock" : /^Pending Indent Qty/i.test(h) ? "pend" : /^To Be indent Qty/i.test(h) ? "ind" : "";
         if (k && m[k] === undefined) { m[k] = c; if (k === "used" && !till) till = dateOf(h); if (k === "ind" && !indBy) indBy = dateOf(h); }
       }
