@@ -627,6 +627,7 @@ function waInboxEditSettings() {
   if (last === null) return;
   localStorage.setItem("waInboxUrl", url.trim());
   localStorage.setItem("waInboxToken", token.trim());
+  if ((parseInt(last, 10) || 0) !== c.lastRow) localStorage.setItem("waRowSetAt", String(Date.now()));   // typed by hand: may also go back
   localStorage.setItem("waInboxLastRow", String(parseInt(last, 10) || 0));
   localStorage.removeItem("waInboxAutoMin");
   waStateTouch();
@@ -656,7 +657,9 @@ function waRetrySave(list) { localStorage.setItem("waInboxRetry", JSON.stringify
 // Rule: whichever copy (this device / OneDrive) was changed last wins.
 const WA_STATE_FILE_URL = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/wa_inbox_state.json:/content";
 const WA_SYNC_KEYS = ["waInboxUrl", "waInboxToken", "waInboxLastRow", "waLastHeat", "waInboxRetry",
-  "rhfPartyApplied2", "waInboxLastNote", "waInboxLastAt", "waInboxLastDevice", "waSlots", "waCloudOff"];
+  "rhfPartyApplied2", "waInboxLastNote", "waInboxLastAt", "waInboxLastDevice", "waSlots", "waCloudOff", "waRowSetAt"];
+// what has been done so far (the rest are settings); these always follow the copy that has read further
+const WA_DONE_KEYS = ["waInboxLastRow", "waLastHeat", "waInboxRetry", "rhfPartyApplied2", "waInboxLastNote", "waInboxLastAt", "waInboxLastDevice"];
 function waSyncEnabled() { return !!account && accountRole(account) === "owner" && ALLOWED_EMAILS.length > 0 && accountEmail(account) === ALLOWED_EMAILS[0]; }
 function waStateTouch() { try { localStorage.setItem("waStateTs", String(Date.now())); } catch (e) {} }
 function waDeviceLabel() {
@@ -701,13 +704,19 @@ function waCloudPull() {
       if (!r.ok) return "error";
       const cloud = await r.json();
       const cloudTs = Number(cloud && cloud.updatedAt) || 0;
-      if (cloudTs > localTs && cloud.keys) {
-        WA_SYNC_KEYS.forEach(k => {
-          if (k in cloud.keys) localStorage.setItem(k, cloud.keys[k]);
-          else localStorage.removeItem(k);
-        });
-        localStorage.setItem("waStateTs", String(cloudTs));
-        return "pulled";
+      // 02-Jan-2027: the last processed row never goes back because one copy has a newer time - the copy that has read further
+      // gives it (and the retry list, last heat ...). Only a row typed by hand in Inbox Settings may go back.
+      const take = ks => ks.forEach(k => { if (k in cloud.keys) localStorage.setItem(k, cloud.keys[k]); else localStorage.removeItem(k); });
+      const num = v => parseInt(v || "0", 10) || 0;
+      if (cloud && cloud.keys) {
+        const lRow = num(localStorage.getItem("waInboxLastRow")), cRow = num(cloud.keys.waInboxLastRow);
+        const lSet = num(localStorage.getItem("waRowSetAt")), cSet = num(cloud.keys.waRowSetAt);
+        const cloudDone = lSet !== cSet ? cSet > lSet : cRow !== lRow ? cRow > lRow : cloudTs > localTs;
+        const cloudSet = cloudTs > localTs, settings = WA_SYNC_KEYS.filter(k => !WA_DONE_KEYS.includes(k) && k !== "waRowSetAt");
+        if (cloudSet) take(settings);
+        if (cloudDone) take([...WA_DONE_KEYS, "waRowSetAt"]);
+        if (cloudSet && (cloudDone || (cRow === lRow && cSet === lSet))) { localStorage.setItem("waStateTs", String(cloudTs)); return "pulled"; }
+        if (cloudDone || cloudSet) { waStateTouch(); await waCloudPush(); return "pulled"; }   // each copy had something newer: the joined one goes back
       }
       if (localTs > cloudTs) { await waCloudPush(); return "pushed"; }
       return "same";
@@ -919,7 +928,15 @@ async function waInboxFetch() {
     waInboxBusy = true;   // block a second tap while checking
     statusEl.className = "wait";
     statusEl.textContent = "Checking last WhatsApp update status...";
-    try { await waCloudPull(); } finally { waInboxBusy = false; }
+    // Without this answer the phone would start from its own old row and do everything again that the cloud has already done.
+    let got = "error";
+    try { for (let k = 0; k < 3 && got === "error"; k++) { if (k) await new Promise(z => setTimeout(z, 1500 * k)); got = await waCloudPull(); } } finally { waInboxBusy = false; }
+    if (got === "error") {
+      statusEl.className = waAutoRun ? "" : "err";
+      statusEl.textContent = "WhatsApp fetch not started: could not read from OneDrive what is already synced (internet or sign-in). Nothing was changed - please try again.";
+      if (!waAutoRun) alert(statusEl.textContent);
+      return;
+    }
   }
   let c = waInboxCfg();
   if (!c.url || !c.token) {
